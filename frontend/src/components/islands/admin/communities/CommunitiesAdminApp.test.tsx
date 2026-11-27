@@ -1,9 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithMui } from "../../../../test/render-mui";
 import { jsonResponse } from "../../../../test/http-mock";
 import CommunitiesAdminApp from "./CommunitiesAdminApp";
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
 
 const mocks = vi.hoisted(() => ({
   authFetch: vi.fn(),
@@ -470,6 +478,162 @@ describe("CommunitiesAdminApp", () => {
     expect(screen.getByLabelText(/ID do membro/)).toHaveValue(
       "44444444-4444-4444-8444-444444444444",
     );
+  });
+
+  it("ignora a resposta antiga de outra comunidade antes de revogar", async () => {
+    const communityB = {
+      ...community,
+      id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      slug: "elasnocodigo",
+      name: "Elas no Código",
+    };
+    const pendingA = deferred<Response>();
+    const responsibleB = {
+      id: "d-b",
+      memberId: "m-b",
+      memberHandle: "old-b",
+      memberName: "Responsible B",
+      targetType: "community",
+      targetId: communityB.id,
+      targetKey: null,
+      designation: "responsible",
+      status: "active",
+      appointedById: "admin-1",
+      confirmedById: "admin-1",
+      confirmedAt: "2026-11-01T12:00:00.000Z",
+      endedAt: null,
+      createdAt: "2026-11-01T12:00:00.000Z",
+    };
+    mocks.authFetch.mockImplementation((path: string, init?: RequestInit) => {
+      if (path.startsWith("/communities/manage") && !init?.method) {
+        return Promise.resolve(
+          jsonResponse({
+            data: [community, communityB],
+            total: 2,
+            page: 1,
+            totalPages: 1,
+          }),
+        );
+      }
+      if (path.startsWith("/designations?")) {
+        if (path.includes(`targetId=${community.id}`)) return pendingA.promise;
+        return Promise.resolve(
+          jsonResponse({ data: [responsibleB], total: 1, page: 1, totalPages: 1 }),
+        );
+      }
+      if (path === "/designations/d-b/revoke" && init?.method === "POST") {
+        return Promise.resolve(jsonResponse({ ...responsibleB, status: "removed" }, { status: 201 }));
+      }
+      if (path === "/designations/d-a/revoke" && init?.method === "POST") {
+        return Promise.resolve(jsonResponse({ message: "revogação indevida" }, { status: 500 }));
+      }
+      if (path === "/designations" && init?.method === "POST") {
+        return Promise.resolve(jsonResponse({ ...responsibleB, id: "d-new" }, { status: 201 }));
+      }
+      return Promise.resolve(jsonResponse(community));
+    });
+    const user = userEvent.setup();
+    renderWithMui(<CommunitiesAdminApp />);
+
+    // Abre o diálogo da comunidade A e deixa a consulta pendente.
+    await user.click((await screen.findAllByRole("button", { name: "Mais ações" }))[0]);
+    await user.click(await screen.findByRole("menuitem", { name: "Responsável" }));
+    expect(await screen.findByText(/Carregando responsável atual/i)).toBeInTheDocument();
+
+    // Fecha A (a consulta deve ser abortada) e abre B, que resolve normalmente.
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+    await user.click((await screen.findAllByRole("button", { name: "Mais ações" }))[1]);
+    await user.click(await screen.findByRole("menuitem", { name: "Responsável" }));
+    expect(await screen.findByText("@old-b")).toBeInTheDocument();
+
+    const callA = mocks.authFetch.mock.calls.find(
+      ([path]) =>
+        String(path).startsWith("/designations?") &&
+        String(path).includes(`targetId=${community.id}`),
+    );
+    expect((callA?.[1] as RequestInit | undefined)?.signal?.aborted).toBe(true);
+
+    // A resolve tarde: não pode contaminar o diálogo de B.
+    await act(async () => {
+      pendingA.resolve(
+        jsonResponse({
+          data: [
+            {
+              id: "d-a",
+              memberId: "m-a",
+              memberHandle: "old-a",
+              memberName: "Responsible A",
+              targetType: "community",
+              targetId: community.id,
+              targetKey: null,
+              designation: "responsible",
+              status: "active",
+              appointedById: "admin-1",
+              confirmedById: null,
+              confirmedAt: null,
+              endedAt: null,
+              createdAt: "2026-11-01T12:00:00.000Z",
+            },
+          ],
+          total: 1,
+          page: 1,
+          totalPages: 1,
+        }),
+      );
+      await pendingA.promise;
+    });
+    await act(async () => {});
+
+    expect(await screen.findByText("@old-b")).toBeInTheDocument();
+    expect(screen.queryByText("@old-a")).not.toBeInTheDocument();
+
+    // Confirmar a substituição revoga o vínculo de B — nunca o de A.
+    await user.type(
+      screen.getByLabelText(/ID do membro/),
+      "44444444-4444-4444-8444-444444444444",
+    );
+    await user.click(screen.getByRole("button", { name: "Substituir responsável" }));
+    await user.click(await screen.findByRole("button", { name: "Confirmar substituição" }));
+
+    await waitFor(() => expect(lastCall("/designations", "POST")).toBeDefined());
+    expect(lastCall("/designations/d-b/revoke", "POST")).toBeDefined();
+    expect(lastCall("/designations/d-a/revoke", "POST")).toBeUndefined();
+    expect(JSON.parse(String(lastCall("/designations", "POST")?.[1]?.body))).toMatchObject({
+      targetId: communityB.id,
+      designation: "responsible",
+    });
+  });
+
+  it("cancela a consulta pendente ao desmontar sem vazar estado", async () => {
+    const pendingA = deferred<Response>();
+    mocks.authFetch.mockImplementation((path: string, init?: RequestInit) => {
+      if (path.startsWith("/communities/manage") && !init?.method) {
+        return Promise.resolve(manageResponse());
+      }
+      if (path.startsWith("/designations?")) return pendingA.promise;
+      return Promise.resolve(jsonResponse(community));
+    });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const user = userEvent.setup();
+    const { unmount } = renderWithMui(<CommunitiesAdminApp />);
+
+    await user.click(await screen.findByRole("button", { name: "Mais ações" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Responsável" }));
+    expect(await screen.findByText(/Carregando responsável atual/i)).toBeInTheDocument();
+
+    const pendingCall = mocks.authFetch.mock.calls.find(([path]) =>
+      String(path).startsWith("/designations?"),
+    );
+    unmount();
+
+    // O sinal de aborto foi entregue ao fetch; a resposta tardia é ignorada.
+    expect((pendingCall?.[1] as RequestInit | undefined)?.signal?.aborted).toBe(true);
+    await act(async () => {
+      pendingA.resolve(jsonResponse({ data: [], total: 0, page: 1, totalPages: 0 }));
+      await pendingA.promise;
+    });
+    await act(async () => {});
+    expect(consoleError).not.toHaveBeenCalled();
   });
 
   it("clears optional fields explicitly with null when editing", async () => {

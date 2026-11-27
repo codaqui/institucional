@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   Box,
@@ -250,6 +250,18 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
   const [currentLoading, setCurrentLoading] = useState(false);
   const [responsibleConfirmOpen, setResponsibleConfirmOpen] = useState(false);
   const [responsibleConfirmError, setResponsibleConfirmError] = useState("");
+  // Guarda de identidade da consulta do responsável atual: aborta a requisição
+  // pendente ao fechar/reabrir o diálogo ou desmontar, e ignora resoluções
+  // tardias — sem isso, a resposta da comunidade A podia pousar no diálogo da
+  // comunidade B e a substituição revogaria o vínculo errado.
+  const responsibleRequestRef = useRef<AbortController | null>(null);
+
+  const cancelResponsibleRequest = useCallback(() => {
+    responsibleRequestRef.current?.abort();
+    responsibleRequestRef.current = null;
+  }, []);
+
+  useEffect(() => () => cancelResponsibleRequest(), [cancelResponsibleRequest]);
 
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [menuCommunity, setMenuCommunity] = useState<ManagedCommunity | null>(null);
@@ -469,6 +481,9 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
   };
 
   const openResponsible = (community: ManagedCommunity) => {
+    cancelResponsibleRequest();
+    const controller = new AbortController();
+    responsibleRequestRef.current = controller;
     setResponsibleTarget(community);
     setMemberId("");
     setMemberIdError("");
@@ -487,18 +502,37 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
         },
         1,
       ),
+      { signal: controller.signal },
     )
       .then(async (response) => {
+        if (controller.signal.aborted) return;
         const result = await parseAuthJson<PaginatedResponse<AdminDesignation>>(
           response,
-          setResponsibleError,
+          (message) => {
+            if (!controller.signal.aborted) setResponsibleError(message);
+          },
         );
+        if (controller.signal.aborted) return;
         setCurrentResponsible(
           result && Array.isArray(result.data) ? (result.data[0] ?? null) : null,
         );
       })
-      .catch(() => setResponsibleError("Não foi possível carregar o responsável atual."))
-      .finally(() => setCurrentLoading(false));
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setResponsibleError("Não foi possível carregar o responsável atual.");
+      })
+      .finally(() => {
+        if (responsibleRequestRef.current !== controller) return;
+        responsibleRequestRef.current = null;
+        setCurrentLoading(false);
+      });
+  };
+
+  const closeResponsibleDialog = () => {
+    if (saving) return;
+    cancelResponsibleRequest();
+    setCurrentLoading(false);
+    setResponsibleTarget(null);
   };
 
   const submitResponsible = (event: React.FormEvent<HTMLFormElement>) => {
@@ -922,7 +956,7 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
 
       <Dialog
         open={responsibleTarget !== null}
-        onClose={() => !saving && setResponsibleTarget(null)}
+        onClose={closeResponsibleDialog}
         fullWidth
         maxWidth="sm"
       >
@@ -971,7 +1005,7 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button type="button" disabled={saving} onClick={() => setResponsibleTarget(null)}>Cancelar</Button>
+            <Button type="button" disabled={saving} onClick={closeResponsibleDialog}>Cancelar</Button>
             <Button type="submit" variant="contained" disabled={saving || currentLoading}>
               {currentResponsible ? "Substituir responsável" : "Atribuir responsável"}
             </Button>
