@@ -5,6 +5,7 @@ import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JwtService } from '@nestjs/jwt';
 import type { CookieOptions, Request, Response } from 'express';
 import type { Member } from '../members/entities/member.entity';
+import { MembersService } from '../members/members.service';
 import { resolveReturnUrl } from '../common/allowed-origins';
 import {
   GithubAuthGuard,
@@ -41,7 +42,10 @@ const HANDOFF_AUDIENCE = 'auth-handoff';
 @ApiTags('Auth')
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly jwtService: JwtService) {}
+  constructor(
+    private readonly jwtService: JwtService,
+    private readonly membersService: MembersService,
+  ) {}
 
   @Get('github')
   @UseGuards(GithubAuthGuard)
@@ -179,11 +183,15 @@ export class AuthController {
   @ApiOperation({
     summary: 'Retorna dados do usuário logado via cookie',
     description:
-      'Lê o cookie `codaqui_token` e retorna o payload do JWT. Retorna 401 se não autenticado.',
+      'Lê o cookie `codaqui_token`, valida o JWT e projeta os dados ATUAIS ' +
+      'do membro (mesmo shape público do payload) — roles ficam frescas após ' +
+      'grant/revoke/desativação, sem exigir novo login e sem vazar campos ' +
+      'internos. Retorna 401 se não autenticado ou se o membro estiver ' +
+      'inativo.',
   })
   @ApiResponse({
     status: 200,
-    description: 'Payload do JWT do usuário logado.',
+    description: 'Dados atuais do membro logado (mesmo shape do JWT).',
     schema: {
       type: 'object',
       properties: {
@@ -194,6 +202,7 @@ export class AuthController {
         githubId: { type: 'string', description: 'GitHub numeric ID' },
         handle: { type: 'string', example: 'johndoe' },
         name: { type: 'string', example: 'John Doe' },
+        email: { type: 'string', example: 'john@example.com' },
         avatarUrl: { type: 'string', format: 'uri' },
         roles: {
           type: 'array',
@@ -203,18 +212,38 @@ export class AuthController {
       },
     },
   })
-  @ApiResponse({ status: 401, description: 'Não autenticado.' })
-  getMe(@Req() req: any, @Res() res: Response) {
+  @ApiResponse({ status: 401, description: 'Não autenticado ou membro inativo.' })
+  async getMe(@Req() req: any, @Res() res: Response) {
     const token: string | undefined = req.cookies?.[COOKIE_NAME];
     if (!token) {
       return res.status(401).json({ message: 'Não autenticado.' });
     }
+    let payload: { sub: string };
     try {
-      const payload = this.jwtService.verify(token);
-      return res.json(payload);
+      payload = this.jwtService.verify<{ sub: string }>(token);
     } catch {
       return res.status(401).json({ message: 'Token inválido ou expirado.' });
     }
+
+    // Projeta o estado atual do membro: roles derivadas revogadas e
+    // desativação passam a refletir imediatamente no frontend (o JwtStrategy
+    // já faz o mesmo para as rotas autenticadas). Campos internos do
+    // `members` (tokens, e-mails secundários, opt-ins) nunca entram no shape.
+    const member = await this.membersService.findMe(payload.sub);
+    if (!member) {
+      return res
+        .status(401)
+        .json({ message: 'Usuário inativo ou não encontrado.' });
+    }
+    return res.json({
+      sub: member.id,
+      githubId: member.githubId,
+      handle: member.githubHandle,
+      name: member.name,
+      email: member.email,
+      avatarUrl: member.avatarUrl,
+      roles: member.roles,
+    });
   }
 
   @Get('logout')

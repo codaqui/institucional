@@ -21,7 +21,7 @@ related-docs:
 
 ## 1. Visão geral
 
-As roles globais vivem em `members.roles` (`text[]`) e são expostas na sessão JWT. A strategy recarrega as roles do banco a cada request; portanto, grant/revoke não exige um novo login. O frontend usa `useAuth()` e `user.roles` para navegação, mas toda autorização efetiva fica no backend.
+As roles globais vivem em `members.roles` (`text[]`) e são expostas na sessão JWT. A strategy recarrega as roles do banco a cada request; portanto, grant/revoke não exige um novo login. O endpoint `/auth/me` espelha esse comportamento: projeta os dados atuais do membro no shape público do JWT (roles frescas após revogação/desativação, sem vazar campos internos), e o `useAuth` revalida no foco da janela e após mutations de role/designation — a autorização efetiva, porém, continua no backend. O frontend usa `useAuth()` e `user.roles` para navegação, mas toda autorização efetiva fica no backend.
 
 | Role global | Origem | Descrição |
 |---|---|---|
@@ -34,7 +34,7 @@ As roles globais vivem em `members.roles` (`text[]`) e são expostas na sessão 
 
 ## 2. Designations e roles derivadas
 
-`member_designations` é a única fonte dos vínculos novos. `POST /designations`, confirmação e revogação são admin e sincronizam as roles abaixo na mesma transação. `MembersService.adminUpdate` rejeita adição ou remoção manual de qualquer role derivada.
+`member_designations` é a única fonte dos vínculos novos. `POST /designations`, confirmação e revogação são admin e sincronizam as roles abaixo na mesma transação. `MembersService.adminUpdate` rejeita adição ou remoção manual de qualquer role derivada. A listagem administrativa `GET /designations` (paginada, filtrada por membro/alvo/função/status) segue o mesmo escopo da revogação — admin — e é o que permite descobrir o vínculo ativo antes de revogá-lo ou substituir um titular pela UI.
 
 | Vínculo ativo | Role derivada | Uso entregue |
 |---|---|---|

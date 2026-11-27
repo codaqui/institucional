@@ -8,6 +8,7 @@ import DirectoratesAdminApp from "./DirectoratesAdminApp";
 const mocks = vi.hoisted(() => ({
   authFetch: vi.fn(),
   refreshDesignations: vi.fn(),
+  refreshUser: vi.fn(),
 }));
 
 vi.mock("../../../../lib/use-auth", () => ({
@@ -24,17 +25,23 @@ vi.mock("../../../../lib/use-auth", () => ({
       roles: ["admin"],
     },
     authFetch: mocks.authFetch,
+    refreshUser: mocks.refreshUser,
   }),
 }));
 
-vi.mock("../../../../lib/use-designations", () => ({
-  useMyDesignations: () => ({
-    data: [],
-    loading: false,
-    error: "",
-    refresh: mocks.refreshDesignations,
-  }),
-}));
+vi.mock("../../../../lib/use-designations", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../../../lib/use-designations")>();
+  return {
+    ...actual,
+    useMyDesignations: () => ({
+      data: [],
+      loading: false,
+      error: "",
+      refresh: mocks.refreshDesignations,
+    }),
+  };
+});
 
 const community = {
   id: "2a4a38de-eacf-49f1-a67f-a8162ec0f631",
@@ -81,6 +88,7 @@ describe("DirectoratesAdminApp", () => {
   beforeEach(() => {
     mocks.authFetch.mockReset();
     mocks.refreshDesignations.mockReset().mockResolvedValue(undefined);
+    mocks.refreshUser.mockReset().mockResolvedValue(undefined);
     mocks.authFetch.mockImplementation(async (path: string, init?: RequestInit) => {
       if (path === "/communities/public") return jsonResponse([community]);
       if (path.startsWith("/directorates/manage") && !init?.method) {
@@ -236,5 +244,51 @@ describe("DirectoratesAdminApp", () => {
       designation: "director",
     });
     expect(window.confirm).toHaveBeenCalled();
+  });
+
+  it("lista e revoga vínculos da diretoria pelo diálogo administrativo", async () => {
+    const designation = {
+      id: "d1",
+      memberId: "m-1",
+      memberHandle: "octo",
+      memberName: "Octo Cat",
+      targetType: "directorate",
+      targetId: directorate.id,
+      targetKey: null,
+      designation: "director",
+      status: "active",
+      appointedById: "admin-1",
+      confirmedById: "admin-1",
+      confirmedAt: "2026-11-01T12:00:00.000Z",
+      endedAt: null,
+      createdAt: "2026-11-01T12:00:00.000Z",
+    };
+    mocks.authFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/communities/public") return jsonResponse([community]);
+      if (path.startsWith("/directorates/manage") && !init?.method) {
+        return manageResponse();
+      }
+      if (path.startsWith("/designations?")) {
+        return jsonResponse({ data: [designation], total: 1, page: 1, totalPages: 1 });
+      }
+      if (path === "/designations/d1/revoke" && init?.method === "POST") {
+        return jsonResponse({ ...designation, status: "removed" }, { status: 201 });
+      }
+      return jsonResponse({ message: `Rota inesperada: ${path}` }, { status: 500 });
+    });
+    const user = userEvent.setup();
+    renderWithMui(<DirectoratesAdminApp />);
+    await screen.findByText("Diretoria de Tecnologia");
+
+    await user.click(screen.getByRole("button", { name: "Vínculos" }));
+    expect(await screen.findByText("Vínculos da diretoria")).toBeInTheDocument();
+    expect(screen.getByText(`director @ ${directorate.id}`)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Revogar" }));
+    await user.click(screen.getByRole("button", { name: "Revogar" }));
+
+    await waitFor(() => expect(lastCall("/designations/d1/revoke", "POST")).toBeDefined());
+    await waitFor(() => expect(mocks.refreshDesignations).toHaveBeenCalled());
+    await waitFor(() => expect(mocks.refreshUser).toHaveBeenCalled());
   });
 });

@@ -18,6 +18,7 @@ const authState = vi.hoisted(() => ({
   isAdmin: false,
   isFinanceAnalyzer: false,
   authFetch: vi.fn(),
+  refreshUser: vi.fn(),
 }));
 
 vi.mock("../../../../../lib/use-auth", () => ({
@@ -28,6 +29,7 @@ vi.mock("../../../../../lib/use-auth", () => ({
     isAdmin: authState.isAdmin,
     isFinanceAnalyzer: authState.isFinanceAnalyzer,
     authFetch: authState.authFetch,
+    refreshUser: authState.refreshUser,
   }),
 }));
 
@@ -85,6 +87,7 @@ describe("/admin (hub)", () => {
     authState.isLoggedIn = false;
     authState.isAdmin = false;
     authState.isFinanceAnalyzer = false;
+    authState.refreshUser.mockReset().mockResolvedValue(undefined);
     authState.authFetch = vi.fn(async (_url: string, _init?: RequestInit) =>
       jsonResponse({}, { status: 404 }),
     );
@@ -412,5 +415,57 @@ describe("/admin (hub)", () => {
       expect.stringContaining("/admin/members/admin-1"),
       expect.objectContaining({ method: "PATCH" }),
     );
+  });
+
+  it("abre as designações do membro e revogar recarrega membros e revalida o usuário", async () => {
+    const member = buildMember(1, ["membro", "diretor"]);
+    const designation = {
+      id: "d1",
+      memberId: member.id,
+      memberHandle: member.githubHandle,
+      memberName: member.name,
+      targetType: "directorate",
+      targetId: "dir-1",
+      targetKey: null,
+      designation: "director",
+      status: "active",
+      appointedById: "admin-1",
+      confirmedById: "admin-1",
+      confirmedAt: "2026-11-01T12:00:00.000Z",
+      endedAt: null,
+      createdAt: "2026-11-01T12:00:00.000Z",
+    };
+    let listCalls = 0;
+    authState.authFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/admin/members")) return jsonResponse([member]);
+      if (url.startsWith("/designations?")) {
+        listCalls += 1;
+        return jsonResponse({ data: [designation], total: 1, page: 1, totalPages: 1 });
+      }
+      if (url === "/designations/d1/revoke" && init?.method === "POST") {
+        return jsonResponse({ ...designation, status: "removed" });
+      }
+      return jsonResponse({}, { status: 404 });
+    });
+    mockLoggedIn(["membro", "admin"], "admin-1");
+    const user = userEvent.setup();
+
+    renderWithMui(<AdminHubApp />);
+
+    await screen.findByText("Member 1");
+    await user.click(
+      screen.getByRole("button", { name: /designações de member1/i }),
+    );
+    expect(
+      await screen.findByText("Designações de @member1"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("director @ dir-1")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Revogar" }));
+    await user.click(screen.getByRole("button", { name: "Revogar" }));
+
+    // Roles derivadas recalculadas: membros recarregados + sessão revalidada.
+    await waitFor(() => expect(authState.refreshUser).toHaveBeenCalled());
+    await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
   });
 });

@@ -15,6 +15,7 @@ import PageContainer from "../ui/PageContainer";
 import DataTable from "../ui/DataTable";
 import ModalConfirm from "../ui/ModalConfirm";
 import AccountDeletionRequests from "./AccountDeletionRequests";
+import DesignationsAdminDialog from "../designations/DesignationsAdminDialog";
 import Alert from "@mui/material/Alert";
 import Avatar from "@mui/material/Avatar";
 import Box from "@mui/material/Box";
@@ -47,6 +48,7 @@ import TableRow from "@mui/material/TableRow";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import AccountBalanceWalletIcon from "@mui/icons-material/AccountBalanceWallet";
+import AssignmentIndIcon from "@mui/icons-material/AssignmentInd";
 import BusinessIcon from "@mui/icons-material/Business";
 import CallReceivedIcon from "@mui/icons-material/CallReceived";
 import EditIcon from "@mui/icons-material/Edit";
@@ -117,7 +119,7 @@ const financeLinks = [
 ];
 
 function AdminHubInner(): React.JSX.Element {
-  const { ready, isLoggedIn, isAdmin, isFinanceAnalyzer, authFetch, user } =
+  const { ready, isLoggedIn, isAdmin, isFinanceAnalyzer, authFetch, user, refreshUser } =
     useAuth();
 
   const [members, setMembers] = useState<Member[]>([]);
@@ -138,6 +140,10 @@ function AdminHubInner(): React.JSX.Element {
   } | null>(null);
   // Confirmação de toggle ativo/inativo
   const [activeTarget, setActiveTarget] = useState<Member | null>(null);
+  // Designations do membro (listagem administrativa + revogação)
+  const [designationsTarget, setDesignationsTarget] = useState<Member | null>(
+    null,
+  );
   // Edição de dados do membro
   const [editTarget, setEditTarget] = useState<Member | null>(null);
   const [editName, setEditName] = useState("");
@@ -196,6 +202,7 @@ function AdminHubInner(): React.JSX.Element {
       }
       setRoleTarget(null);
       fetchMembers();
+      void refreshUser();
     } catch {
       setActionError("Erro inesperado.");
     } finally {
@@ -218,6 +225,7 @@ function AdminHubInner(): React.JSX.Element {
       }
       setActiveTarget(null);
       fetchMembers();
+      void refreshUser();
     } catch {
       setActionError("Erro inesperado.");
     } finally {
@@ -433,21 +441,32 @@ function AdminHubInner(): React.JSX.Element {
                       </Tooltip>
                     </TableCell>
                     <TableCell align="center">
-                      <Tooltip title="Editar nome / bio / LinkedIn">
-                        <IconButton
-                          size="small"
-                          aria-label="editar membro"
-                          onClick={() => {
-                            setEditTarget(m);
-                            setEditName(m.name ?? "");
-                            setEditBio("");
-                            setEditLinkedin("");
-                            setEditError("");
-                          }}
-                        >
-                          <EditIcon fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
+                      <Stack direction="row" spacing={0.5} sx={{ justifyContent: "center" }}>
+                        <Tooltip title="Ver designações">
+                          <IconButton
+                            size="small"
+                            aria-label={`designações de ${m.githubHandle}`}
+                            onClick={() => setDesignationsTarget(m)}
+                          >
+                            <AssignmentIndIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                        <Tooltip title="Editar nome / bio / LinkedIn">
+                          <IconButton
+                            size="small"
+                            aria-label="editar membro"
+                            onClick={() => {
+                              setEditTarget(m);
+                              setEditName(m.name ?? "");
+                              setEditBio("");
+                              setEditLinkedin("");
+                              setEditError("");
+                            }}
+                          >
+                            <EditIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      </Stack>
                     </TableCell>
                     <TableCell align="right" sx={{ minWidth: 200 }}>
                       <Select
@@ -588,6 +607,18 @@ function AdminHubInner(): React.JSX.Element {
         loading={actionLoading}
         error={actionError}
         onConfirm={handleConfirmActive}
+      />
+
+      {/* ── Dialog: Designations do membro (listagem + revogação) ── */}
+      <DesignationsAdminDialog
+        open={!!designationsTarget}
+        onClose={() => setDesignationsTarget(null)}
+        title={`Designações de @${designationsTarget?.githubHandle ?? ""}`}
+        memberId={designationsTarget?.id}
+        onChanged={() => {
+          fetchMembers();
+          void refreshUser();
+        }}
       />
 
       {/* ── Dialog: Editar dados do membro ── */}

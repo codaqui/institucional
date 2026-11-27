@@ -10,6 +10,7 @@ import type { JwtPayload } from '../auth/jwt.strategy';
 import {
   DesignationsController,
   GrantDesignationDto,
+  ListDesignationsQueryDto,
 } from './designations.controller';
 import { Designations } from './designations.decorator';
 import { DesignationsGuard } from './designations.guard';
@@ -49,6 +50,7 @@ describe('DesignationsController', () => {
   beforeEach(async () => {
     service = {
       listActive: jest.fn(),
+      listAdmin: jest.fn(),
       grant: jest.fn(),
       confirm: jest.fn(),
       revoke: jest.fn(),
@@ -68,6 +70,47 @@ describe('DesignationsController', () => {
       designations,
     );
     expect(service.listActive).toHaveBeenCalledWith('admin-1');
+  });
+
+  it('lists designations administratively delegating filters to the service', async () => {
+    const page = {
+      data: [{ id: 'designation-1' }],
+      total: 1,
+      page: 2,
+      limit: 10,
+      totalPages: 1,
+    };
+    service.listAdmin.mockResolvedValue(page);
+    const query = Object.assign(new ListDesignationsQueryDto(), {
+      memberId: 'f5f7a67c-b0b1-487f-b45d-f189e1dc65cf',
+      targetType: 'community',
+      targetId: 'a9e2ac1f-0a70-4f1f-a4aa-c9756b2f7901',
+      designation: 'responsible',
+      status: 'active',
+      page: 2,
+      limit: 10,
+    });
+
+    await expect(controller.listAdmin(query)).resolves.toBe(page);
+    expect(service.listAdmin).toHaveBeenCalledWith(query);
+  });
+
+  it.each([
+    { name: 'an unknown target type', value: { targetType: 'planet' } },
+    { name: 'an unknown designation', value: { designation: 'president' } },
+    { name: 'an unknown status', value: { status: 'paused' } },
+    { name: 'a non-uuid member', value: { memberId: 'not-a-uuid' } },
+    { name: 'a non-uuid target id', value: { targetId: 'not-a-uuid' } },
+  ])('rejects $name in the administrative list query', async ({ value }) => {
+    const query = Object.assign(new ListDesignationsQueryDto(), value);
+
+    expect(await validate(query)).not.toHaveLength(0);
+  });
+
+  it('accepts a minimal administrative list query', async () => {
+    const query = Object.assign(new ListDesignationsQueryDto(), {});
+
+    expect(await validate(query)).toHaveLength(0);
   });
 
   it('grants a designation using the authenticated admin as actor and appointer', async () => {
