@@ -63,7 +63,7 @@ As mudanças são ordenadas da mais recente para a mais antiga. Até 1.2.0, as t
 ### Integridade de mentoria
 
 - `confirmApplication` valida targetType/targetKey/designation e perfil do mentor antes de qualquer confirmação, sync de roles ou auditoria; designation pendente de outro target é rejeitada com 404 sem mutação.
-- Cancelamento por token usa rota explícita (`POST /mentorship/sessions/cancel-token`), sem heurística para distinguir UUID de token; o cancelamento autenticado por ID e o ownership existente são preservados.
+- Cancelamento por token usa rota explícita (`POST /mentorship/sessions/by-token/:token/cancel`), sem heurística para distinguir UUID de token; o cancelamento autenticado por ID e o ownership existente são preservados.
 - `replaceAvailability` executa delete+save em transação única e serializa substituições do mesmo mentor; rollback restaura as regras anteriores e concorrência não duplica nem sobrepõe regras.
 - A transição `CONFIRMED→COMPLETED` e a gravação de horas ocorrem na mesma transação com lock da sessão: duas conclusões concorrentes produzem uma conclusão e uma entrada de horas, e retry sequencial permanece idempotente.
 
@@ -94,6 +94,7 @@ As mudanças são ordenadas da mais recente para a mais antiga. Até 1.2.0, as t
 ### Rollout
 
 - Migration 056 obrigatória antes do código que grava centavos. Ordem: publicar backend com migration 056 (redeploy manual no Coolify) e validar aplicação da migration; não há sync de snapshot novo nesta release; então publicar o frontend. Validar reversões da 056 apenas em banco descartável — o `down` recusa valores com centavos.
+- Snapshots estáticos existentes de comunidades (`static/communities/`) ainda trazem os campos legados `sealNotes`/`sealGrantedById` e só os perdem no próximo sync de comunidades; nenhum sync foi executado nesta release e `static/` não foi editado.
 
 ## [1.16.0] — 2026-11-27
 

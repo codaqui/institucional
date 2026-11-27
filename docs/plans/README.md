@@ -28,6 +28,7 @@ Este índice cobre todos os documentos em `docs/plans/` e todos os planos execut
 |---|---|---|
 | [Hotfixes do Admin 1.14.1](../superpowers/plans/2026-11-26-admin-hotfixes-1-14-1.md) | Implementados em develop com TDD e jornada real de disponibilidade. | Validar cenários reais, gates e abrir release para main. |
 | [Melhorias operacionais do Admin](../superpowers/specs/2026-11-26-admin-operations-improvements-design.md) | Desenho aprovado; R1–R3 (confirmações, acesso direto e publicação por snapshots) implementadas em develop/1.16.0. | Revisar range, abrir release para main e publicar backend → sync → frontend. |
+| [Fluxos críticos do Admin R4](../superpowers/plans/2026-11-27-admin-critical-flows-r4.md) | R4A (hotfix 1.16.1, migration 056) implementada em develop com TDD, E2E PostgreSQL e gates; R4B (1.17.0) pendente. | Executar R4B (1.17.0) e revisão final do range. |
 | [Catálogo de projetos](../superpowers/plans/2026-11-24-projects-catalog.md) | Publicado em main/1.14.0 pela PR #674 com migration 055, TDD, gates e validação PostgreSQL up/down/up. | Rollout concluído; evoluções pertencem ao Admin unificado. |
 | [Doações empresariais únicas](../superpowers/plans/2026-11-23-company-one-time-donations.md) | Implementada em 1.10.0 com TDD, jornada PostgreSQL, gates e evidência visual; PR #666 aberta para develop com issue #663. | Integrar PR e, após validação, abrir PR para main. |
 | [C4P como recurso de atividades](../superpowers/plans/2026-11-18-event-capabilities-c4p.md) | Implementado em develop/1.9.0 com migration 053, TDD e E2E PostgreSQL. | Publicar backend/migration → sync inicial C4P → frontend; homologar jornada sintética. |
@@ -86,7 +87,7 @@ Os documentos abaixo são registros de implementação. Seu texto pode conter co
 
 | Plano | Estado |
 |---|---|
-| [Fluxos críticos do Admin R4](../superpowers/plans/2026-11-27-admin-critical-flows-r4.md) | R4A (hotfix 1.16.1, migration 056) implementada em develop com TDD, E2E PostgreSQL e gates. | Executar R4B (1.17.0) e revisão final do range. |
+| [Fluxos críticos do Admin R4](../superpowers/plans/2026-11-27-admin-critical-flows-r4.md) | R4A (hotfix 1.16.1, migration 056) implementada em develop com TDD, E2E PostgreSQL e gates; R4B (1.17.0) pendente. |
 | [Consistência e snapshots 1.16.0](../superpowers/plans/2026-11-27-admin-consistency-snapshots-1-16-0.md) | Implementado em develop com TDD, jornada PostgreSQL, verificação em browser e gates; release em andamento. |
 | [Admin unificado de Projetos 1.15.0](../superpowers/plans/2026-11-26-admin-projects-catalog-1-15-0.md) | Implementado em develop com filtro por categoria, editor unificado e fonte única; gates finais e release em andamento. |
 | [Hotfixes do Admin 1.14.1](../superpowers/plans/2026-11-26-admin-hotfixes-1-14-1.md) | Implementado em develop/1.14.1 com TDD, 4/4 E2E e gates; release em andamento. |
