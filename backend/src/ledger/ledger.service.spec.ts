@@ -46,7 +46,11 @@ describe('LedgerService', () => {
   });
 
   it('creates account', async () => {
-    const result = await service.createAccount('Comunidade', AccountType.VIRTUAL_WALLET, 'devparana');
+    const result = await service.createAccount(
+      'Comunidade',
+      AccountType.VIRTUAL_WALLET,
+      'devparana',
+    );
     expect(accountRepo.create).toHaveBeenCalledWith({
       name: 'Comunidade',
       type: AccountType.VIRTUAL_WALLET,
@@ -59,15 +63,24 @@ describe('LedgerService', () => {
 
   describe('getOrCreateCommunityAccount', () => {
     it('returns existing account', async () => {
-      accountRepo.findOneBy.mockResolvedValue({ id: 'acc-1', projectKey: 'devparana' });
-      const result = await service.getOrCreateCommunityAccount('devparana', 'DevParana');
+      accountRepo.findOneBy.mockResolvedValue({
+        id: 'acc-1',
+        projectKey: 'devparana',
+      });
+      const result = await service.getOrCreateCommunityAccount(
+        'devparana',
+        'DevParana',
+      );
       expect(result).toEqual({ id: 'acc-1', projectKey: 'devparana' });
       expect(accountRepo.save).not.toHaveBeenCalled();
     });
 
     it('creates account when not exists', async () => {
       accountRepo.findOneBy.mockResolvedValueOnce(null);
-      const result = await service.getOrCreateCommunityAccount('tisocial', 'T.I Social');
+      const result = await service.getOrCreateCommunityAccount(
+        'tisocial',
+        'T.I Social',
+      );
       expect(result).toEqual(
         expect.objectContaining({ projectKey: 'tisocial', name: 'T.I Social' }),
       );
@@ -79,7 +92,10 @@ describe('LedgerService', () => {
         .mockResolvedValueOnce({ id: 'acc-race', projectKey: 'devparana' });
       accountRepo.save.mockRejectedValueOnce(new Error('duplicate key'));
 
-      const result = await service.getOrCreateCommunityAccount('devparana', 'DevParana');
+      const result = await service.getOrCreateCommunityAccount(
+        'devparana',
+        'DevParana',
+      );
       expect(result).toEqual({ id: 'acc-race', projectKey: 'devparana' });
     });
 
@@ -111,6 +127,7 @@ describe('LedgerService', () => {
 
     it('records transaction with valid accounts', async () => {
       const manager = {
+        findOne: jest.fn().mockResolvedValue({ id: 'src' }),
         findOneBy: jest
           .fn()
           .mockResolvedValueOnce({ id: 'src' })
@@ -120,12 +137,61 @@ describe('LedgerService', () => {
       };
       dataSource.transaction.mockImplementation(async (cb: any) => cb(manager));
 
-      const result = await service.recordTransaction('src', 'dst', 100, 'Doação', 'ref-1');
-      expect(result).toEqual(expect.objectContaining({ id: 'tx-1', amount: 100 }));
+      const result = await service.recordTransaction(
+        'src',
+        'dst',
+        100,
+        'Doação',
+        'ref-1',
+      );
+      expect(result).toEqual(
+        expect.objectContaining({ id: 'tx-1', amount: 100 }),
+      );
+      // contas travadas em ordem determinística antes do lançamento
+      expect(manager.findOne).toHaveBeenCalledWith(
+        Account,
+        expect.objectContaining({ lock: { mode: 'pessimistic_write' } }),
+      );
+    });
+
+    it('locks accounts in deterministic order to prevent deadlocks', async () => {
+      const manager = { findOne: jest.fn().mockResolvedValue({}) };
+      await service.lockAccounts(manager as never, ['b', 'a', 'a', 'c']);
+      expect(manager.findOne.mock.calls.map(([_, q]) => q.where.id)).toEqual([
+        'a',
+        'b',
+        'c',
+      ]);
+    });
+
+    it('uses the caller manager when provided, without opening a new transaction', async () => {
+      const manager = {
+        findOne: jest.fn().mockResolvedValue({ id: 'src' }),
+        findOneBy: jest
+          .fn()
+          .mockResolvedValueOnce({ id: 'src' })
+          .mockResolvedValueOnce({ id: 'dst' }),
+        create: jest.fn((_entity, data) => ({ ...data, id: 'tx-2' })),
+        save: jest.fn((tx) => Promise.resolve(tx)),
+      };
+
+      await service.recordTransaction(
+        'src',
+        'dst',
+        50,
+        'Manual',
+        'ref-2',
+        undefined,
+        manager as never,
+      );
+
+      expect(dataSource.transaction).not.toHaveBeenCalled();
+      expect(manager.save).toHaveBeenCalled();
     });
 
     it('throws when source or destination account is invalid', async () => {
       const manager = {
+        findOne: jest.fn().mockResolvedValue({ id: 'src' }),
         findOneBy: jest
           .fn()
           .mockResolvedValueOnce({ id: 'src' })
@@ -144,7 +210,9 @@ describe('LedgerService', () => {
   describe('getAccountBalance', () => {
     it('throws when account does not exist', async () => {
       accountRepo.findOneBy.mockResolvedValue(null);
-      await expect(service.getAccountBalance('missing')).rejects.toThrow(BadRequestException);
+      await expect(service.getAccountBalance('missing')).rejects.toThrow(
+        BadRequestException,
+      );
     });
 
     it('returns credits minus debits', async () => {
@@ -217,7 +285,9 @@ describe('LedgerService', () => {
 
       await service.getAccountTransactions('acc-1', 1, 10, { type });
       const andWhereCalls = qb.andWhere.mock.calls.map(([sql]) => String(sql));
-      expect(andWhereCalls.some((sql) => sql.includes(expectedFragment))).toBe(true);
+      expect(andWhereCalls.some((sql) => sql.includes(expectedFragment))).toBe(
+        true,
+      );
     },
   );
 
@@ -243,7 +313,12 @@ describe('LedgerService', () => {
 
     const result = await service.getCommunityBalances();
     expect(result).toEqual([
-      { id: 'acc-1', projectKey: 'devparana', name: 'DevParana', balance: 1000 },
+      {
+        id: 'acc-1',
+        projectKey: 'devparana',
+        name: 'DevParana',
+        balance: 1000,
+      },
       { id: 'acc-2', projectKey: 'tisocial', name: 'TISocial', balance: 250 },
     ]);
   });
@@ -306,7 +381,9 @@ describe('LedgerService', () => {
         .mockReturnValueOnce(makeQbRawOne({ sum: '500' })) // totalExpenses
         .mockReturnValueOnce(makeQbRawOne({ count: '12' })) // totalTransactions
         .mockReturnValueOnce(makeQbRawOne({ sum: '300', count: '2' })) // totalEventTickets
-        .mockReturnValueOnce(makeQbRawMany([{ handle: '@octocat' }, { handle: '@codaqui' }])) // unique donors
+        .mockReturnValueOnce(
+          makeQbRawMany([{ handle: '@octocat' }, { handle: '@codaqui' }]),
+        ) // unique donors
         .mockReturnValueOnce(
           makeQbRawMany([
             {
@@ -432,7 +509,9 @@ describe('LedgerService', () => {
     };
     txRepo.createQueryBuilder.mockReturnValue(qb);
 
-    await expect(service.getTransactionsForExport({ search: 'PIX' })).resolves.toBe(txs);
+    await expect(
+      service.getTransactionsForExport({ search: 'PIX' }),
+    ).resolves.toBe(txs);
     expect(qb.where).not.toHaveBeenCalled();
     expect(qb.skip).not.toHaveBeenCalled();
     expect(qb.take).not.toHaveBeenCalled();
