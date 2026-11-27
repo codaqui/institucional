@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { MentorshipService } from './mentorship.service';
 import { MemberDesignation } from '../designations/entities/member-designation.entity';
 import { MentorProfile } from './entities/mentor-profile.entity';
@@ -113,6 +113,46 @@ describe('MentorshipService — applications and profile', () => {
     const profile = await service.confirmApplication('application-1', adminActor);
     expect(profile).toMatchObject({ id: 'profile-1', active: true, approvedById: adminActor.sub });
     expect(designations.invalidateCache).toHaveBeenCalledTimes(1);
+  });
+
+  it('scopes the confirmation lookup to mentor applications of the program', async () => {
+    designationRepo.findOneBy.mockResolvedValue({ id: 'application-1', status: 'pending', memberId: candidate.sub });
+
+    await service.confirmApplication('application-1', adminActor);
+
+    expect(designationRepo.findOneBy).toHaveBeenCalledWith({
+      id: 'application-1',
+      targetType: 'program',
+      targetKey: 'mentoria',
+      designation: 'mentor',
+    });
+  });
+
+  it('rejects a pending designation from another target before mutating anything', async () => {
+    designationRepo.findOneBy.mockImplementation((where: { targetType?: string }) => Promise.resolve(
+      where.targetType === 'directorate'
+        ? { id: 'designation-2', status: 'pending', memberId: 'member-x', targetType: 'directorate', designation: 'director' }
+        : null,
+    ));
+
+    await expect(service.confirmApplication('designation-2', adminActor)).rejects.toThrow(NotFoundException);
+
+    expect(designations.confirm).not.toHaveBeenCalled();
+    expect(profileRepo.save).not.toHaveBeenCalled();
+    expect(audit.log).not.toHaveBeenCalled();
+    expect(designations.invalidateCache).not.toHaveBeenCalled();
+  });
+
+  it('validates the mentor profile before confirming, syncing roles or auditing', async () => {
+    designationRepo.findOneBy.mockResolvedValue({ id: 'application-1', status: 'pending', memberId: candidate.sub });
+    profileRepo.findOneBy.mockResolvedValue(null);
+
+    await expect(service.confirmApplication('application-1', adminActor)).rejects.toThrow(NotFoundException);
+
+    expect(designations.confirm).not.toHaveBeenCalled();
+    expect(profileRepo.save).not.toHaveBeenCalled();
+    expect(audit.log).not.toHaveBeenCalled();
+    expect(designations.invalidateCache).not.toHaveBeenCalled();
   });
 
   it('updates focus and areas only for an active mentor', async () => {

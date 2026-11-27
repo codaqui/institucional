@@ -12,6 +12,7 @@ const otherMentor = { ...mentorActor, sub: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
 describe('SessionsService', () => {
   let service: SessionsService;
   let sessionRepo: Record<string, jest.Mock>;
+  let txManager: { getRepository: jest.Mock };
   let profileRepo: Record<string, jest.Mock>;
   let hours: Record<string, jest.Mock>;
   let emailService: Record<string, jest.Mock>;
@@ -31,11 +32,16 @@ describe('SessionsService', () => {
   };
 
   beforeEach(() => {
+    txManager = { getRepository: jest.fn(() => sessionRepo) };
     sessionRepo = {
       findOneBy: jest.fn().mockImplementation(() => Promise.resolve({ ...session })),
+      findOne: jest.fn().mockImplementation(() => Promise.resolve({ ...session })),
       find: jest.fn().mockResolvedValue([]),
       findAndCount: jest.fn().mockResolvedValue([[], 0]),
       save: jest.fn((value) => Promise.resolve(value)),
+      manager: {
+        transaction: jest.fn((callback) => callback(txManager)),
+      },
     };
     profileRepo = {
       findOneBy: jest.fn().mockImplementation(({ id, memberId }) => Promise.resolve(
@@ -139,19 +145,50 @@ describe('SessionsService', () => {
 
   it('rejects completion by another mentor and before the scheduled time', async () => {
     await expect(service.complete('session-1', otherMentor)).rejects.toThrow(ForbiddenException);
-    sessionRepo.findOneBy.mockResolvedValue({ ...session, status: MentorshipSessionStatus.CONFIRMED, scheduledAt: new Date(Date.now() + 60_000) });
+    sessionRepo.findOne.mockResolvedValue({ ...session, status: MentorshipSessionStatus.CONFIRMED, scheduledAt: new Date(Date.now() + 60_000) });
     await expect(service.complete('session-1', mentorActor)).rejects.toThrow(ConflictException);
   });
 
   it('completes once and credits hours only once', async () => {
-    sessionRepo.findOneBy.mockResolvedValue({ ...session, status: MentorshipSessionStatus.CONFIRMED });
+    sessionRepo.findOne.mockResolvedValue({ ...session, status: MentorshipSessionStatus.CONFIRMED });
     const completed = await service.complete('session-1', mentorActor);
     expect(completed.status).toBe(MentorshipSessionStatus.COMPLETED);
-    expect(hours.recordMentorshipSession).toHaveBeenCalledWith(expect.objectContaining({ id: 'session-1', durationMin: 60 }));
+    expect(hours.recordMentorshipSession).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'session-1', durationMin: 60 }),
+      expect.anything(),
+    );
 
-    sessionRepo.findOneBy.mockResolvedValue({ ...session, status: MentorshipSessionStatus.COMPLETED });
+    sessionRepo.findOne.mockResolvedValue({ ...session, status: MentorshipSessionStatus.COMPLETED });
     await expect(service.complete('session-1', mentorActor)).rejects.toThrow(ConflictException);
     expect(hours.recordMentorshipSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('locks the session row and records hours in the same transaction', async () => {
+    sessionRepo.findOne.mockResolvedValue({ ...session, status: MentorshipSessionStatus.CONFIRMED });
+
+    await service.complete('session-1', mentorActor);
+
+    expect(sessionRepo.manager.transaction).toHaveBeenCalledTimes(1);
+    expect(sessionRepo.findOne).toHaveBeenCalledWith({
+      where: { id: 'session-1' },
+      lock: { mode: 'pessimistic_write' },
+    });
+    expect(hours.recordMentorshipSession).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'session-1', durationMin: 60 }),
+      txManager,
+    );
+  });
+
+  it('propagates hour credit failure so the completion transaction rolls back', async () => {
+    sessionRepo.findOne.mockResolvedValue({ ...session, status: MentorshipSessionStatus.CONFIRMED });
+    hours.recordMentorshipSession.mockRejectedValue(new Error('hour insert failed'));
+
+    await expect(service.complete('session-1', mentorActor)).rejects.toThrow('hour insert failed');
+
+    expect(sessionRepo.manager.transaction).toHaveBeenCalledTimes(1);
+    expect(sessionRepo.save).toHaveBeenCalledWith(expect.objectContaining({
+      status: MentorshipSessionStatus.COMPLETED,
+    }));
   });
 
   it('cancels with a reason and allows no-show without hours', async () => {
@@ -197,12 +234,13 @@ describe('SessionsService', () => {
 
   it('allows an admin to complete and credits the session mentor', async () => {
     const admin = { ...otherMentor, roles: [MemberRole.ADMIN] };
-    sessionRepo.findOneBy.mockResolvedValue({ ...session, status: MentorshipSessionStatus.CONFIRMED });
+    sessionRepo.findOne.mockResolvedValue({ ...session, status: MentorshipSessionStatus.CONFIRMED });
 
     await service.complete('session-1', admin);
 
     expect(hours.recordMentorshipSession).toHaveBeenCalledWith(
       expect.objectContaining({ mentorId: mentorActor.sub }),
+      expect.anything(),
     );
   });
 

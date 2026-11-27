@@ -137,16 +137,24 @@ export class SessionsService {
   }
 
   async complete(id: string, actor: JwtPayload) {
-    const session = await this.requireSession(id);
-    const profile = await this.assertMentor(session, actor);
-    if (session.status !== MentorshipSessionStatus.CONFIRMED) {
-      throw new ConflictException('Somente sessões confirmadas podem ser concluídas.');
-    }
-    if (session.scheduledAt > new Date()) throw new ConflictException('A sessão ainda não ocorreu.');
-    await this.hours.recordMentorshipSession({ ...session, mentorId: profile.memberId });
-    session.status = MentorshipSessionStatus.COMPLETED;
-    session.completedAt = new Date();
-    return this.sessionRepo.save(session);
+    return this.sessionRepo.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(MentorshipSession);
+      const session = await repo.findOne({
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!session) throw new NotFoundException('Sessão não encontrada.');
+      const profile = await this.assertMentor(session, actor);
+      if (session.status !== MentorshipSessionStatus.CONFIRMED) {
+        throw new ConflictException('Somente sessões confirmadas podem ser concluídas.');
+      }
+      if (session.scheduledAt > new Date()) throw new ConflictException('A sessão ainda não ocorreu.');
+      session.status = MentorshipSessionStatus.COMPLETED;
+      session.completedAt = new Date();
+      const saved = await repo.save(session);
+      await this.hours.recordMentorshipSession({ ...saved, mentorId: profile.memberId }, manager);
+      return saved;
+    });
   }
 
   async noShow(id: string, actor: JwtPayload) {

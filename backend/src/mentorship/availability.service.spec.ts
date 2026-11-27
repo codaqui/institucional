@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException } from '@nes
 import { AvailabilityService } from './availability.service';
 import type { JwtPayload } from '../auth/jwt.strategy';
 import { MentorAvailability } from './entities/mentor-availability.entity';
+import { MentorProfile } from './entities/mentor-profile.entity';
 import { MentorshipSession } from './entities/mentorship-session.entity';
 
 const mentorActor: JwtPayload = {
@@ -17,12 +18,24 @@ const nextMonday = () => {
 describe('AvailabilityService', () => {
   let service: AvailabilityService;
   let availabilityRepo: Record<string, jest.Mock>;
+  let txManager: { getRepository: jest.Mock };
   let sessionRepo: Record<string, jest.Mock>;
   let profileRepo: Record<string, jest.Mock>;
   let emailService: Record<string, jest.Mock>;
   let memberRepo: Record<string, jest.Mock>;
 
   beforeEach(() => {
+    profileRepo = {
+      findOneBy: jest.fn().mockResolvedValue({ id: 'mentor-1', memberId: mentorActor.sub, active: true }),
+      findOne: jest.fn().mockResolvedValue({ id: 'mentor-1', memberId: mentorActor.sub, active: true }),
+    };
+    txManager = {
+      getRepository: jest.fn((entity: unknown) => {
+        if (entity === MentorAvailability) return availabilityRepo;
+        if (entity === MentorProfile) return profileRepo;
+        throw new Error('Repositório inesperado');
+      }),
+    };
     availabilityRepo = {
       findOneBy: jest.fn().mockResolvedValue({ id: 'availability-1', weekday: 1, startTime: '19:00', endTime: '20:00', timeZone: 'America/Sao_Paulo' }),
       findOne: jest.fn().mockResolvedValue({ id: 'availability-1', weekday: 1, startTime: '19:00', endTime: '20:00', timeZone: 'America/Sao_Paulo' }),
@@ -30,6 +43,7 @@ describe('AvailabilityService', () => {
       create: jest.fn((value) => value),
       save: jest.fn((value) => Promise.resolve(value)),
       delete: jest.fn().mockResolvedValue({ affected: 1 }),
+      manager: { transaction: jest.fn((callback) => callback(txManager)) },
     };
     sessionRepo = {
       findOne: jest.fn().mockResolvedValue(null),
@@ -42,7 +56,6 @@ describe('AvailabilityService', () => {
         })),
       },
     };
-    profileRepo = { findOneBy: jest.fn().mockResolvedValue({ id: 'mentor-1', memberId: mentorActor.sub, active: true }) };
     memberRepo = { findOneBy: jest.fn().mockResolvedValue({ id: mentorActor.sub, name: 'Ana Mentor', email: 'mentor@example.test' }) };
     emailService = { sendTemplate: jest.fn().mockResolvedValue({ status: 'sent' }) };
     service = new AvailabilityService(availabilityRepo as any, sessionRepo as any, profileRepo as any, emailService as any, memberRepo as any);
@@ -120,6 +133,47 @@ describe('AvailabilityService', () => {
     await expect(service.replaceAvailability(1, [{ startTime: '19:00', endTime: '20:00', timeZone: 'America/Sao_Paulo' }], mentorActor))
       .resolves.toEqual([expect.objectContaining({ startTime: '19:00', endTime: '20:00' })]);
     expect(availabilityRepo.delete).toHaveBeenCalledWith({ mentorId: 'mentor-1', weekday: 1 });
+  });
+
+  it('executes delete and save in one transaction holding the mentor lock', async () => {
+    await expect(service.replaceAvailability(1, [
+      { startTime: '19:00', endTime: '20:00', timeZone: 'America/Sao_Paulo' },
+    ], mentorActor)).resolves.toHaveLength(1);
+
+    expect(availabilityRepo.manager.transaction).toHaveBeenCalledTimes(1);
+    expect(profileRepo.findOne).toHaveBeenCalledWith({
+      where: { id: 'mentor-1' },
+      lock: { mode: 'pessimistic_write' },
+    });
+    expect(availabilityRepo.delete).toHaveBeenCalledWith({ mentorId: 'mentor-1', weekday: 1 });
+    expect(availabilityRepo.save).toHaveBeenCalledWith([
+      expect.objectContaining({ mentorId: 'mentor-1', weekday: 1, startTime: '19:00', endTime: '20:00' }),
+    ]);
+    expect(availabilityRepo.delete.mock.invocationCallOrder[0])
+      .toBeLessThan(availabilityRepo.save.mock.invocationCallOrder[0]);
+  });
+
+  it('keeps the previous rules when saving the replacement fails', async () => {
+    availabilityRepo.save.mockRejectedValue(new Error('insert failed'));
+
+    await expect(service.replaceAvailability(1, [
+      { startTime: '19:00', endTime: '20:00', timeZone: 'America/Sao_Paulo' },
+    ], mentorActor)).rejects.toThrow('insert failed');
+
+    expect(availabilityRepo.manager.transaction).toHaveBeenCalledTimes(1);
+    expect(availabilityRepo.delete).toHaveBeenCalledTimes(1);
+    expect(availabilityRepo.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects the replacement when the profile is deactivated before the lock', async () => {
+    profileRepo.findOne.mockResolvedValue({ id: 'mentor-1', memberId: mentorActor.sub, active: false });
+
+    await expect(service.replaceAvailability(1, [
+      { startTime: '19:00', endTime: '20:00', timeZone: 'America/Sao_Paulo' },
+    ], mentorActor)).rejects.toThrow(ForbiddenException);
+
+    expect(availabilityRepo.delete).not.toHaveBeenCalled();
+    expect(availabilityRepo.save).not.toHaveBeenCalled();
   });
 
   it('locks the rule, saves and notifies both participants before rejecting a conflict without email', async () => {

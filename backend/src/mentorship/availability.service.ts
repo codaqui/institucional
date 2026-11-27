@@ -50,14 +50,22 @@ export class AvailabilityService {
       }
       validated.push({ startTime: rule.startTime, endTime: rule.endTime } as MentorAvailability);
     }
-    await this.availabilityRepo.delete({ mentorId: profile.id, weekday });
-    return this.availabilityRepo.save(rules.map((rule) => this.availabilityRepo.create({
-      mentorId: profile.id,
-      weekday,
-      startTime: rule.startTime,
-      endTime: rule.endTime,
-      timeZone: rule.timeZone ?? 'America/Sao_Paulo',
-    })));
+    return this.availabilityRepo.manager.transaction(async (manager) => {
+      const locked = await manager.getRepository(MentorProfile).findOne({
+        where: { id: profile.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!locked?.active) throw new ForbiddenException('É necessário ser um mentor ativo.');
+      const repo = manager.getRepository(MentorAvailability);
+      await repo.delete({ mentorId: profile.id, weekday });
+      return repo.save(rules.map((rule) => repo.create({
+        mentorId: profile.id,
+        weekday,
+        startTime: rule.startTime,
+        endTime: rule.endTime,
+        timeZone: rule.timeZone ?? 'America/Sao_Paulo',
+      })));
+    });
   }
 
   async listMyAvailability(actor: JwtPayload): Promise<Array<Pick<MentorAvailability, 'weekday' | 'startTime' | 'endTime' | 'timeZone'>>> {
