@@ -1,7 +1,7 @@
 <!-- AGENT-INDEX
 purpose: Padronizar confirmações, acesso e publicação por snapshots na release 1.16.0.
 audience: Implementadores e revisores.
-status: Aguardando confirmação do plano antes da execução.
+status: Implementação concluída em develop/1.16.0 (Tasks 1–4, commit de0afaaa3b2d); release aguardando revisão final e PR para main.
 sections:
   - Global Constraints
   - Review Focus
