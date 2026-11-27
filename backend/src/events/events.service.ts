@@ -255,8 +255,10 @@ export class EventsService {
     permissionMessage: string,
   ): Promise<void> {
     if (registration.eventId) {
-      const allowed = EventsService.canManageAll(user) || !!user.roles?.includes(MemberRole.EVENT_CHECKER) ||
-        await this.isStaff(registration.eventId, user.sub, [EventStaffRole.HOST, EventStaffRole.CHECKER]);
+      // ROLES.md §4/§5: concessão manual e convites de certificado são
+      // organizer/admin globais ou staff host — nunca checker/finance.
+      const allowed = EventsService.canManageAll(user) ||
+        await this.isStaff(registration.eventId, user.sub, [EventStaffRole.HOST]);
       if (!allowed) throw new ForbiddenException(permissionMessage);
       return;
     }
@@ -329,6 +331,61 @@ export class EventsService {
     if (EventsService.canViewEventGlobally(user)) return;
     if (await this.isStaff(eventId, user.sub)) return;
     throw new ForbiddenException('Sem permissão para este evento.');
+  }
+
+  /** Lista de inscritos (ROLES.md §4): admin/organizer e staff host/checker. */
+  private async assertCanViewRegistrations(
+    user: JwtPayload,
+    eventId: string,
+  ): Promise<void> {
+    if (EventsService.canManageAll(user)) return;
+    if (
+      await this.isStaff(eventId, user.sub, [
+        EventStaffRole.HOST,
+        EventStaffRole.CHECKER,
+      ])
+    )
+      return;
+    throw new ForbiddenException(
+      'Sem permissão para a lista de inscritos deste evento.',
+    );
+  }
+
+  /** Pedidos de ingressos (ROLES.md §4): admin/organizer, event_finance global
+   * e staff host/finance do evento. */
+  private async assertCanViewOrders(
+    user: JwtPayload,
+    eventId: string,
+  ): Promise<void> {
+    if (EventsService.canViewEventGlobally(user)) return;
+    if (
+      await this.isStaff(eventId, user.sub, [
+        EventStaffRole.HOST,
+        EventStaffRole.FINANCE,
+      ])
+    )
+      return;
+    throw new ForbiddenException('Sem permissão para os pedidos deste evento.');
+  }
+
+  /** Transparência completa do evento (ROLES.md §4): admin/organizer e
+   * event_finance global — staff nenhum. */
+  private static assertCanViewEventLedger(user: JwtPayload): void {
+    if (EventsService.canViewEventGlobally(user)) return;
+    throw new ForbiddenException('Sem permissão para o caixa deste evento.');
+  }
+
+  /** Despesa/reembolso do evento (CODE_MANUAL 1.1/2.5): admin/organizer e
+   * staff host. */
+  private async assertCanManageEventExpenses(
+    user: JwtPayload,
+    eventId: string,
+  ): Promise<void> {
+    if (EventsService.canManageAll(user)) return;
+    if (await this.isStaff(eventId, user.sub, [EventStaffRole.HOST])) return;
+    throw new ForbiddenException(
+      'Sem permissão para lançar despesas deste evento.',
+    );
   }
 
   private async assertCanEditEvent(
@@ -749,7 +806,9 @@ export class EventsService {
    *
    * A flag `canUseList` indica se o usuário pode ver a lista de inscritos e
    * buscar manualmente (admin/organizer/staff host/checker/owner/ativador);
-   * caso contrário, fica restrito ao scanner de QR Code.
+   * caso contrário, fica restrito ao scanner de QR Code. A flag
+   * `canManageCertificates` indica quem concede certificado/convida
+   * (admin/organizer/staff host/owner/ativador), conforme ROLES.md §4/§5.
    */
   async getCheckinScope(user: JwtPayload): Promise<{
     managed: Array<{
@@ -758,12 +817,14 @@ export class EventsService {
       startAt: string;
       status: string;
       canUseList: boolean;
+      canManageCertificates: boolean;
     }>;
     external: Array<{
       eventKey: string;
       title: string | null;
       features: string[];
       canUseList: boolean;
+      canManageCertificates: boolean;
     }>;
   }> {
     const isManager = EventsService.canManageAll(user);
@@ -795,12 +856,17 @@ export class EventsService {
         isManager ||
         staffRole === EventStaffRole.HOST ||
         staffRole === EventStaffRole.CHECKER;
+      // Certificados manuais/convites (ROLES.md §4/§5): organizer/admin e
+      // staff host — checker global/staff seguem apenas com o scanner/lista.
+      const canManageCertificates =
+        isManager || staffRole === EventStaffRole.HOST;
       return {
         id: e.id,
         title: e.title,
         startAt: new Date(e.startAt).toISOString(),
         status: e.status,
         canUseList,
+        canManageCertificates,
       };
     });
 
@@ -829,6 +895,8 @@ export class EventsService {
           title: a.title ?? null,
           features: a.features,
           canUseList,
+          // Externo: mesmo escopo do manager (owner/ativador/admin).
+          canManageCertificates: canUseList,
         };
       })
       .filter(
@@ -1987,9 +2055,9 @@ export class EventsService {
     };
   }
 
-  /** GET /events/:id/orders — admin/organizer/finance/staff do evento */
+  /** GET /events/:id/orders — admin/organizer/finance/staff host|finance */
   async listOrders(eventId: string, user: JwtPayload) {
-    await this.assertCanViewEvent(user, eventId);
+    await this.assertCanViewOrders(user, eventId);
 
     const orders = await this.orderRepo.find({
       where: { eventId },
@@ -2167,7 +2235,7 @@ export class EventsService {
     user: JwtPayload,
   ) {
     const event = await this.findEventOrFail(eventId);
-    await this.assertCanViewEvent(user, eventId);
+    EventsService.assertCanViewEventLedger(user);
 
     const account = await this.ledgerService.getAccountByProjectKey(
       event.communityProjectKey ?? 'tesouro-geral',
@@ -2248,7 +2316,7 @@ export class EventsService {
     dto: CreateReimbursementDto,
     user: JwtPayload,
   ): Promise<{ id: string; status: string }> {
-    await this.assertCanViewEvent(user, eventId);
+    await this.assertCanManageEventExpenses(user, eventId);
     const event = await this.findEventOrFail(eventId);
 
     const request = await this.reimbursementsService.createEventReimbursement(
@@ -2805,7 +2873,7 @@ export class EventsService {
     user: JwtPayload,
   ) {
     await this.findEventOrFail(eventId);
-    await this.assertCanViewEvent(user, eventId);
+    await this.assertCanViewRegistrations(user, eventId);
     const qb = this.registrationRepo
       .createQueryBuilder('r')
       .where('r."eventId" = :eventId', { eventId })

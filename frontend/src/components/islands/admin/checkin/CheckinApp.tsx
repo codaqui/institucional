@@ -115,10 +115,15 @@ function CheckinInner(): React.JSX.Element {
     (a) => `${EXTERNAL_PREFIX}${a.eventKey}` === selectedEventId,
   );
   const canUseList = !!(selectedManaged?.canUseList ?? selectedExternal?.canUseList);
+  const canManageCertificates = !!(
+    selectedManaged?.canManageCertificates ??
+    selectedExternal?.canManageCertificates
+  );
   const canCheckinSelected =
     !!selectedManaged || !!selectedExternal?.features.includes("checkin");
   const canCertificateSelected =
-    !!selectedManaged || !!selectedExternal?.features.includes("certificates");
+    canManageCertificates &&
+    (!!selectedManaged || !!selectedExternal?.features.includes("certificates"));
 
   // ── Data loading ──────────────────────────────────────────────────────────
 
@@ -225,7 +230,11 @@ function CheckinInner(): React.JSX.Element {
       initialQuery.get("tab") === "certificates" &&
       canCertificateSelected;
     initialTabApplied.current = true;
-    setActiveTab(wantsCertificates || !canCheckinSelected ? "certificates" : "scan");
+    setActiveTab(
+      wantsCertificates || (!canCheckinSelected && canCertificateSelected)
+        ? "certificates"
+        : "scan",
+    );
   }, [selectedEventId, canCheckinSelected, canCertificateSelected, initialQuery]);
 
   // ── Check-in ─────────────────────────────────────────────────────────────

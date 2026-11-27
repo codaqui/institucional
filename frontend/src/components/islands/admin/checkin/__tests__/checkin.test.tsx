@@ -46,6 +46,7 @@ const managedEvent = {
   startAt: "2026-08-10T18:00:00.000Z",
   status: "scheduled",
   canUseList: true,
+  canManageCertificates: true,
 };
 
 function makeUser(roles: string[]): AuthUser {
@@ -277,6 +278,33 @@ describe("/admin/eventos-checkin", () => {
     expect(await screen.findByText(/Nenhuma inscrição encontrada/i)).toBeInTheDocument();
   });
 
+  it("staff checker usa a lista manual sem a aba Certificados (ROLES.md)", async () => {
+    const checkerStaffEvent = {
+      ...managedEvent,
+      canUseList: true,
+      canManageCertificates: false,
+    };
+    const authFetch = vi.fn(async (url: string) => {
+      if (url === "/events/checkin-scope") {
+        return jsonResponse({ managed: [checkerStaffEvent], external: [] });
+      }
+      if (url.includes("/registrations")) return jsonResponse([]);
+      return jsonResponse(null, { status: 404 });
+    });
+    mockAuthFor(makeUser(["membro"]), authFetch);
+
+    renderAtCheckin();
+
+    await waitForRegistrationsList();
+    expect(screen.getByRole("tab", { name: "Participantes" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Certificados" })).not.toBeInTheDocument();
+    expect(
+      authFetch.mock.calls.some(([url]) =>
+        String(url).includes("/certificate-invites/batch"),
+      ),
+    ).toBe(false);
+  });
+
   // ── Token manual ─────────────────────────────────────────────────────────
 
   it("carrega eventos, seleciona e confirma presença via token manual", async () => {
@@ -361,6 +389,7 @@ describe("/admin/eventos-checkin", () => {
       features: ["checkin"],
       title: "Meetup Externo",
       canUseList: true,
+      canManageCertificates: true,
     };
     const encodedKey = encodeURIComponent(extKey);
 
@@ -665,7 +694,11 @@ describe("/admin/eventos-checkin", () => {
   });
 
   it("event_checker não vê lista de participantes (canUseList=false)", async () => {
-    const eventSemLista = { ...managedEvent, canUseList: false };
+    const eventSemLista = {
+      ...managedEvent,
+      canUseList: false,
+      canManageCertificates: false,
+    };
     const authFetch = vi.fn(async (url: string) => {
       if (url === "/events/checkin-scope")
         return jsonResponse({ managed: [eventSemLista], external: [] });

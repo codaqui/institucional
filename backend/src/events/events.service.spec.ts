@@ -99,6 +99,7 @@ describe('EventsService', () => {
   let eventOverridesService: Record<string, jest.Mock>;
   let reimbursementsService: Record<string, jest.Mock>;
   let hoursService: Record<string, jest.Mock>;
+  let emailLogRepo: Record<string, jest.Mock>;
 
   beforeEach(() => {
     eventRepo = {
@@ -117,6 +118,7 @@ describe('EventsService', () => {
       query: jest.fn(),
     };
     orderRepo = {
+      find: jest.fn().mockResolvedValue([]),
       findOneBy: jest.fn(),
       findBy: jest.fn().mockResolvedValue([]),
       countBy: jest.fn().mockResolvedValue(0),
@@ -174,6 +176,7 @@ describe('EventsService', () => {
         .fn()
         .mockResolvedValue({ id: uuid(60) }),
       recordTransaction: jest.fn().mockResolvedValue({}),
+      getAccountByProjectKey: jest.fn().mockResolvedValue(null),
     };
     auditService = { log: jest.fn().mockResolvedValue(undefined) };
     activationRepo = {
@@ -185,6 +188,9 @@ describe('EventsService', () => {
     emailService = {
       sendRegistrationConfirmation: jest.fn().mockResolvedValue(undefined),
       sendRegistrationCancellation: jest.fn().mockResolvedValue(undefined),
+      sendCertificatePendingRegistration: jest
+        .fn()
+        .mockResolvedValue({ status: 'sent', error: null }),
     };
     eventOrganizerService = {
       assertCanManage: jest.fn().mockResolvedValue(undefined),
@@ -202,10 +208,15 @@ describe('EventsService', () => {
     };
     reimbursementsService = {
       createFromEvent: jest.fn().mockResolvedValue({}),
+      createEventReimbursement: jest
+        .fn()
+        .mockResolvedValue({ id: uuid(80), status: 'pending' }),
     };
     hoursService = {
       recordEventCheckin: jest.fn().mockResolvedValue(undefined),
     };
+
+    emailLogRepo = { findOne: jest.fn().mockResolvedValue(null) };
 
     service = createEventsService({
       eventRepo,
@@ -215,7 +226,7 @@ describe('EventsService', () => {
       staffRepo,
       memberRepo,
       activationRepo,
-      emailLogRepo: { findOne: jest.fn().mockResolvedValue(null) },
+      emailLogRepo,
       txRepo,
       stripeService,
       ledgerService,
@@ -2234,6 +2245,367 @@ describe('EventsService', () => {
         certificateFilter: 'granted',
       }, adminUser);
       expect(qb.andWhere).toHaveBeenCalledWith('r."certificateGrantedAt" IS NOT NULL');
+    });
+  });
+
+  // Matriz de ROLES.md — §4. registrations/orders/ledger/reimbursements e
+  // certificados manuais/convites seguem a matriz; check-in fica intacto.
+  describe('permissões por papel (ROLES.md §4)', () => {
+    const organizerUser = user({
+      sub: uuid(91),
+      handle: 'orga',
+      roles: ['event_organizer'],
+    });
+    const financeGlobalUser = user({
+      sub: uuid(92),
+      handle: 'fina',
+      roles: ['event_finance'],
+    });
+    const checkerGlobalUser = user({
+      sub: uuid(93),
+      handle: 'chec',
+      roles: ['event_checker'],
+    });
+    const plainUser = user({ sub: uuid(94), handle: 'memb' });
+
+    const asStaff = (staffRole: EventStaffRole, actor: JwtPayload) => {
+      staffRepo.findBy.mockResolvedValue([
+        { eventId: uuid(10), memberId: actor.sub, staffRole },
+      ]);
+    };
+
+    const mockListQuery = () => {
+      const qb = {
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([]),
+      };
+      registrationRepo.createQueryBuilder.mockReturnValue(qb);
+      return qb;
+    };
+
+    const makeRegistration = (overrides: Record<string, unknown> = {}) => ({
+      id: uuid(40),
+      eventId: uuid(10),
+      externalActivationId: null,
+      memberId: uuid(2),
+      status: RegistrationStatus.CONFIRMED,
+      certificateGrantedAt: null,
+      certificateInvitedAt: null,
+      checkedInAt: null,
+      ...overrides,
+    });
+
+    beforeEach(() => {
+      eventRepo.findOneBy.mockResolvedValue(makeEvent());
+    });
+
+    describe('GET /events/:id/registrations — ver lista de inscritos', () => {
+      it.each([
+        ['admin', adminUser, undefined],
+        ['event_organizer', organizerUser, undefined],
+        ['staff host', plainUser, EventStaffRole.HOST],
+        ['staff checker', plainUser, EventStaffRole.CHECKER],
+      ] as const)('✅ %s', async (_label, actor, staffRole) => {
+        if (staffRole) asStaff(staffRole, actor);
+        mockListQuery();
+        await expect(
+          service.listRegistrations(uuid(10), {}, actor),
+        ).resolves.toEqual([]);
+      });
+
+      it.each([
+        ['event_finance global', financeGlobalUser],
+        ['event_checker global', checkerGlobalUser],
+        ['membro comum', plainUser],
+      ] as const)('❌ %s', async (_label, actor) => {
+        await expect(
+          service.listRegistrations(uuid(10), {}, actor),
+        ).rejects.toThrow(ForbiddenException);
+      });
+
+      it('❌ staff finance', async () => {
+        asStaff(EventStaffRole.FINANCE, plainUser);
+        await expect(
+          service.listRegistrations(uuid(10), {}, plainUser),
+        ).rejects.toThrow(ForbiddenException);
+      });
+    });
+
+    describe('GET /events/:id/orders — ver pedidos de ingressos', () => {
+      it.each([
+        ['admin', adminUser, undefined],
+        ['event_organizer', organizerUser, undefined],
+        ['event_finance global', financeGlobalUser, undefined],
+        ['staff host', plainUser, EventStaffRole.HOST],
+        ['staff finance', plainUser, EventStaffRole.FINANCE],
+      ] as const)('✅ %s', async (_label, actor, staffRole) => {
+        if (staffRole) asStaff(staffRole, actor);
+        await expect(service.listOrders(uuid(10), actor)).resolves.toEqual([]);
+      });
+
+      it.each([
+        ['event_checker global', checkerGlobalUser],
+        ['membro comum', plainUser],
+      ] as const)('❌ %s', async (_label, actor) => {
+        await expect(service.listOrders(uuid(10), actor)).rejects.toThrow(
+          ForbiddenException,
+        );
+      });
+
+      it('❌ staff checker', async () => {
+        asStaff(EventStaffRole.CHECKER, plainUser);
+        await expect(service.listOrders(uuid(10), plainUser)).rejects.toThrow(
+          ForbiddenException,
+        );
+      });
+    });
+
+    describe('GET /events/:id/ledger — transparência completa do evento', () => {
+      it.each([
+        ['admin', adminUser, undefined],
+        ['event_organizer', organizerUser, undefined],
+        ['event_finance global', financeGlobalUser, undefined],
+      ] as const)('✅ %s', async (_label, actor, staffRole) => {
+        if (staffRole) asStaff(staffRole, actor);
+        await expect(
+          service.getEventLedger(uuid(10), {}, actor),
+        ).resolves.toMatchObject({ data: [], total: 0 });
+      });
+
+      it.each([
+        ['event_checker global', checkerGlobalUser],
+        ['membro comum', plainUser],
+      ] as const)('❌ %s', async (_label, actor) => {
+        await expect(
+          service.getEventLedger(uuid(10), {}, actor),
+        ).rejects.toThrow(ForbiddenException);
+      });
+
+      it.each([
+        ['staff host', EventStaffRole.HOST],
+        ['staff checker', EventStaffRole.CHECKER],
+        ['staff finance', EventStaffRole.FINANCE],
+      ] as const)('❌ %s', async (_label, staffRole) => {
+        asStaff(staffRole, plainUser);
+        await expect(
+          service.getEventLedger(uuid(10), {}, plainUser),
+        ).rejects.toThrow(ForbiddenException);
+      });
+    });
+
+    describe('POST /events/:id/reimbursements — lançar despesa do evento', () => {
+      const dto = { amountCents: 15000, description: 'Coffee' } as never;
+
+      it.each([
+        ['admin', adminUser, undefined],
+        ['event_organizer', organizerUser, undefined],
+        ['staff host', plainUser, EventStaffRole.HOST],
+      ] as const)('✅ %s', async (_label, actor, staffRole) => {
+        if (staffRole) asStaff(staffRole, actor);
+        await expect(
+          service.createEventReimbursement(uuid(10), dto, actor),
+        ).resolves.toEqual({ id: uuid(80), status: 'pending' });
+      });
+
+      it.each([
+        ['event_finance global', financeGlobalUser],
+        ['event_checker global', checkerGlobalUser],
+        ['membro comum', plainUser],
+      ] as const)('❌ %s', async (_label, actor) => {
+        await expect(
+          service.createEventReimbursement(uuid(10), dto, actor),
+        ).rejects.toThrow(ForbiddenException);
+        expect(
+          reimbursementsService.createEventReimbursement,
+        ).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['staff checker', EventStaffRole.CHECKER],
+        ['staff finance', EventStaffRole.FINANCE],
+      ] as const)('❌ %s', async (_label, staffRole) => {
+        asStaff(staffRole, plainUser);
+        await expect(
+          service.createEventReimbursement(uuid(10), dto, plainUser),
+        ).rejects.toThrow(ForbiddenException);
+        expect(
+          reimbursementsService.createEventReimbursement,
+        ).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('certificados manuais e convites — organizer/admin/host', () => {
+      beforeEach(() => {
+        registrationRepo.findOneBy.mockResolvedValue(
+          makeRegistration(),
+        );
+      });
+
+      it.each([
+        ['admin', adminUser, undefined],
+        ['event_organizer', organizerUser, undefined],
+        ['staff host', plainUser, EventStaffRole.HOST],
+      ] as const)('✅ grantCertificate — %s', async (_label, actor, staffRole) => {
+        if (staffRole) asStaff(staffRole, actor);
+        await expect(
+          service.grantCertificate(uuid(40), actor),
+        ).resolves.toMatchObject({ id: uuid(40) });
+      });
+
+      it.each([
+        ['event_checker global', checkerGlobalUser],
+        ['event_finance global', financeGlobalUser],
+        ['membro comum', plainUser],
+      ] as const)('❌ grantCertificate — %s', async (_label, actor) => {
+        await expect(
+          service.grantCertificate(uuid(40), actor),
+        ).rejects.toThrow(ForbiddenException);
+        expect(registrationRepo.update).not.toHaveBeenCalled();
+      });
+
+      it('❌ grantCertificate — staff checker', async () => {
+        asStaff(EventStaffRole.CHECKER, plainUser);
+        await expect(
+          service.grantCertificate(uuid(40), plainUser),
+        ).rejects.toThrow(ForbiddenException);
+        expect(registrationRepo.update).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['admin', adminUser, undefined],
+        ['event_organizer', organizerUser, undefined],
+        ['staff host', plainUser, EventStaffRole.HOST],
+      ] as const)('✅ inviteCertificates — %s', async (_label, actor, staffRole) => {
+        if (staffRole) asStaff(staffRole, actor);
+        registrationRepo.findOneBy.mockResolvedValue(
+          makeRegistration({ status: RegistrationStatus.PENDING_MATCH }),
+        );
+        const [result] = await service.inviteCertificates([uuid(40)], actor);
+        expect(result).toMatchObject({ registrationId: uuid(40), status: 'sent' });
+      });
+
+      it.each([
+        ['event_checker global', checkerGlobalUser],
+        ['event_finance global', financeGlobalUser],
+        ['membro comum', plainUser],
+      ] as const)('❌ inviteCertificates — %s', async (_label, actor) => {
+        registrationRepo.findOneBy.mockResolvedValue(
+          makeRegistration({ status: RegistrationStatus.PENDING_MATCH }),
+        );
+        await expect(
+          service.inviteCertificates([uuid(40)], actor),
+        ).rejects.toThrow(ForbiddenException);
+        expect(registrationRepo.save).not.toHaveBeenCalled();
+      });
+
+      it('❌ inviteCertificates — staff checker', async () => {
+        asStaff(EventStaffRole.CHECKER, plainUser);
+        registrationRepo.findOneBy.mockResolvedValue(
+          makeRegistration({ status: RegistrationStatus.PENDING_MATCH }),
+        );
+        await expect(
+          service.inviteCertificates([uuid(40)], plainUser),
+        ).rejects.toThrow(ForbiddenException);
+        expect(registrationRepo.save).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('GET /events/checkin-scope — canManageCertificates', () => {
+      const managedEvent = makeEvent({
+        id: uuid(10),
+        title: 'Evento Próprio',
+        status: ManagedEventStatus.PUBLISHED,
+      });
+
+      it('admin e organizer gerenciam certificados de qualquer evento', async () => {
+        eventRepo.find.mockResolvedValue([managedEvent]);
+        staffRepo.findBy.mockResolvedValue([]);
+
+        const byAdmin = await service.getCheckinScope(adminUser);
+        expect(byAdmin.managed[0]).toMatchObject({
+          canUseList: true,
+          canManageCertificates: true,
+        });
+
+        const byOrganizer = await service.getCheckinScope(organizerUser);
+        expect(byOrganizer.managed[0].canManageCertificates).toBe(true);
+      });
+
+      it('staff host gerencia certificados; staff checker faz check-in sem gerenciar certificados', async () => {
+        eventRepo.find.mockResolvedValue([managedEvent]);
+        eventRepo.findBy.mockResolvedValue([managedEvent]);
+
+        staffRepo.findBy.mockResolvedValue([
+          { eventId: uuid(10), memberId: plainUser.sub, staffRole: EventStaffRole.HOST },
+        ]);
+        const byHost = await service.getCheckinScope(plainUser);
+        expect(byHost.managed[0]).toMatchObject({
+          canUseList: true,
+          canManageCertificates: true,
+        });
+
+        staffRepo.findBy.mockResolvedValue([
+          { eventId: uuid(10), memberId: plainUser.sub, staffRole: EventStaffRole.CHECKER },
+        ]);
+        const byChecker = await service.getCheckinScope(plainUser);
+        expect(byChecker.managed[0]).toMatchObject({
+          canUseList: true,
+          canManageCertificates: false,
+        });
+      });
+
+      it('event_checker global fica no scanner, sem lista e sem certificados', async () => {
+        eventRepo.find.mockResolvedValue([managedEvent]);
+        staffRepo.findBy.mockResolvedValue([]);
+
+        const scope = await service.getCheckinScope(checkerGlobalUser);
+        expect(scope.managed[0]).toMatchObject({
+          canUseList: false,
+          canManageCertificates: false,
+        });
+      });
+
+      it('owner/ativador externo gerencia certificados da ativação', async () => {
+        activationRepo.find.mockResolvedValue([
+          {
+            id: uuid(70),
+            eventKey: 'meetup:devparana:abc123',
+            title: 'Meetup',
+            features: ['certificates'],
+            enabledByMemberId: plainUser.sub,
+          },
+        ]);
+        const scope = await service.getCheckinScope(plainUser);
+        expect(scope.external[0]).toMatchObject({
+          canUseList: true,
+          canManageCertificates: true,
+        });
+      });
+    });
+
+    describe('check-in permanece intacto (ROLES.md — scanner e lista manual)', () => {
+      it('event_checker global faz check-in por scanner', async () => {
+        registrationRepo.findOneBy.mockResolvedValue(
+          makeRegistration({ checkinToken: 'tok-1' }),
+        );
+        hoursService.recordEventCheckin.mockResolvedValue(undefined);
+        const result = await service.checkin(
+          uuid(10),
+          'tok-1',
+          checkerGlobalUser,
+        );
+        expect(result.status).toBe('checked_in');
+      });
+
+      it('staff checker faz check-in pela lista manual', async () => {
+        asStaff(EventStaffRole.CHECKER, plainUser);
+        mockListQuery();
+        await expect(
+          service.listRegistrations(uuid(10), {}, plainUser),
+        ).resolves.toEqual([]);
+      });
     });
   });
 });

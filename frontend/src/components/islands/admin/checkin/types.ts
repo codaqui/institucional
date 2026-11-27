@@ -9,6 +9,8 @@ export interface ManagedEvent {
   startAt: string;
   status: string;
   canUseList: boolean;
+  /** Conceder certificado/convidar — organizer/admin/staff host (ROLES.md). */
+  canManageCertificates: boolean;
 }
 
 /** Ativação de features em evento externo (GET /events/checkin-scope). */
@@ -18,6 +20,8 @@ export interface ExternalActivationItem {
   features: string[];
   title?: string;
   canUseList: boolean;
+  /** Owner/ativador/admin — mesmo escopo de canUseList para externos. */
+  canManageCertificates: boolean;
 }
 
 export interface EventRegistration {

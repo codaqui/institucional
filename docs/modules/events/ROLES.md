@@ -114,8 +114,8 @@ O crédito `event_checkin` não depende de uma role do participante: depende de 
 - **Diretorias/comunidades:** controllers aplicam JWT/Roles/Designations; `directorates.service.ts` repete a checagem de escopo do diretor e `communities.service.ts` valida responsible ativo antes do selo.
 - **Horas:** `backend/src/hours/hours.controller.ts` aplica JWT/Roles; `hours.service.ts` repete escopo do diretor, transição pendente, idempotência e visibilidade.
 - **Ownership:** `backend/src/event-organizer/event-organizer-ownership.service.ts` lê designations, faz dual-write e restringe reconcile a admin.
-- **Eventos/guests:** `backend/src/events/events.service.ts` — `canManageAll`, `assertCanViewEvent`, `assertCanEditEvent`, `isStaff`, check-in, claim, vínculo e retenção.
-- **Frontend check-in:** `frontend/src/components/islands/admin/checkin/CheckinApp.tsx` — todo membro autenticado consulta `/events/checkin-scope`; somente os eventos retornados entram no seletor e `canUseList` separa scanner e busca manual.
+- **Eventos/guests:** `backend/src/events/events.service.ts` — `canManageAll`, `assertCanViewEvent` (detalhe/cancelamento), `assertCanViewRegistrations` (inscritos), `assertCanViewOrders` (pedidos), `assertCanViewEventLedger` (transparência), `assertCanManageEventExpenses` (despesas), `assertCanEditEvent`, `assertCertificateOperation` (concessão/convites: organizer/admin/host), `isStaff`, check-in, claim, vínculo e retenção.
+- **Frontend check-in:** `frontend/src/components/islands/admin/checkin/CheckinApp.tsx` — todo membro autenticado consulta `/events/checkin-scope`; somente os eventos retornados entram no seletor, `canUseList` separa scanner e busca manual e `canManageCertificates` controla a aba Certificados (concessão/convites).
 - **Frontend admin:** controles de visibilidade complementam, nunca substituem, os guards do backend.
 
 ## 7. Adicionar uma nova role

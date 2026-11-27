@@ -310,6 +310,82 @@ describe('CommunitiesService', () => {
     expect(community.sealStatus).toBe('sealed');
   });
 
+  it('keeps internal governance seal fields out of the public projection', async () => {
+    community.sealStatus = 'sealed';
+    community.sealGrantedAt = new Date('2026-11-01T12:00:00Z');
+    community.sealGrantedById = 'admin-1';
+    community.sealValidUntil = new Date('2027-11-01T12:00:00Z');
+    community.sealNotes = 'Avaliação interna da diretoria.';
+
+    const [result] = await service.listPublic();
+
+    expect(result).not.toHaveProperty('sealNotes');
+    expect(result).not.toHaveProperty('sealGrantedById');
+    // Todos os demais campos públicos permanecem estáveis.
+    expect(result).toEqual(
+      expect.objectContaining({
+        id: 'devparana',
+        slug: 'devparana',
+        name: 'DevParaná',
+        description: 'Comunidade de tecnologia',
+        emoji: '👥',
+        logo: '/logo.svg',
+        location: 'Maringá, PR',
+        founded: 2015,
+        links: community.links,
+        socialProfiles: [],
+        tags: ['developers'],
+        level: 'integrada',
+        status: 'active',
+        sealStatus: 'sealed',
+        sealEffective: true,
+        sealGrantedAt: community.sealGrantedAt,
+        sealValidUntil: community.sealValidUntil,
+        siteEnabled: true,
+        siteDomain: 'devparana.org',
+        responsible: null,
+      }),
+    );
+    expect(Object.keys(result).sort()).toEqual(
+      [
+        'description',
+        'emoji',
+        'founded',
+        'id',
+        'level',
+        'links',
+        'location',
+        'logo',
+        'name',
+        'responsible',
+        'sealEffective',
+        'sealGrantedAt',
+        'sealStatus',
+        'sealValidUntil',
+        'siteDomain',
+        'siteEnabled',
+        'slug',
+        'socialProfiles',
+        'status',
+        'tags',
+      ].sort(),
+    );
+  });
+
+  it('retains the internal seal fields in the manage projection', async () => {
+    community.sealStatus = 'sealed';
+    community.sealGrantedById = 'admin-1';
+    community.sealNotes = 'Avaliação interna da diretoria.';
+
+    const manage = await service.listManage({}, admin);
+
+    expect(manage.data[0]).toMatchObject({
+      sealStatus: 'sealed',
+      sealGrantedById: 'admin-1',
+      sealNotes: 'Avaliação interna da diretoria.',
+    });
+  });
+
   it('allows a responsible member to request a seal and audits the transition', async () => {
     repo.findOne.mockResolvedValue(community);
     designations.hasDesignation.mockResolvedValue(true);
