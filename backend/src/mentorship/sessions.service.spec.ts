@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import { SessionsService } from './sessions.service';
 import { MentorshipSessionStatus } from './entities/mentorship-session.entity';
 import type { JwtPayload } from '../auth/jwt.strategy';
@@ -308,6 +308,65 @@ describe('SessionsService', () => {
       service.cancelByToken('token-1', 'Conflito de agenda'),
     ).rejects.toThrow(ConflictException);
     expect(emailService.sendTemplate).toHaveBeenCalledTimes(2);
+  });
+
+  it('resolves the cancellation even when the post-commit mentor lookup fails', async () => {
+    const warnSpy = jest.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+    try {
+      // pós-commit: a consulta do perfil do mentor (por id) rejeita — o
+      // cancelamento já persistiu e não pode virar 500 nem derrubar o
+      // e-mail do mentorado.
+      profileRepo.findOneBy.mockImplementation(
+        ({ id, memberId }: { id?: string; memberId?: string }) =>
+          id === 'mentor-1'
+            ? Promise.reject(new Error('db down'))
+            : Promise.resolve({
+                id: 'mentor-1',
+                memberId: memberId ?? mentorActor.sub,
+                active: true,
+              }),
+      );
+
+      await expect(
+        service.cancel('session-1', 'Conflito de agenda', mentorActor),
+      ).resolves.toMatchObject({ status: MentorshipSessionStatus.CANCELED });
+      expect(sessionRepo.save).toHaveBeenCalledWith(expect.objectContaining({
+        status: MentorshipSessionStatus.CANCELED,
+      }));
+      // mentorado notificado normalmente; e-mail do mentor omitido sem rejeitar
+      expect(emailService.sendTemplate).toHaveBeenCalledTimes(1);
+      expect(emailService.sendTemplate).toHaveBeenCalledWith(
+        'mentorship-cancelled',
+        session.menteeEmail,
+        expect.anything(),
+        expect.anything(),
+      );
+      expect(warnSpy).toHaveBeenCalled();
+
+      // retry segue 409 e não duplica e-mails
+      sessionRepo.findOne.mockResolvedValue({ ...session, status: MentorshipSessionStatus.CANCELED });
+      await expect(
+        service.cancel('session-1', 'Conflito de agenda', mentorActor),
+      ).rejects.toThrow(ConflictException);
+      expect(emailService.sendTemplate).toHaveBeenCalledTimes(1);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('resolves the cancellation even when the post-commit member lookup fails', async () => {
+    const warnSpy = jest.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+    try {
+      memberRepo.findOneBy.mockRejectedValue(new Error('db down'));
+
+      await expect(
+        service.cancel('session-1', 'Conflito de agenda', mentorActor),
+      ).resolves.toMatchObject({ status: MentorshipSessionStatus.CANCELED });
+      expect(emailService.sendTemplate).toHaveBeenCalledTimes(1);
+      expect(warnSpy).toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it('serializes concurrent cancellations with a row lock so only one commits', async () => {

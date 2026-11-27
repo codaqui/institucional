@@ -10,17 +10,11 @@ const designationsState = vi.hoisted(() => ({
   data: [] as MyDesignation[],
 }));
 
+// Payload real de /events/checkin-scope — a navegação usa o hook de verdade
+// (sem mock do módulo), então o predicado de capacidade é exercitado de ponta
+// a ponta: staff finance puro (todas as flags false) NÃO vê Check-in.
 const checkinScopeState = vi.hoisted(() => ({
-  hasAccess: false,
-  loading: false,
-}));
-
-vi.mock("../../../lib/use-checkin-scope", () => ({
-  useCheckinScope: () => ({
-    hasAccess: checkinScopeState.hasAccess,
-    loading: checkinScopeState.loading,
-    refresh: vi.fn(),
-  }),
+  payload: { managed: [] as unknown[], external: [] as unknown[] },
 }));
 
 vi.mock("../../../lib/use-designations", () => ({
@@ -43,6 +37,7 @@ const authState = vi.hoisted(() => ({
   isAdmin: false,
   isEventOrganizer: false,
   logout: vi.fn(),
+  authFetch: vi.fn(),
 }));
 
 vi.mock("../../../lib/use-auth", () => ({
@@ -54,6 +49,7 @@ vi.mock("../../../lib/use-auth", () => ({
     isEventOrganizer: authState.isEventOrganizer,
     login: vi.fn(),
     logout: authState.logout,
+    authFetch: authState.authFetch,
   }),
 }));
 
@@ -90,9 +86,18 @@ describe("AppNavIsland", () => {
     authState.isLoggedIn = false;
     authState.isAdmin = false;
     authState.isEventOrganizer = false;
+    authState.authFetch.mockReset();
+    authState.authFetch.mockImplementation(async (url: string) => {
+      if (url === "/events/checkin-scope") {
+        return new Response(JSON.stringify(checkinScopeState.payload), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
     designationsState.data = [];
-    checkinScopeState.hasAccess = false;
-    checkinScopeState.loading = false;
+    checkinScopeState.payload = { managed: [], external: [] };
     vi.clearAllMocks();
   });
 
@@ -190,12 +195,25 @@ describe("AppNavIsland", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("staff host/checker sem role global vê Check-in pelo escopo do backend", () => {
+  it("staff host/checker sem role global vê Check-in pelo escopo do backend", async () => {
     mockLoggedIn(makeUser({ roles: ["membro"] }));
-    checkinScopeState.hasAccess = true;
+    checkinScopeState.payload = {
+      managed: [
+        {
+          id: "evt-staff",
+          title: "Encontro DevParaná",
+          startAt: "2026-12-07T22:00:00.000Z",
+          status: "scheduled",
+          canUseList: true,
+          canManageCertificates: false,
+          canCheckin: true,
+        },
+      ],
+      external: [],
+    };
     renderWithMui(<AppNavIsland currentPath="/admin/eventos-checkin" />);
 
-    const checkin = screen.getByRole("link", { name: /check-in/i });
+    const checkin = await screen.findByRole("link", { name: /check-in/i });
     expect(checkin).toHaveAttribute("href", "/admin/eventos-checkin");
     expect(checkin).toHaveAttribute("aria-current", "page");
     // staff de evento não cai no hub admin-only /admin nem vê ações de gestão
@@ -210,9 +228,59 @@ describe("AppNavIsland", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("membro com escopo vazio não vê Check-in (ex.: staff só finance)", () => {
+  it("staff externo (owner/ativador com feature) sem role global vê Check-in", async () => {
     mockLoggedIn(makeUser({ roles: ["membro"] }));
-    checkinScopeState.hasAccess = false;
+    checkinScopeState.payload = {
+      managed: [],
+      external: [
+        {
+          eventKey: "meetup:devparana:abc",
+          title: "Meetup Externo",
+          features: ["checkin"],
+          canUseList: true,
+          canManageCertificates: true,
+        },
+      ],
+    };
+    renderWithMui(<AppNavIsland currentPath="/membro" />);
+
+    expect(
+      await screen.findByRole("link", { name: /check-in/i }),
+    ).toHaveAttribute("href", "/admin/eventos-checkin");
+  });
+
+  it("staff finance puro (payload real com todas as flags false) não vê Check-in", async () => {
+    mockLoggedIn(makeUser({ roles: ["membro"] }));
+    checkinScopeState.payload = {
+      managed: [
+        {
+          id: "evt-finance",
+          title: "Encontro DevParaná",
+          startAt: "2026-12-07T22:00:00.000Z",
+          status: "scheduled",
+          canUseList: false,
+          canManageCertificates: false,
+          canCheckin: false,
+        },
+      ],
+      external: [],
+    };
+    renderWithMui(<AppNavIsland currentPath="/membro" />);
+
+    // escopo chega, mas sem capacidade operacional não vira navegação
+    await waitFor(() =>
+      expect(authState.authFetch).toHaveBeenCalledWith("/events/checkin-scope"),
+    );
+    expect(
+      screen.queryByRole("link", { name: /check-in/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Comunidades e eventos"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("membro com escopo vazio não vê Check-in", () => {
+    mockLoggedIn(makeUser({ roles: ["membro"] }));
     renderWithMui(<AppNavIsland currentPath="/membro" />);
 
     expect(
@@ -225,7 +293,6 @@ describe("AppNavIsland", () => {
 
   it("event_finance global não vê Check-in", () => {
     mockLoggedIn(makeUser({ roles: ["membro", "event_finance"] }));
-    checkinScopeState.hasAccess = false;
     renderWithMui(<AppNavIsland currentPath="/membro" />);
 
     expect(

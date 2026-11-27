@@ -198,7 +198,11 @@ export class SessionsService {
     return saved;
   }
 
-  /** Avisa mentorado e mentor do cancelamento; falha de um não bloqueia o outro. */
+  /**
+   * Avisa mentorado e mentor do cancelamento; falha de um não bloqueia o
+   * outro. Todo o caminho pós-commit é log-and-continue: uma rejeição aqui
+   * não pode desfazer o cancelamento persistido nem virar 500 para o cliente.
+   */
   private async notifyCancelled(session: MentorshipSession): Promise<void> {
     const refs = { eventId: null, registrationId: session.id };
     try {
@@ -217,12 +221,12 @@ export class SessionsService {
     } catch (error) {
       Logger.warn(`Sessão ${session.id} cancelada, mas a notificação ao mentorado falhou: ${String(error)}`, SessionsService.name);
     }
-    const profile = await this.profileRepo.findOneBy({ id: session.mentorId });
-    const mentor = profile
-      ? await this.memberRepo.findOneBy({ id: profile.memberId })
-      : null;
-    if (!mentor?.email) return;
     try {
+      const profile = await this.profileRepo.findOneBy({ id: session.mentorId });
+      const mentor = profile
+        ? await this.memberRepo.findOneBy({ id: profile.memberId })
+        : null;
+      if (!mentor?.email) return;
       await this.emailService.sendTemplate(
         EMAIL_TEMPLATE_MENTORSHIP_CANCELLED_MENTOR,
         mentor.email,
