@@ -40,6 +40,13 @@ function nextMondayAt(hour: number): string {
   return `${date.toISOString().slice(0, 10)}T${String(hour).padStart(2, '0')}:00`;
 }
 
+/** Mesma regra de nextMondayAt, com minutos — slots distintos por teste. */
+function nextMondayAtTime(time: string): string {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + ((8 - date.getUTCDay()) % 7 || 7));
+  return `${date.toISOString().slice(0, 10)}T${time}`;
+}
+
 describe('R4 — integridade de transições e disponibilidade com PostgreSQL real', () => {
   let app: INestApplication<App>;
   let dataSource: DataSource;
@@ -201,6 +208,166 @@ describe('R4 — integridade de transições e disponibilidade com PostgreSQL re
       .set(as('candidate'))
       .send({ reason: 'Formato inválido' })
       .expect(400);
+  });
+
+  it('cancelamento pós-commit notifica mentorado e mentor; retry não duplica e-mails', async () => {
+    const [mentor] = await dataSource.query(
+      'SELECT id FROM mentor_profiles WHERE "memberId" = $1',
+      [actors.candidate.sub],
+    );
+    await request(app.getHttpServer())
+      .put('/mentorship/availability/1')
+      .set(as('candidate'))
+      .send([
+        { startTime: '22:00', endTime: '23:00', timeZone: 'America/Sao_Paulo' },
+      ])
+      .expect(200);
+    const slot = await request(app.getHttpServer())
+      .post('/mentorship/sessions')
+      .send({
+        mentorId: mentor.id,
+        scheduledAt: nextMondayAtTime('22:00'),
+        durationMin: 60,
+        menteeName: 'Participante E2E',
+        menteeEmail: 'guest@e2e.invalid',
+        topicTags: ['DevOps'],
+        guestConsentAt: new Date().toISOString(),
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post(`/mentorship/sessions/by-token/${slot.body.token}/cancel`)
+      .send({ reason: 'Conflito de agenda' })
+      .expect(201);
+
+    const logs = await dataSource.query(
+      'SELECT template, status, "to" FROM email_logs WHERE "registrationId" = $1 AND template IN (\'mentorship-cancelled\', \'mentorship-cancelled-mentor\') ORDER BY template',
+      [slot.body.id],
+    );
+    expect(logs).toEqual([
+      expect.objectContaining({
+        template: 'mentorship-cancelled',
+        status: 'sent',
+        to: 'guest@e2e.invalid',
+      }),
+      expect.objectContaining({
+        template: 'mentorship-cancelled-mentor',
+        status: 'sent',
+        to: 'candidate@e2e.invalid',
+      }),
+    ]);
+
+    // retry após o commit: conflito de estado, sem novos e-mails
+    await request(app.getHttpServer())
+      .post(`/mentorship/sessions/by-token/${slot.body.token}/cancel`)
+      .send({ reason: 'Conflito de agenda' })
+      .expect(409);
+    const logsAfterRetry = await dataSource.query(
+      'SELECT id FROM email_logs WHERE "registrationId" = $1 AND template IN (\'mentorship-cancelled\', \'mentorship-cancelled-mentor\')',
+      [slot.body.id],
+    );
+    expect(logsAfterRetry).toHaveLength(2);
+
+    const [row] = await dataSource.query(
+      'SELECT status FROM mentorship_sessions WHERE id = $1',
+      [slot.body.id],
+    );
+    expect(row.status).toBe('canceled');
+  });
+
+  it('falha de notificação não desfaz o cancelamento nem bloqueia o outro destinatário', async () => {
+    const [mentor] = await dataSource.query(
+      'SELECT id FROM mentor_profiles WHERE "memberId" = $1',
+      [actors.candidate.sub],
+    );
+    await request(app.getHttpServer())
+      .put('/mentorship/availability/1')
+      .set(as('candidate'))
+      .send([
+        { startTime: '22:30', endTime: '23:30', timeZone: 'America/Sao_Paulo' },
+      ])
+      .expect(200);
+    const slot = await request(app.getHttpServer())
+      .post('/mentorship/sessions')
+      .send({
+        mentorId: mentor.id,
+        scheduledAt: nextMondayAtTime('22:30'),
+        durationMin: 60,
+        menteeName: 'Participante E2E',
+        menteeEmail: 'guest@e2e.invalid',
+        topicTags: ['DevOps'],
+        guestConsentAt: new Date().toISOString(),
+      })
+      .expect(201);
+
+    // Falha só no e-mail do cancelamento (reserva já notificou antes).
+    const provider = moduleFixture.get(SmtpEmailProvider);
+    jest.spyOn(provider, 'send').mockRejectedValueOnce(new Error('smtp down'));
+
+    await request(app.getHttpServer())
+      .post(`/mentorship/sessions/by-token/${slot.body.token}/cancel`)
+      .send({ reason: 'Conflito de agenda' })
+      .expect(201);
+
+    const [row] = await dataSource.query(
+      'SELECT status FROM mentorship_sessions WHERE id = $1',
+      [slot.body.id],
+    );
+    expect(row.status).toBe('canceled');
+    const logs = await dataSource.query(
+      'SELECT template, status FROM email_logs WHERE "registrationId" = $1 AND template IN (\'mentorship-cancelled\', \'mentorship-cancelled-mentor\') ORDER BY template',
+      [slot.body.id],
+    );
+    expect(logs).toEqual([
+      expect.objectContaining({ template: 'mentorship-cancelled', status: 'failed' }),
+      expect.objectContaining({ template: 'mentorship-cancelled-mentor', status: 'sent' }),
+    ]);
+  });
+
+  it('concorrência em cancel produz um cancelamento e um único par de e-mails', async () => {
+    const [mentor] = await dataSource.query(
+      'SELECT id FROM mentor_profiles WHERE "memberId" = $1',
+      [actors.candidate.sub],
+    );
+    await request(app.getHttpServer())
+      .put('/mentorship/availability/1')
+      .set(as('candidate'))
+      .send([
+        { startTime: '21:30', endTime: '22:30', timeZone: 'America/Sao_Paulo' },
+      ])
+      .expect(200);
+    const slot = await request(app.getHttpServer())
+      .post('/mentorship/sessions')
+      .send({
+        mentorId: mentor.id,
+        scheduledAt: nextMondayAtTime('21:30'),
+        durationMin: 60,
+        menteeName: 'Participante E2E',
+        menteeEmail: 'guest@e2e.invalid',
+        topicTags: ['DevOps'],
+        guestConsentAt: new Date().toISOString(),
+      })
+      .expect(201);
+
+    const [first, second] = await Promise.all([
+      request(app.getHttpServer())
+        .post(`/mentorship/sessions/${slot.body.id}/cancel`)
+        .set(as('candidate'))
+        .send({ reason: 'Conflito de agenda' }),
+      request(app.getHttpServer())
+        .post(`/mentorship/sessions/${slot.body.id}/cancel`)
+        .set(as('candidate'))
+        .send({ reason: 'Conflito de agenda' }),
+    ]);
+    expect(
+      [first.status, second.status].sort((left, right) => left - right),
+    ).toEqual([201, 409]);
+
+    const logs = await dataSource.query(
+      'SELECT id FROM email_logs WHERE "registrationId" = $1 AND template IN (\'mentorship-cancelled\', \'mentorship-cancelled-mentor\')',
+      [slot.body.id],
+    );
+    expect(logs).toHaveLength(2);
   });
 
   it('mantém as regras anteriores quando o save falha após o delete', async () => {

@@ -26,6 +26,21 @@ describe("SnapshotStatus", () => {
     expect(fetchMock.current).toHaveBeenCalledWith("/projects/index.json");
   });
 
+  it("suporta o snapshot de comunidades a partir do generatedAt do índice", async () => {
+    fetchMock.current.mockResolvedValue(
+      jsonResponse({
+        generatedAt: "2026-11-27T12:00:00.000Z",
+        communities: [],
+      }),
+    );
+
+    renderWithMui(<SnapshotStatus path="/communities/index.json" />);
+
+    const status = await screen.findByText(/Conteúdo público atualizado em/);
+    expect(status).toHaveTextContent("27 de novembro de 2026");
+    expect(fetchMock.current).toHaveBeenCalledWith("/communities/index.json");
+  });
+
   it("omite o timestamp quando o snapshot não pode ser carregado", async () => {
     fetchMock.current.mockRejectedValue(new Error("offline"));
 

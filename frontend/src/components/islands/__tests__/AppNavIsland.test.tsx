@@ -10,6 +10,19 @@ const designationsState = vi.hoisted(() => ({
   data: [] as MyDesignation[],
 }));
 
+const checkinScopeState = vi.hoisted(() => ({
+  hasAccess: false,
+  loading: false,
+}));
+
+vi.mock("../../../lib/use-checkin-scope", () => ({
+  useCheckinScope: () => ({
+    hasAccess: checkinScopeState.hasAccess,
+    loading: checkinScopeState.loading,
+    refresh: vi.fn(),
+  }),
+}));
+
 vi.mock("../../../lib/use-designations", () => ({
   formatDesignationLabel: (designation: MyDesignation) =>
     `${designation.designation} @ ${designation.targetKey ?? designation.targetId ?? designation.targetType}`,
@@ -78,6 +91,8 @@ describe("AppNavIsland", () => {
     authState.isAdmin = false;
     authState.isEventOrganizer = false;
     designationsState.data = [];
+    checkinScopeState.hasAccess = false;
+    checkinScopeState.loading = false;
     vi.clearAllMocks();
   });
 
@@ -172,6 +187,49 @@ describe("AppNavIsland", () => {
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("link", { name: /eventos externos/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("staff host/checker sem role global vê Check-in pelo escopo do backend", () => {
+    mockLoggedIn(makeUser({ roles: ["membro"] }));
+    checkinScopeState.hasAccess = true;
+    renderWithMui(<AppNavIsland currentPath="/admin/eventos-checkin" />);
+
+    const checkin = screen.getByRole("link", { name: /check-in/i });
+    expect(checkin).toHaveAttribute("href", "/admin/eventos-checkin");
+    expect(checkin).toHaveAttribute("aria-current", "page");
+    // staff de evento não cai no hub admin-only /admin nem vê ações de gestão
+    expect(
+      screen.queryByRole("link", { name: /^membros$/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /^eventos$/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /eventos externos/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("membro com escopo vazio não vê Check-in (ex.: staff só finance)", () => {
+    mockLoggedIn(makeUser({ roles: ["membro"] }));
+    checkinScopeState.hasAccess = false;
+    renderWithMui(<AppNavIsland currentPath="/membro" />);
+
+    expect(
+      screen.queryByRole("link", { name: /check-in/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Comunidades e eventos"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("event_finance global não vê Check-in", () => {
+    mockLoggedIn(makeUser({ roles: ["membro", "event_finance"] }));
+    checkinScopeState.hasAccess = false;
+    renderWithMui(<AppNavIsland currentPath="/membro" />);
+
+    expect(
+      screen.queryByRole("link", { name: /check-in/i }),
     ).not.toBeInTheDocument();
   });
 

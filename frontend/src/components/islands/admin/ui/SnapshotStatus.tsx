@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import Typography from "@mui/material/Typography";
 
-export type SnapshotPath = "/projects/index.json" | "/announcements/index.json";
+export type SnapshotPath =
+  | "/projects/index.json"
+  | "/announcements/index.json"
+  | "/communities/index.json";
 
 interface SnapshotStatusProps {
   readonly path: SnapshotPath;

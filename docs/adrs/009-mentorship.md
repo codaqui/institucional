@@ -73,10 +73,10 @@ Os estados são `requested`, `confirmed`, `completed`, `canceled` e `no_show`.
 
 - Confirmação exige mentor/admin e link HTTPS.
 - Conclusão e no-show exigem sessão confirmada e horário já ocorrido.
-- Cancelamento exige motivo de 3–500 caracteres: mentor/admin cancelam por ID autenticado (`POST /mentorship/sessions/:id/cancel`, guard JWT) e mentorado/convidado por token na rota explícita (`POST /mentorship/sessions/by-token/:token/cancel`, pública — o token é a credencial de posse).
+- Cancelamento exige motivo de 3–500 caracteres: mentor/admin cancelam por ID autenticado (`POST /mentorship/sessions/:id/cancel`, guard JWT) e mentorado/convidado por token na rota explícita (`POST /mentorship/sessions/by-token/:token/cancel`, pública — o token é a credencial de posse). A transição roda em transação com lock pessimista: após o commit, mentorado e mentor são notificados em tentativas independentes (falha de um não bloqueia o outro nem desfaz o cancelamento) e retry/concorrência encontra o status `canceled` (409) sem duplicar e-mails.
 - Avaliação 1–5 e feedback opcional só são aceitos após `completed`.
 
-Os templates `mentorship-requested`, `mentorship-confirmed`, `mentorship-reminder-d1` e `mentorship-cancelled` usam o registry existente. O cron de lembrete seleciona sessões confirmadas na janela D-1. Persistência ocorre antes da notificação; falha de render/SMTP não desfaz a transição. O envio reutiliza logs e a serialização SMTP existente.
+Os templates `mentorship-requested`/`mentorship-requested-mentor`, `mentorship-confirmed`/`mentorship-confirmed-mentor`, `mentorship-reminder-d1` e `mentorship-cancelled`/`mentorship-cancelled-mentor` usam o registry existente. O cron de lembrete seleciona sessões confirmadas na janela D-1. Persistência ocorre antes da notificação; falha de render/SMTP não desfaz a transição. O envio reutiliza logs e a serialização SMTP existente.
 
 `HoursService.recordMentorshipSession()` cria uma entrada `mentorship_session` pendente com `hours = durationMin / 60`, deduplicada por membro/tipo/sessão. Repetir conclusão não duplica horas; cancelamento e no-show não geram crédito. A aprovação continua em `/admin/horas`.
 

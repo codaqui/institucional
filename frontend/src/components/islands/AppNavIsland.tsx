@@ -38,6 +38,7 @@ import StorefrontIcon from "@mui/icons-material/Storefront";
 import TokenIcon from "@mui/icons-material/Token";
 import MuiIslandProvider from "./MuiIslandProvider";
 import { useAuth } from "../../lib/use-auth";
+import { useCheckinScope } from "../../lib/use-checkin-scope";
 import {
   formatDesignationLabel,
   useMyDesignations,
@@ -59,6 +60,8 @@ interface NavItem {
   href: string;
   icon: ReactNode;
   roles?: readonly string[];
+  /** Visível também para quem tem escopo de check-in sem role global (staff host/checker). */
+  checkinScope?: boolean;
   designations?: readonly {
     targetType: MyDesignation["targetType"];
     designation?: MyDesignation["designation"];
@@ -95,7 +98,7 @@ const MANAGEMENT_GROUPS: readonly NavGroup[] = [
       },
       { label: "Eventos", href: "/admin/eventos", icon: <HubIcon />, roles: ["event_organizer", "event_host"] },
       { label: "Eventos externos", href: "/admin/overrides", icon: <EditCalendarIcon />, roles: ["event_organizer"] },
-      { label: "Check-in", href: "/admin/eventos-checkin", icon: <HowToRegIcon />, roles: ["event_organizer", "event_checker", "event_host"] },
+      { label: "Check-in", href: "/admin/eventos-checkin", icon: <HowToRegIcon />, roles: ["event_organizer", "event_checker", "event_host"], checkinScope: true },
     ],
   },
   {
@@ -291,6 +294,7 @@ function CollapsibleNavGroup({
 export function AppNavContent({ currentPath }: AppNavIslandProps) {
   const { user, ready, isLoggedIn, isAdmin, logout } = useAuth();
   const { data: myDesignations } = useMyDesignations();
+  const checkinScope = useCheckinScope(Boolean(isLoggedIn && user));
   const [search, setSearch] = useState("");
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
 
@@ -326,9 +330,10 @@ export function AppNavContent({ currentPath }: AppNavIslandProps) {
       ) ?? false;
     return (
       isAdmin ||
-      (!item.roles && !item.designations) ||
+      (!item.roles && !item.designations && !item.checkinScope) ||
       roleMatch ||
-      designationMatch
+      designationMatch ||
+      (item.checkinScope && checkinScope.hasAccess)
     );
   };
 

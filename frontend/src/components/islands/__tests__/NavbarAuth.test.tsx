@@ -22,9 +22,18 @@ const state = vi.hoisted(() => ({
   isEventFinance: false,
   isEventHost: false,
   isEventChecker: false,
+  hasCheckinScope: false,
   login: vi.fn(),
   logout: vi.fn(),
   authFetch: vi.fn(),
+}));
+
+vi.mock("../../../lib/use-checkin-scope", () => ({
+  useCheckinScope: () => ({
+    hasAccess: state.hasCheckinScope,
+    loading: false,
+    refresh: vi.fn(),
+  }),
 }));
 
 vi.mock("../../../lib/use-auth", () => ({
@@ -88,6 +97,7 @@ beforeEach(() => {
   state.isEventFinance = false;
   state.isEventHost = false;
   state.isEventChecker = false;
+  state.hasCheckinScope = false;
   stubNoCompany();
 });
 
@@ -160,6 +170,49 @@ describe("NavbarAuth — dropdown desktop", () => {
     expect(await screen.findByRole("menuitem", { name: /painel admin/i })).toHaveAttribute(
       "href",
       href,
+    );
+  });
+
+  it("staff host/checker sem role global vê Painel Admin apontando para o Check-in", async () => {
+    mockLoggedIn(["membro"]);
+    state.hasCheckinScope = true;
+    renderWithMui(<NavbarAuth />);
+    fireEvent.click(screen.getByRole("button", { name: /menu da conta/i }));
+
+    expect(await screen.findByRole("menuitem", { name: /painel admin/i })).toHaveAttribute(
+      "href",
+      "/admin/eventos-checkin",
+    );
+  });
+
+  it("membro com escopo de check-in vazio não vê Painel Admin (não cai no hub /admin)", async () => {
+    mockLoggedIn(["membro"]);
+    state.hasCheckinScope = false;
+    renderWithMui(<NavbarAuth />);
+    fireEvent.click(screen.getByRole("button", { name: /menu da conta/i }));
+
+    await screen.findByText("@octocat");
+    expect(screen.queryByRole("menuitem", { name: /painel admin/i })).not.toBeInTheDocument();
+  });
+
+  it("event_finance global não vê Painel Admin (sem destino operacional no hub admin-only)", async () => {
+    mockLoggedIn(["membro", "event_finance"]);
+    state.hasCheckinScope = false;
+    renderWithMui(<NavbarAuth />);
+    fireEvent.click(screen.getByRole("button", { name: /menu da conta/i }));
+
+    await screen.findByText("@octocat");
+    expect(screen.queryByRole("menuitem", { name: /painel admin/i })).not.toBeInTheDocument();
+  });
+
+  it("inline: staff sem role global navega direto para o Check-in", async () => {
+    mockLoggedIn(["membro"]);
+    state.hasCheckinScope = true;
+    renderWithMui(<NavbarAuth variant="inline" />);
+
+    expect(screen.getByRole("link", { name: /painel admin/i })).toHaveAttribute(
+      "href",
+      "/admin/eventos-checkin",
     );
   });
 

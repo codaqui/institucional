@@ -47,6 +47,7 @@ const managedEvent = {
   status: "scheduled",
   canUseList: true,
   canManageCertificates: true,
+  canCheckin: true,
 };
 
 function makeUser(roles: string[]): AuthUser {
@@ -302,6 +303,34 @@ describe("/admin/eventos-checkin", () => {
       authFetch.mock.calls.some(([url]) =>
         String(url).includes("/certificate-invites/batch"),
       ),
+    ).toBe(false);
+  });
+
+  it("staff finance não vê scanner nem lista (ROLES.md — evento fora do check-in)", async () => {
+    const financeStaffEvent = {
+      ...managedEvent,
+      canUseList: false,
+      canManageCertificates: false,
+      canCheckin: false,
+    };
+    const authFetch = vi.fn(async (url: string) => {
+      if (url === "/events/checkin-scope") {
+        return jsonResponse({ managed: [financeStaffEvent], external: [] });
+      }
+      if (url.includes("/registrations")) return jsonResponse([registration]);
+      return jsonResponse(null, { status: 404 });
+    });
+    mockAuthFor(makeUser(["membro"]), authFetch);
+
+    renderAtCheckin();
+
+    expect(
+      await screen.findByText("Nenhum evento gerenciável encontrado."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Escanear" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Participantes" })).not.toBeInTheDocument();
+    expect(
+      authFetch.mock.calls.some(([url]) => url.includes("/registrations")),
     ).toBe(false);
   });
 

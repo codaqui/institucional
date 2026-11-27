@@ -21,6 +21,7 @@ import SwitchAccountIcon from "@mui/icons-material/SwitchAccount";
 import TokenIcon from "@mui/icons-material/Token";
 import MuiIslandProvider from "./MuiIslandProvider";
 import { useAuth } from "../../lib/use-auth";
+import { useCheckinScope } from "../../lib/use-checkin-scope";
 import { formatDesignationLabel, useMyDesignations } from "../../lib/use-designations";
 
 /**
@@ -74,10 +75,14 @@ export function resolveAdminHref(auth: {
   isEventOrganizer: boolean;
   isEventHost: boolean;
   isEventChecker: boolean;
+  /** Staff host/checker de evento sem role global (escopo /events/checkin-scope). */
+  hasCheckinScope: boolean;
 }): string {
   if (auth.isAdmin || auth.isFinanceAnalyzer) return "/admin";
   if (auth.isEventOrganizer) return "/admin/eventos";
-  if (auth.isEventHost || auth.isEventChecker) return "/admin/eventos-checkin";
+  if (auth.isEventHost || auth.isEventChecker || auth.hasCheckinScope) {
+    return "/admin/eventos-checkin";
+  }
   return "/admin";
 }
 
@@ -129,7 +134,6 @@ function NavbarAuthInner({ variant = "dropdown" }: NavbarAuthProps) {
     isAdmin,
     isFinanceAnalyzer,
     isEventOrganizer,
-    isEventFinance,
     isEventHost,
     isEventChecker,
     login,
@@ -139,6 +143,7 @@ function NavbarAuthInner({ variant = "dropdown" }: NavbarAuthProps) {
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const hasCompany = useHasCompany(Boolean(isLoggedIn && user), authFetch);
   const { data: myDesignations } = useMyDesignations(Boolean(isLoggedIn && user));
+  const checkinScope = useCheckinScope(Boolean(isLoggedIn && user));
 
   if (!ready) {
     return <span className="inline-block h-9 w-24 animate-pulse rounded-md bg-sunken" />;
@@ -156,9 +161,9 @@ function NavbarAuthInner({ variant = "dropdown" }: NavbarAuthProps) {
     isAdmin ||
     isFinanceAnalyzer ||
     isEventOrganizer ||
-    isEventFinance ||
     isEventHost ||
-    isEventChecker;
+    isEventChecker ||
+    checkinScope.hasAccess;
 
   const closeMenu = () => setAnchorEl(null);
 
@@ -201,6 +206,7 @@ function NavbarAuthInner({ variant = "dropdown" }: NavbarAuthProps) {
               isEventOrganizer,
               isEventHost,
               isEventChecker,
+              hasCheckinScope: checkinScope.hasAccess,
             }),
             icon: <AdminPanelSettingsIcon fontSize="small" />,
           } satisfies AccountMenuEntry,

@@ -173,9 +173,9 @@ describe('EmailTemplateService CRUD', () => {
 
   const actor = { actorId: 'm1', actorHandle: 'octocat' };
 
-  it('lista os 14 templates com isOverride=false quando não há overrides', async () => {
+  it('lista os 15 templates com isOverride=false quando não há overrides', async () => {
     const list = await service.listTemplates();
-    expect(list).toHaveLength(14);
+    expect(list).toHaveLength(15);
     expect(list.every((t) => t.isOverride === false)).toBe(true);
   });
 

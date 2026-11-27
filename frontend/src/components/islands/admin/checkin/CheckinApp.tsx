@@ -109,7 +109,9 @@ function CheckinInner(): React.JSX.Element {
   const cameraSupported = isCameraAvailable();
 
   // O escopo do backend habilita a lista por evento; o checker global sem staff
-  // local permanece restrito ao scanner.
+  // local permanece restrito ao scanner. Staff finance recebe o evento com
+  // canCheckin=false e sem lista/certificados: fica de fora do check-in
+  // (ROLES.md §4 — finance só vê o relatório financeiro).
   const selectedManaged = events.find((e) => e.id === selectedEventId);
   const selectedExternal = externalActivations.find(
     (a) => `${EXTERNAL_PREFIX}${a.eventKey}` === selectedEventId,
@@ -119,8 +121,9 @@ function CheckinInner(): React.JSX.Element {
     selectedManaged?.canManageCertificates ??
     selectedExternal?.canManageCertificates
   );
-  const canCheckinSelected =
-    !!selectedManaged || !!selectedExternal?.features.includes("checkin");
+  const canCheckinSelected = selectedManaged
+    ? selectedManaged.canCheckin !== false
+    : !!selectedExternal?.features.includes("checkin");
   const canCertificateSelected =
     canManageCertificates &&
     (!!selectedManaged || !!selectedExternal?.features.includes("certificates"));
@@ -173,7 +176,12 @@ function CheckinInner(): React.JSX.Element {
         }>(res, setLoadError);
         if (!data) return;
         const manageable = (Array.isArray(data.managed) ? data.managed : []).filter(
-          (e) => e.status !== "canceled" && e.status !== "cancelled",
+          (e) =>
+            e.status !== "canceled" &&
+            e.status !== "cancelled" &&
+            // evento sem nenhuma capacidade (ex.: staff finance) não pertence
+            // à tela de check-in — sem scanner, sem lista, sem certificados
+            (e.canCheckin !== false || e.canUseList || e.canManageCertificates),
         );
         setEvents(manageable);
 

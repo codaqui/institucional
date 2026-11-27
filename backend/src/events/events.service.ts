@@ -808,6 +808,8 @@ export class EventsService {
    * A flag `canUseList` indica se o usuário pode ver a lista de inscritos e
    * buscar manualmente (admin/organizer/staff host/checker/owner/ativador);
    * caso contrário, fica restrito ao scanner de QR Code. A flag
+   * `canCheckin` indica quem opera o scanner (manager/checker global/staff
+   * host/checker) — staff finance não faz check-in. A flag
    * `canManageCertificates` indica quem concede certificado/convida
    * (admin/organizer/staff host/owner/ativador), conforme ROLES.md §4/§5.
    */
@@ -819,6 +821,8 @@ export class EventsService {
       status: string;
       canUseList: boolean;
       canManageCertificates: boolean;
+      /** Scanner de check-in (ROLES.md §4): manager/checker global/staff host/checker. */
+      canCheckin: boolean;
     }>;
     external: Array<{
       eventKey: string;
@@ -861,6 +865,13 @@ export class EventsService {
       // staff host — checker global/staff seguem apenas com o scanner/lista.
       const canManageCertificates =
         isManager || staffRole === EventStaffRole.HOST;
+      // Scanner (ROLES.md §4): manager, checker global e staff host/checker.
+      // Staff finance fica fora do check-in (só relatório financeiro).
+      const canCheckin =
+        isManager ||
+        isGlobalChecker ||
+        staffRole === EventStaffRole.HOST ||
+        staffRole === EventStaffRole.CHECKER;
       return {
         id: e.id,
         title: e.title,
@@ -868,6 +879,7 @@ export class EventsService {
         status: e.status,
         canUseList,
         canManageCertificates,
+        canCheckin,
       };
     });
 

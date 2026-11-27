@@ -21,7 +21,7 @@ related-docs:
 
 ## 1. Visão geral
 
-As roles globais vivem em `members.roles` (`text[]`) e são expostas na sessão JWT. A strategy recarrega as roles do banco a cada request; portanto, grant/revoke não exige um novo login. O endpoint `/auth/me` espelha esse comportamento: projeta os dados atuais do membro no shape público do JWT (roles frescas após revogação/desativação, sem vazar campos internos), e o `useAuth` revalida no foco da janela e após mutations de role/designation — a autorização efetiva, porém, continua no backend. O frontend usa `useAuth()` e `user.roles` para navegação, mas toda autorização efetiva fica no backend.
+As roles globais vivem em `members.roles` (`text[]`) e são expostas na sessão JWT. A strategy recarrega as roles do banco a cada request; portanto, grant/revoke não exige um novo login. O endpoint `/auth/me` espelha esse comportamento: projeta os dados atuais do membro no shape público do JWT (roles frescas após revogação/desativação, sem vazar campos internos), e o `useAuth` revalida no foco da janela e após mutations de role/designation — a autorização efetiva, porém, continua no backend. O frontend usa `useAuth()` e `user.roles` para navegação — a exceção é a rota de Check-in, que também aparece para quem tem escopo em `GET /events/checkin-scope` sem role global (staff host/checker por evento, owner/ativador externo); `event_finance` global e staff `finance` de evento não recebem scanner de check-in. Toda autorização efetiva fica no backend.
 
 | Role global | Origem | Descrição |
 |---|---|---|

@@ -18,6 +18,7 @@ describe('default-templates', () => {
       'mentorship-confirmed-mentor',
       'mentorship-reminder-d1',
       'mentorship-cancelled',
+      'mentorship-cancelled-mentor',
       'c4p-submission-confirmation',
       'c4p-evaluator-invite',
       'c4p-talk-result',
@@ -53,6 +54,22 @@ describe('default-templates', () => {
       expect(sample.menteeName).toBeTruthy();
       expect(sample.sessionUrl).toBeTruthy();
     }
+  });
+
+  it('documenta o template de cancelamento dirigido ao mentor', () => {
+    expect(DEFAULT_TEMPLATES['mentorship-cancelled-mentor'].variables).toEqual(
+      expect.arrayContaining([
+        'attendeeName',
+        'menteeName',
+        'eventStartAt',
+        'eventTimeZone',
+        'cancelReason',
+      ]),
+    );
+    const sample = DEFAULT_TEMPLATES['mentorship-cancelled-mentor'].sample();
+    expect(sample.attendeeName).toBeTruthy();
+    expect(sample.menteeName).toBeTruthy();
+    expect(sample.cancelReason).toBeTruthy();
   });
 
   it('documenta as variáveis dos templates de C4P', () => {

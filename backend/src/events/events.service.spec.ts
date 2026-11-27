@@ -2683,6 +2683,53 @@ describe('EventsService', () => {
       });
     });
 
+    describe('GET /events/checkin-scope — canCheckin (scanner)', () => {
+      const managedEvent = makeEvent({
+        id: uuid(10),
+        title: 'Evento Próprio',
+        status: ManagedEventStatus.PUBLISHED,
+      });
+
+      beforeEach(() => {
+        eventRepo.find.mockResolvedValue([managedEvent]);
+        eventRepo.findBy.mockResolvedValue([managedEvent]);
+        activationRepo.find.mockResolvedValue([]);
+      });
+
+      it.each([
+        ['admin', adminUser, undefined],
+        ['event_organizer', organizerUser, undefined],
+        ['event_checker global', checkerGlobalUser, undefined],
+        ['staff host', plainUser, EventStaffRole.HOST],
+        ['staff checker', plainUser, EventStaffRole.CHECKER],
+      ] as const)('✅ %s usa o scanner (canCheckin=true)', async (_label, actor, staffRole) => {
+        if (staffRole) asStaff(staffRole, actor);
+        else staffRepo.findBy.mockResolvedValue([]);
+
+        const scope = await service.getCheckinScope(actor);
+        expect(scope.managed[0].canCheckin).toBe(true);
+      });
+
+      it('❌ staff finance não recebe scanner (só relatório financeiro, fora do check-in)', async () => {
+        asStaff(EventStaffRole.FINANCE, plainUser);
+
+        const scope = await service.getCheckinScope(plainUser);
+        expect(scope.managed[0]).toMatchObject({
+          canCheckin: false,
+          canUseList: false,
+          canManageCertificates: false,
+        });
+      });
+
+      it('❌ event_finance global não entra no escopo de check-in (sem scanner, sem lista)', async () => {
+        staffRepo.findBy.mockResolvedValue([]);
+
+        const scope = await service.getCheckinScope(financeGlobalUser);
+        expect(scope.managed).toHaveLength(0);
+        expect(scope.external).toHaveLength(0);
+      });
+    });
+
     describe('check-in permanece intacto (ROLES.md — scanner e lista manual)', () => {
       it('event_checker global faz check-in por scanner', async () => {
         registrationRepo.findOneBy.mockResolvedValue(

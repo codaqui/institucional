@@ -28,6 +28,7 @@ import MuiIslandProvider from "../../MuiIslandProvider";
 import PageContainer from "../ui/PageContainer";
 import AdminLoadFeedback from "../ui/AdminLoadFeedback";
 import DataTable from "../ui/DataTable";
+import SnapshotStatus from "../ui/SnapshotStatus";
 import { useAuth } from "../../../../lib/use-auth";
 import { useMyDesignations } from "../../../../lib/use-designations";
 import {
@@ -200,6 +201,18 @@ function saveCommunityLabel(saving: boolean, editing: ManagedCommunity | null): 
   return "Criar comunidade";
 }
 
+/**
+ * As mutações valem imediatamente no cadastro, mas o site público só reflete
+ * no próximo sync do snapshot (`npm run sync:communities` / workflow de
+ * hora em hora) — toda confirmação deixa isso explícito, sem disparar sync.
+ */
+const NEXT_SYNC_HINT =
+  "As alterações vão para o site público na próxima sincronização do snapshot público.";
+
+function withNextSyncHint(message: string): string {
+  return `${message} ${NEXT_SYNC_HINT}`;
+}
+
 function CommunitiesAdminInner(): React.JSX.Element | null {
   const { ready, isLoggedIn, isAdmin, authFetch, refreshUser } = useAuth();
   const {
@@ -369,7 +382,7 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
         return;
       }
       setFormOpen(false);
-      setFeedback({ severity: "success", message: "Comunidade salva com sucesso." });
+      setFeedback({ severity: "success", message: withNextSyncHint("Comunidade salva com sucesso.") });
       await loadCommunities();
     } catch {
       setFormError("Não foi possível salvar a comunidade.");
@@ -398,7 +411,7 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
         });
         return;
       }
-      setFeedback({ severity: "success", message: successMessage });
+      setFeedback({ severity: "success", message: withNextSyncHint(successMessage) });
       await loadCommunities();
     } catch {
       setFeedback({ severity: "error", message: errorMessage });
@@ -471,7 +484,7 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
         return;
       }
       setSealTarget(null);
-      setFeedback({ severity: "success", message: "Selo concedido com sucesso." });
+      setFeedback({ severity: "success", message: withNextSyncHint("Selo concedido com sucesso.") });
       await loadCommunities();
     } catch {
       setSealError("Não foi possível conceder o selo.");
@@ -590,7 +603,7 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
       }
       setResponsibleTarget(null);
       setResponsibleConfirmOpen(false);
-      setFeedback({ severity: "success", message: "Responsável atualizado com sucesso." });
+      setFeedback({ severity: "success", message: withNextSyncHint("Responsável atualizado com sucesso.") });
       await Promise.all([refreshDesignations(), loadCommunities(), refreshUser()]);
     } catch {
       setResponsibleConfirmError(
@@ -624,6 +637,7 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
           <Typography variant="body2" color="text.secondary">
             Cadastro, nível, selo e responsáveis das comunidades
           </Typography>
+          <SnapshotStatus path="/communities/index.json" />
         </Box>
         {isAdmin && (
           <Button variant="contained" onClick={openCreate}>

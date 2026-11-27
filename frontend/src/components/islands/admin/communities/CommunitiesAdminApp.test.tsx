@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithMui } from "../../../../test/render-mui";
-import { jsonResponse } from "../../../../test/http-mock";
+import { jsonResponse, useFetchMock } from "../../../../test/http-mock";
 import CommunitiesAdminApp from "./CommunitiesAdminApp";
 
 function deferred<T>() {
@@ -96,6 +96,8 @@ function lastCall(path: string, method = "GET") {
 }
 
 describe("CommunitiesAdminApp", () => {
+  const fetchMock = useFetchMock();
+
   beforeEach(() => {
     mocks.isAdmin = true;
     mocks.designations = [];
@@ -108,6 +110,12 @@ describe("CommunitiesAdminApp", () => {
       }
       return jsonResponse(community, { status: init?.method === "POST" ? 201 : 200 });
     });
+    fetchMock.current.mockResolvedValue(
+      jsonResponse({
+        generatedAt: "2026-11-26T03:07:00.000Z",
+        communities: [],
+      }),
+    );
     vi.spyOn(window, "confirm").mockReturnValue(true);
   });
 
@@ -248,9 +256,74 @@ describe("CommunitiesAdminApp", () => {
 
       await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
       expect(mocks.authFetch).not.toHaveBeenCalled();
+      // acesso restrito não busca o status do snapshot público indevidamente
+      expect(fetchMock.current).not.toHaveBeenCalledWith("/communities/index.json");
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("mostra a data do snapshot público de comunidades a partir do generatedAt", async () => {
+    renderWithMui(<CommunitiesAdminApp />);
+
+    expect(await screen.findByText(/Conteúdo público atualizado em/)).toHaveTextContent(
+      "26 de novembro de 2026",
+    );
+    expect(fetchMock.current).toHaveBeenCalledWith("/communities/index.json");
+  });
+
+  it("informa a próxima sincronização ao salvar o perfil da comunidade", async () => {
+    const user = userEvent.setup();
+    renderWithMui(<CommunitiesAdminApp />);
+    await user.click(await screen.findByRole("button", { name: "Editar" }));
+    await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+
+    expect(
+      await screen.findByText(/próxima sincronização do snapshot público/i),
+    ).toBeInTheDocument();
+  });
+
+  it("informa a próxima sincronização ao alterar o nível da comunidade", async () => {
+    const user = userEvent.setup();
+    renderWithMui(<CommunitiesAdminApp />);
+
+    await user.click(await screen.findByRole("button", { name: "Mais ações" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Tornar integrada" }));
+
+    expect(
+      await screen.findByText(/próxima sincronização do snapshot público/i),
+    ).toBeInTheDocument();
+  });
+
+  it("informa a próxima sincronização ao conceder o selo", async () => {
+    const user = userEvent.setup();
+    renderWithMui(<CommunitiesAdminApp />);
+    await user.click(await screen.findByRole("button", { name: "Conceder selo" }));
+    await user.type(screen.getByLabelText(/Notas da avaliação/), "Governança revisada.");
+    await user.click(screen.getByRole("button", { name: "Confirmar concessão" }));
+
+    expect(
+      await screen.findByText(/próxima sincronização do snapshot público/i),
+    ).toBeInTheDocument();
+  });
+
+  it("informa a próxima sincronização ao atualizar o responsável", async () => {
+    const user = userEvent.setup();
+    renderWithMui(<CommunitiesAdminApp />);
+    await user.click(await screen.findByRole("button", { name: "Mais ações" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Responsável" }));
+
+    expect(await screen.findByText(/Nenhum responsável ativo/i)).toBeInTheDocument();
+    await user.type(
+      screen.getByLabelText(/ID do membro/),
+      "f5f7a67c-b0b1-487f-b45d-f189e1dc65cf",
+    );
+    await user.click(screen.getByRole("button", { name: "Atribuir responsável" }));
+    await user.click(await screen.findByRole("button", { name: "Confirmar atribuição" }));
+
+    expect(
+      await screen.findByText(/próxima sincronização do snapshot público/i),
+    ).toBeInTheDocument();
   });
 
   it("creates a community with validated required fields", async () => {
