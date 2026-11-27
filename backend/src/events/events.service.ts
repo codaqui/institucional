@@ -1899,12 +1899,16 @@ export class EventsService {
         'code' in error &&
         (error as { code?: string }).code === '23505'
       ) {
-        // Webhook concorrente commitou o mesmo refund entre o pré-check e o
-        // INSERT — convergido, efeitos seguem exatamente uma vez.
-        this.logger.debug(
-          `Estorno ${referenceId} registrado concorrentemente — tratando como idempotente.`,
+        // Outro caminho (webhook) commitou o mesmo refund entre o pré-check e
+        // o INSERT. NÃO podemos "engolir": no PostgreSQL a violação unique
+        // ABORTA a transação inteira — o commit vira rollback e os efeitos
+        // locais (registrations/quota/order) desapareceriam silenciosamente
+        // com um 200. Propagar para o endpoint falhar e o retry com a mesma
+        // idempotency key converger (pré-check passa, efeitos re-aplicam).
+        this.logger.warn(
+          `Conflito de estorno ${referenceId}: refund registrado concorrentemente — ` +
+            'transação abortada; o retry com a mesma idempotency key converge.',
         );
-        return { event, activation };
       }
       throw error;
     }

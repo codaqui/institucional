@@ -632,7 +632,10 @@ export class StripeService {
       await this.captureFeeFromPaymentIntent(paymentIntentId);
     }
 
-    // Crédito de SortCoins roda mesmo se o ledger falhar (evita perder benefício ao apoiador).
+    // SortCoins só é creditado DEPOIS que o ledger confirmou (falha na escrita
+    // propaga erro acima, para a Stripe reentregar tudo idempotentemente).
+    // O crédito segue best-effort: falhar não deve perder a renovação já
+    // registrada — e tem referência idempotente própria (`stripe-pi:<pi>`).
     try {
       await this.processInvoiceCoinCredit({
         entityType,

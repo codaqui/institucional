@@ -1081,17 +1081,23 @@ describe('EventsService', () => {
       expect(ticketTypeRepo.query).toHaveBeenCalledTimes(1);
     });
 
-    it('trata violação de unique (23505) do ledger como estorno já registrado', async () => {
+    it('propaga conflito de unique (23505) do ledger em vez de fingir sucesso', async () => {
+      // Violação unique ABORTA a transação PostgreSQL: engolir o erro faria o
+      // commit virar rollback dos efeitos locais com resposta de sucesso.
+      // O endpoint deve falhar e o retry (mesma idempotency key) convergir.
       ledgerService.recordTransaction.mockRejectedValue(
-        Object.assign(new Error('duplicate key value violates unique constraint'), {
-          code: '23505',
-        }),
+        Object.assign(
+          new Error('duplicate key value violates unique constraint'),
+          { code: '23505' },
+        ),
       );
 
-      const result = await service.refundOrder(uuid(30), {}, adminUser);
-
-      expect(result.full).toBe(true);
-      expect(ledgerService.recordTransaction).toHaveBeenCalledTimes(1);
+      await expect(
+        service.refundOrder(uuid(30), {}, adminUser),
+      ).rejects.toThrow('duplicate key value violates unique constraint');
+      // notificações NÃO podem "claimar" sucesso de uma transação abortada
+      // (o rollback real dos efeitos locais é provado no teste de integração)
+      expect(emailService.sendRegistrationCancellation).not.toHaveBeenCalled();
     });
 
     it('notifica cada estorno sem reverter os efeitos financeiros quando o e-mail falha', async () => {

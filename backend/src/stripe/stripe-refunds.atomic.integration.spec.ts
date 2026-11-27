@@ -160,6 +160,7 @@ describePostgres('Stripe refunds exactly-once (PostgreSQL)', () => {
   let tickets: Repository<TicketType>;
   let orders: Repository<EventOrder>;
   let registrations: Repository<EventRegistration>;
+  let cancellationEmails: jest.Mock;
 
   const adminUser = (): JwtPayload =>
     ({
@@ -290,6 +291,7 @@ describePostgres('Stripe refunds exactly-once (PostgreSQL)', () => {
 
     ledgerService = new LedgerService(accounts, txs, dataSource);
     fakeStripe = makeFakeStripe();
+    cancellationEmails = jest.fn().mockResolvedValue(undefined);
     stripeService = new StripeService(
       ledgerService,
       txs,
@@ -322,7 +324,7 @@ describePostgres('Stripe refunds exactly-once (PostgreSQL)', () => {
       { log: jest.fn().mockResolvedValue(undefined) } as never,
       {
         sendRegistrationConfirmation: jest.fn().mockResolvedValue(undefined),
-        sendRegistrationCancellation: jest.fn().mockResolvedValue(undefined),
+        sendRegistrationCancellation: cancellationEmails,
       } as never,
       {} as never,
       { readFile: jest.fn(), listDir: jest.fn() } as never,
@@ -384,6 +386,112 @@ describePostgres('Stripe refunds exactly-once (PostgreSQL)', () => {
       `event-ticket-refund:${order.id}:re_race_1`,
     );
     expect(Number(reversals[0].amount)).toBe(150);
+  });
+
+  it('conflito 23505 entre pré-check e INSERT: primeiro attempt rejeita com rollback; retry com a mesma idempotency key converge', async () => {
+    const { order, ticket } = await seedPaidOrder(3);
+    const referenceId = `event-ticket-refund:${order.id}:re_conflict_1`;
+    cancellationEmails.mockClear(); // escopa as asserções deste teste
+
+    // Contas precisam existir commitadas fora do tx do admin: evita INSERT de
+    // conta concorrendo com o tx abortado e permite ao spy gravar pelo outro
+    // caminho (mesmas contas do lançamento do admin).
+    const stripeIncome = await ledgerService.getOrCreateCommunityAccount(
+      'stripe_income',
+      'Stripe Income (External)',
+      AccountType.EXTERNAL,
+    );
+    const community = await ledgerService.getOrCreateCommunityAccount(
+      'devparana',
+      'Comunidade: devparana',
+    );
+
+    // refund id determinista; a idempotency key estável fica registrada no
+    // fake (como o layer de idempotência da Stripe devolveria o mesmo re_…)
+    fakeStripe.refunds.create.mockImplementationOnce(
+      async (
+        params: Record<string, unknown>,
+        opts?: { idempotencyKey?: string },
+      ) => {
+        const refund = { id: 're_conflict_1', ...params };
+        fakeStripe.calls.push({ params, key: opts?.idempotencyKey });
+        fakeStripe.createdByKey.set(opts?.idempotencyKey as string, refund);
+        return refund;
+      },
+    );
+
+    // Força a corrida: entre o pré-check e o INSERT do admin, o "webhook"
+    // grava a MESMA referência por outra conexão (tx própria, commitada).
+    const original = ledgerService.recordTransaction.bind(ledgerService);
+    const recordSpy = jest.spyOn(ledgerService, 'recordTransaction');
+    recordSpy.mockImplementation(original);
+    recordSpy.mockImplementationOnce((async (
+      ...args: Parameters<typeof original>
+    ) => {
+      await original(
+        community.id,
+        stripeIncome.id,
+        150,
+        'Estorno de ingressos — webhook venceu a corrida',
+        referenceId,
+        { orderId: order.id, communityProjectKey: 'devparana' },
+      );
+      return original(...args);
+    }) as never);
+
+    // 1ª tentativa: a violação unique ABORTA o tx PostgreSQL — o endpoint
+    // deve REJEITAR, não retornar sucesso com efeitos locais rollbackados
+    await expect(
+      eventsService.refundOrder(order.id, {}, adminUser()),
+    ).rejects.toThrow(/duplicate key/);
+
+    // rollback comprovado: estado local intacto e nenhuma notificação de
+    // cancelamento "claimando" sucesso da transação abortada
+    const orderAfterFail = await orders.findOneByOrFail({ id: order.id });
+    expect(orderAfterFail.status).toBe(OrderStatus.PAID);
+    expect(
+      await registrations.countBy({
+        orderId: order.id,
+        status: RegistrationStatus.CONFIRMED,
+      }),
+    ).toBe(3);
+    const ticketAfterFail = await tickets.findOneByOrFail({ id: ticket.id });
+    expect(ticketAfterFail.quantitySold).toBe(3);
+    expect(cancellationEmails).not.toHaveBeenCalled();
+    const reversalsAfterFail = await reversalRefs(order.id);
+    expect(reversalsAfterFail).toHaveLength(1); // só o lançamento do "webhook"
+    expect(reversalsAfterFail[0].referenceId).toBe(referenceId);
+
+    // retry com a MESMA requisição lógica → mesma idempotency key → mesmo
+    // refund → pré-check vê a referência commitada → efeitos exatamente uma vez
+    const result = await eventsService.refundOrder(order.id, {}, adminUser());
+    expect(result).toMatchObject({
+      full: true,
+      orderStatus: OrderStatus.REFUNDED,
+    });
+
+    // exatamente um refund Stripe (a 2ª chamada devolveu o mesmo re_…)
+    expect(fakeStripe.calls).toHaveLength(2);
+    expect(fakeStripe.calls[0].key).toBeTruthy();
+    expect(fakeStripe.calls[1].key).toBe(fakeStripe.calls[0].key);
+    expect(fakeStripe.createdByKey.size).toBe(1);
+
+    const reversals = await reversalRefs(order.id);
+    expect(reversals).toHaveLength(1);
+    expect(reversals[0].referenceId).toBe(referenceId);
+    expect(Number(reversals[0].amount)).toBe(150);
+
+    const finalOrder = await orders.findOneByOrFail({ id: order.id });
+    expect(finalOrder.status).toBe(OrderStatus.REFUNDED);
+    expect(
+      await registrations.countBy({
+        orderId: order.id,
+        status: RegistrationStatus.REFUNDED,
+      }),
+    ).toBe(3);
+    const finalTicket = await tickets.findOneByOrFail({ id: ticket.id });
+    expect(finalTicket.quantitySold).toBe(0);
+    expect(cancellationEmails).toHaveBeenCalledTimes(3);
   });
 
   it('admin-first + webhook não duplica o lançamento', async () => {
