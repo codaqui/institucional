@@ -1,7 +1,7 @@
 <!-- AGENT-INDEX
 purpose: Índice completo dos planos do monorepo, separando trabalho ativo, histórico implementado/superseded, planos executáveis Superpowers e visões fora do backlog.
 audience: Mantenedores, presidência e AI agents escolhendo ou executando trabalho.
-status: Revisado em 2026-11-27 até 1.16.0 em develop; consistência, acesso e publicação por snapshots do Admin implementados.
+status: Revisado em 2026-11-27 até 1.16.1 em develop; consistência, acesso e publicação por snapshots do Admin implementados; hotfix dos fluxos críticos (R4A) implementado, R4B (1.17.0) pendente.
 sections:
   - Como ler
   - Planos ativos e propostas
@@ -86,6 +86,7 @@ Os documentos abaixo são registros de implementação. Seu texto pode conter co
 
 | Plano | Estado |
 |---|---|
+| [Fluxos críticos do Admin R4](../superpowers/plans/2026-11-27-admin-critical-flows-r4.md) | R4A (hotfix 1.16.1, migration 056) implementada em develop com TDD, E2E PostgreSQL e gates. | Executar R4B (1.17.0) e revisão final do range. |
 | [Consistência e snapshots 1.16.0](../superpowers/plans/2026-11-27-admin-consistency-snapshots-1-16-0.md) | Implementado em develop com TDD, jornada PostgreSQL, verificação em browser e gates; release em andamento. |
 | [Admin unificado de Projetos 1.15.0](../superpowers/plans/2026-11-26-admin-projects-catalog-1-15-0.md) | Implementado em develop com filtro por categoria, editor unificado e fonte única; gates finais e release em andamento. |
 | [Hotfixes do Admin 1.14.1](../superpowers/plans/2026-11-26-admin-hotfixes-1-14-1.md) | Implementado em develop/1.14.1 com TDD, 4/4 E2E e gates; release em andamento. |

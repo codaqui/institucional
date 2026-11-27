@@ -1,9 +1,10 @@
 <!-- AGENT-INDEX
 purpose: Changelog consolidado do produto Codaqui desde o marco 1.0.0, com releases, PRs, migrations e pendências operacionais verificáveis.
 audience: Mantenedores, presidência, AI agents e operadores de release.
-status: Atualizado até 1.16.0 em preparação na develop; 1.14.0 publicada pela PR #674.
+status: Atualizado até 1.16.1 em preparação na develop; 1.14.0 publicada pela PR #674.
 sections:
   - Política de versão
+  - 1.16.1
   - 1.16.0
   - 1.15.0
   - 1.14.1
@@ -48,6 +49,51 @@ As mudanças são ordenadas da mais recente para a mais antiga. Até 1.2.0, as t
 - O `package.json` da raiz coordena scripts e não participa dessa regra.
 - Toda release exige entrada neste changelog; features usam bump minor e correções usam bump patch.
 - As tags e releases históricas não são reescritas para remover o sufixo `-backend`.
+
+## [1.16.1] — 2026-11-27
+
+**Estado:** implementada em `develop`; release para `main` em preparação. **Migration:** 056.
+
+### Autopreservação de contas e estados de privacidade
+
+- `PATCH /admin/members/:id` rejeita com 409, antes de salvar ou auditar, a própria remoção da role `admin` e a própria desativação (`isActive=false`); administradores continuam podendo alterar qualquer outro membro e o bootstrap OAuth não é contornado.
+- No Admin, o switch "Ativo" fica desabilitado para a própria conta com explicação em tooltip; o bloqueio visual da auto-remoção de admin no modal passa a ser coberto por teste.
+- A fila administrativa de exclusão de conta anuncia separadamente solicitação pendente, cancelada e concluída, conforme ADR 019; falha de rede na fila é capturada com `finally`, exibida em Alert e recuperável por retry, sem perder a confirmação aberta nem repetir conclusão.
+
+### Integridade de mentoria
+
+- `confirmApplication` valida targetType/targetKey/designation e perfil do mentor antes de qualquer confirmação, sync de roles ou auditoria; designation pendente de outro target é rejeitada com 404 sem mutação.
+- Cancelamento por token usa rota explícita (`POST /mentorship/sessions/cancel-token`), sem heurística para distinguir UUID de token; o cancelamento autenticado por ID e o ownership existente são preservados.
+- `replaceAvailability` executa delete+save em transação única e serializa substituições do mesmo mentor; rollback restaura as regras anteriores e concorrência não duplica nem sobrepõe regras.
+- A transição `CONFIRMED→COMPLETED` e a gravação de horas ocorrem na mesma transação com lock da sessão: duas conclusões concorrentes produzem uma conclusão e uma entrada de horas, e retry sequencial permanece idempotente.
+
+### Permissões de eventos e projeção pública de comunidades
+
+- Acessos a registrations/orders/ledger/reimbursements alinhados à matriz de `docs/modules/events/ROLES.md`: `event_finance` global e staff `finance` perdem registrations; staff `checker` perde orders; staff host/checker/finance e `event_checker` global perdem o ledger; `event_finance` global e staff `checker`/`finance` perdem reembolsos.
+- Concessão manual de certificado e convite em lote ficam restritos a organizer/admin/host; a UI de check-in não renderiza mais essas ações para quem não pode executá-las. Check-in manual/scanner e a idempotência existente ficam intactos.
+- `sealNotes` e `sealGrantedById` saem da projeção pública de comunidades (`/communities/public` e snapshots) sem serem removidos de `/communities/manage`; nenhum outro campo público muda.
+
+### Transferências e reembolsos atômicos
+
+- Aprovação de transferência/reembolso roda em transação única: o `LedgerService` passa a aceitar o `EntityManager` da transação chamadora, com lock da solicitação e das contas (ordem fixa), verificação de saldo e gravação do lançamento atômicos; nenhum lançamento independente sobrevive a rollback.
+- Migration 056 converte `account_transfer_requests.amount` de `integer` para `numeric(10,2)` sem alterar valores inteiros existentes; o `down` recusa-se a arredondar valores com centavos para não esconder perda de dados.
+- DTO aceita no máximo duas casas decimais; valores `numeric` vindos da API são normalizados e comparações/cálculos usam centavos inteiros, sem float nem `.toFixed` em string.
+- Lock e condições de status em approve/reject/delete impedem aprovação simultânea com rejeição e ressurreição por delete concorrente; self-approval e `referenceId` único permanecem.
+
+### Estornos e webhooks exactly-once
+
+- O estorno passa a usar referência determinística derivada do refund Stripe real, compartilhada pelos caminhos admin e webhook, preservando gap para reembolsos parciais e unique constraint; webhook-first e admin-first convergem para um único lançamento, e a violação `23505` vira retry que reconverge em vez de lançamento duplo.
+- O refund administrativo é serializado com claim atômico/lock e idempotency key estável: dois refunds paralelos não chegam ao Stripe, e falha externa deixa o estado recuperável.
+- O webhook de doação não é mais reconhecido como processado quando a escrita falha; o erro propaga para o mecanismo de retry do Stripe sem duplicar lançamentos já commitados.
+
+### Verificação
+
+- Scripts: 117 testes aprovados. Backend: build e 1.847 testes aprovados (23 testes pulados, dentre eles 2 skips pré-existentes; as 6 suítes de integração PostgreSQL sem `TEST_POSTGRES_URL` permanecem como skips explícitos, sem ocultar falhas). Frontend: `astro check` sem erros (101 hints pré-existentes), build, 1.403 testes em 168 arquivos, Pages Function, smoke e paridade de URLs 100%; `make astro-verify` e `make astro-verify-tenants` aprovados para o portal e os três tenants.
+- PostgreSQL descartável (sem ações financeiras/privacidade reais): self-lockout negado e ciclo de privacidade; mentoria com rollback de disponibilidade e conclusão concorrente; matriz de permissões de eventos; rollback atômico, centavos e corridas de ciclo de vida de transferências/reembolsos; ordenação webhook/refund e retry `23505`. Nenhuma chamada Stripe real, exclusão real, emissão de certificado ou publicação foi executada.
+
+### Rollout
+
+- Migration 056 obrigatória antes do código que grava centavos. Ordem: publicar backend com migration 056 (redeploy manual no Coolify) e validar aplicação da migration; não há sync de snapshot novo nesta release; então publicar o frontend. Validar reversões da 056 apenas em banco descartável — o `down` recusa valores com centavos.
 
 ## [1.16.0] — 2026-11-27
 

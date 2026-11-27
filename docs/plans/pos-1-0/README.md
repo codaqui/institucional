@@ -106,7 +106,7 @@ A revisão de 2026-11-23 corrigiu em 1.9.1 os falsos zeros financeiros, contrast
 |---|---|
 | Camada 3 do sync de eventos | Design em `events-sync-improvements/`; revalidar blast radius e o force-sync legado antes de implementar. |
 | Sprint 6 — hub unificado de eventos | Histórico parcial; diversas dores foram suplantadas, revalidar item a item. |
-| Hardening financeiro | Backlog antigo de maior risco; confirmar atomicidade, saldos, idempotência, limites e taxas diretamente no código atual. |
+| Hardening financeiro | Atomicidade (ledger na transação chamadora), centavos, serialização de ciclo de vida e estornos/webhooks exactly-once resolvidos em 1.16.1 (migration 056); reconciliação de taxas Stripe implementada em 2026-11-17. Limites operacionais seguem revalidação no código atual. |
 | Atualização de dependências | Plano defasado; regerar com `npm outdated`, sem assumir que os majors listados continuam atuais. |
 | Votação eletrônica formal | Somente conceito; exige quórum, auditoria, LGPD e governança próprios. |
 | Consolidação de frontend — ondas 2/3 | Revalidar o inventário após 1.0.2 e 1.2.0; não repetir itens já entregues. |
