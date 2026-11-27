@@ -1,9 +1,10 @@
 <!-- AGENT-INDEX
 purpose: Changelog consolidado do produto Codaqui desde o marco 1.0.0, com releases, PRs, migrations e pendências operacionais verificáveis.
 audience: Mantenedores, presidência, AI agents e operadores de release.
-status: Atualizado até 1.15.0 em preparação na develop; 1.14.0 publicada pela PR #674.
+status: Atualizado até 1.16.0 em preparação na develop; 1.14.0 publicada pela PR #674.
 sections:
   - Política de versão
+  - 1.16.0
   - 1.15.0
   - 1.14.1
   - 1.14.0
@@ -47,6 +48,34 @@ As mudanças são ordenadas da mais recente para a mais antiga. Até 1.2.0, as t
 - O `package.json` da raiz coordena scripts e não participa dessa regra.
 - Toda release exige entrada neste changelog; features usam bump minor e correções usam bump patch.
 - As tags e releases históricas não são reescritas para remover o sufixo `-backend`.
+
+## [1.16.0] — 2026-11-27
+
+**Estado:** implementada em `develop`; release para `main` em preparação. **Migration:** nenhuma.
+
+### Confirmações críticas padronizadas
+
+- `ModalConfirm` substitui os `window.confirm` dos quatro módulos administrativos: Projetos (Ativar/Cancelar), Entidades (Encerrar Parceria), Eventos (Recalcular Vagas) e Universitário (Rejeitar Candidatura). Cancelar não executa mutação; confirmar executa a ação exatamente uma vez, com loading pelo estado já existente e variante coerente com a criticidade.
+
+### Acesso a Anúncios
+
+- `/admin/announcements` só carrega dados para administradores: usuário não autenticado é redirecionado para a home após o `ready` da sessão; usuário logado sem papel admin vê aviso de acesso restrito, sem botão "Novo anúncio" e sem qualquer chamada a `/announcements/admin`. Backend permanece admin-only em todas as rotas administrativas.
+
+### Publicação por snapshots
+
+- `SnapshotStatus` compartilhado em Projetos e Anúncios lê o snapshot estático same-origin e apresenta somente seu `generatedAt` como data do conteúdo público ("Conteúdo público atualizado em…"), omitindo o status em erro ou ausência em vez de inventar timestamp.
+- O feedback de salvamento distingue "salvo" de "publicado": a atualização do portal ocorre na próxima sincronização do snapshot (manual ou diária); nenhum workflow é disparado pelo Admin.
+- Empty state não renderiza junto com erro de carga nos dois módulos.
+- Backend reutiliza a regra de resumo do create no update: campanha, programa ou open source em `draft→proposed` sem resumo é rejeitado antes de salvar, com a mesma mensagem do create; o resumo aceito no próprio PATCH ("Salvar proposta") continua válido.
+
+### Verificação
+
+- Scripts: 117 testes aprovados. Backend: build e 1.754 testes aprovados (2 skips preexistentes). Frontend: `astro check` sem erros (101 hints de deprecações pré-existentes), build e 1.392 testes aprovados; `make astro-verify` e `make astro-verify-tenants` aprovados para o portal e os três tenants, com paridade de URLs de 100%.
+- PostgreSQL: campanha `draft→proposed` sem resumo rejeitada com o registro inalterado no banco e acesso de não admin a Anúncios negado (403 em todas as rotas administrativas). Browser: quatro confirmações, acesso negado e `SnapshotStatus` em Projetos e Anúncios, em 1440×900 e 390×844, claro e escuro, sem overflow.
+
+### Rollout
+
+- Migration: nenhuma. Publicar backend antes do frontend; após alterações no catálogo ou em anúncios, executar `npm run sync:projects` ou `npm run sync:announcements` (workflow manual/diário). Salvar no Admin não implica publicação imediata do portal; o snapshot continua sendo a fonte pública.
 
 ## [1.15.0] — 2026-11-27
 
