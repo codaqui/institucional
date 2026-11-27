@@ -91,6 +91,9 @@ function EntitiesAdminInner() {
   const [partnershipsLoading, setPartnershipsLoading] = useState(false);
   const [endPartnershipTarget, setEndPartnershipTarget] =
     useState<Partnership | null>(null);
+  const [endingPartnershipId, setEndingPartnershipId] = useState<string | null>(
+    null,
+  );
 
   const loadEntities = useCallback(async () => {
     setLoading(true);
@@ -221,6 +224,7 @@ function EntitiesAdminInner() {
 
   const endPartnership = async (partnership: Partnership) => {
     setActionError("");
+    setEndingPartnershipId(partnership.id);
     try {
       const response = await authFetch(`/partnerships/${partnership.id}`, {
         method: "PATCH",
@@ -234,6 +238,7 @@ function EntitiesAdminInner() {
     } catch {
       setPartnershipError("Não foi possível encerrar a parceria.");
     } finally {
+      setEndingPartnershipId(null);
       setEndPartnershipTarget(null);
     }
   };
@@ -344,6 +349,10 @@ function EntitiesAdminInner() {
         title="Encerrar esta parceria?"
         variant="error"
         confirmLabel="Encerrar parceria"
+        loading={
+          endPartnershipTarget !== null &&
+          endingPartnershipId === endPartnershipTarget.id
+        }
         onConfirm={() => {
           if (endPartnershipTarget) void endPartnership(endPartnershipTarget);
         }}

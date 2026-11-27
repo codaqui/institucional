@@ -145,6 +145,56 @@ describe("EntitiesAdminApp", () => {
     });
   });
 
+  it("disables the confirm button while the PATCH is in flight and sends only one request", async () => {
+    let resolvePatch!: (value: Response) => void;
+    const pendingPatch = new Promise<Response>((resolve) => {
+      resolvePatch = resolve;
+    });
+    mocks.authFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path.startsWith("/entities?")) {
+        return jsonResponse({ data: [entity], total: 1, page: 1, totalPages: 1, limit: 50 });
+      }
+      if (path === `/entities/${entity.id}/partnerships` && !init?.method) {
+        return jsonResponse([partnership]);
+      }
+      if (path === `/partnerships/${partnership.id}` && init?.method === "PATCH") {
+        return pendingPatch;
+      }
+      return jsonResponse(partnership);
+    });
+    const user = userEvent.setup();
+    renderWithMui(<EntitiesAdminApp />);
+
+    await user.click(await screen.findByRole("button", { name: "Parcerias" }));
+    expect(await screen.findByText("Parceria sintética")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Encerrar" }));
+
+    const dialog = (await screen.findAllByRole("dialog")).at(-1)!;
+    const confirmButton = within(dialog).getByRole("button", { name: "Encerrar parceria" });
+    await user.click(confirmButton);
+
+    await waitFor(() => expect(confirmButton).toBeDisabled());
+    expect(
+      within(dialog).getByRole("button", { name: "Cancelar" }),
+    ).toBeDisabled();
+
+    resolvePatch(jsonResponse(partnership));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Encerrar esta parceria?" }),
+      ).not.toBeInTheDocument(),
+    );
+
+    const patches = mocks.authFetch.mock.calls.filter(
+      ([url, init]) =>
+        url === `/partnerships/${partnership.id}` && init?.method === "PATCH",
+    );
+    expect(patches).toHaveLength(1);
+    expect(JSON.parse(String(patches[0][1]?.body))).toEqual({
+      status: "ended",
+    });
+  });
+
   it("surfaces authorization failures returned by the API", async () => {
     mocks.authFetch.mockResolvedValue(jsonResponse({ message: "Diretor ativo obrigatório." }, { status: 403 }));
     renderWithMui(<EntitiesAdminApp />);
