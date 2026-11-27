@@ -53,7 +53,12 @@ function AnnouncementsAdminInner() {
   }, [authFetch, page]);
 
   useEffect(() => {
-    if (ready && isLoggedIn && isAdmin) void load();
+    if (!ready) return;
+    if (!isLoggedIn) {
+      window.location.replace("/");
+      return;
+    }
+    if (isAdmin) void load();
   }, [ready, isLoggedIn, isAdmin, load]);
 
   const save = async (input: AnnouncementInput) => {
@@ -99,6 +104,27 @@ function AnnouncementsAdminInner() {
       setBusyId(null);
     }
   };
+
+  if (!ready) {
+    return (
+      <PageContainer>
+        <CircularProgress aria-label="Carregando autenticação" />
+      </PageContainer>
+    );
+  }
+
+  if (!isLoggedIn) return null;
+
+  if (!isAdmin) {
+    return (
+      <PageContainer>
+        <Typography component="h1" variant="h4" sx={{ fontWeight: 800 }} gutterBottom>
+          Anúncios
+        </Typography>
+        <Alert severity="warning">Acesso restrito a administradores.</Alert>
+      </PageContainer>
+    );
+  }
 
   return (
     <PageContainer>
