@@ -89,7 +89,9 @@ export default function AccountPrivacyActions(): React.JSX.Element {
       if (!response.ok) throw new Error(await extractErrorMessage(response, "Não foi possível atualizar a solicitação."));
       const updated = await response.json() as DeletionRequest;
       setDeletionRequest(updated);
-      setSuccess(action === "request" ? "" : "Solicitação cancelada.");
+      // O anúncio do estado fica por conta do conteúdo de renderDeletionContent
+      // (pendente / cancelada / concluída, conforme ADR 019).
+      setSuccess("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível atualizar a solicitação.");
     } finally {
@@ -101,7 +103,15 @@ export default function AccountPrivacyActions(): React.JSX.Element {
     if (loadingRequest) {
       return <CircularProgress size={20} aria-label="Carregando solicitação de exclusão" />;
     }
-    if (deletionRequest?.status === "pending") {
+    if (!deletionRequest) {
+      return (
+        <Button color="error" variant="outlined" onClick={() => setConfirmAction("request")}>
+          Solicitar exclusão
+        </Button>
+      );
+    }
+    const requestedAt = new Date(deletionRequest.requestedAt).toLocaleDateString("pt-BR");
+    if (deletionRequest.status === "pending") {
       return (
         <Stack spacing={1} sx={{ alignItems: "flex-start" }}>
           <Alert severity="info">Solicitação pendente de revisão pela diretoria.</Alert>
@@ -111,10 +121,22 @@ export default function AccountPrivacyActions(): React.JSX.Element {
         </Stack>
       );
     }
+    if (deletionRequest.status === "canceled") {
+      return (
+        <Stack spacing={1} sx={{ alignItems: "flex-start" }}>
+          <Alert severity="warning">
+            Solicitação cancelada em {requestedAt}. Você pode enviar uma nova solicitação a qualquer momento.
+          </Alert>
+          <Button color="error" variant="outlined" onClick={() => setConfirmAction("request")}>
+            Solicitar exclusão
+          </Button>
+        </Stack>
+      );
+    }
     return (
-      <Button color="error" variant="outlined" onClick={() => setConfirmAction("request")}>
-        Solicitar exclusão
-      </Button>
+      <Alert severity="info">
+        Solicitação de exclusão concluída pela diretoria em {requestedAt}.
+      </Alert>
     );
   }
 

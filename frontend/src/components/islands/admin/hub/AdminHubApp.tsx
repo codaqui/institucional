@@ -251,6 +251,12 @@ function AdminHubInner(): React.JSX.Element {
     }
   };
 
+  // Autopreservação: desativar a própria conta exige outro admin (o backend
+  // rejeita com 409); a reativação própria continua disponível para
+  // recuperação de acesso.
+  const isSelfDeactivation = (member: Member): boolean =>
+    member.id === user?.sub && member.isActive;
+
   const canAccess = isAdmin || isFinanceAnalyzer;
   const filteredMembers = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -401,13 +407,29 @@ function AdminHubInner(): React.JSX.Element {
                       </Typography>
                     </TableCell>
                     <TableCell align="center">
-                      <Tooltip title={m.isActive ? "Desativar membro" : "Reativar membro"}>
-                        <Switch
-                          checked={m.isActive}
-                          onChange={() => { setActiveTarget(m); setActionError(""); }}
-                          size="small"
-                          color={m.isActive ? "success" : "default"}
-                        />
+                      <Tooltip
+                        title={
+                          isSelfDeactivation(m)
+                            ? "Você não pode desativar a própria conta. Peça a outro administrador para realizar essa alteração."
+                            : m.isActive
+                              ? "Desativar membro"
+                              : "Reativar membro"
+                        }
+                      >
+                        {/* span mantém o tooltip acessível com o switch desabilitado */}
+                        <span>
+                          <Switch
+                            checked={m.isActive}
+                            onChange={() => {
+                              if (isSelfDeactivation(m)) return;
+                              setActiveTarget(m);
+                              setActionError("");
+                            }}
+                            disabled={isSelfDeactivation(m)}
+                            size="small"
+                            color={m.isActive ? "success" : "default"}
+                          />
+                        </span>
                       </Tooltip>
                     </TableCell>
                     <TableCell align="center">

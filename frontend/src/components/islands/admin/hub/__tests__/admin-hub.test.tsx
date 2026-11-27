@@ -4,6 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import AdminHubApp from "../AdminHubApp";
 import { renderWithMui } from "../../../../../test/render-mui";
 import type { AuthUser } from "../../../../../lib/auth-client";
@@ -287,5 +288,129 @@ describe("/admin (hub)", () => {
 
     await waitFor(() => expect(attempts).toBe(2));
     expect(await screen.findByText(/Nenhuma solicitação encontrada/i)).toBeInTheDocument();
+  });
+
+  it("recupera a fila de exclusões quando a rede falha, encerrando o loading", async () => {
+    let attempts = 0;
+    authState.authFetch = vi.fn(async (url: string) => {
+      if (url.endsWith("/admin/members")) return jsonResponse([]);
+      if (url.startsWith("/admin/members/deletion-requests")) {
+        attempts += 1;
+        if (attempts === 1) throw new Error("network down");
+        return jsonResponse({ data: [], total: 0, page: 1, limit: 10, totalPages: 0 });
+      }
+      return jsonResponse({}, { status: 404 });
+    });
+    mockLoggedIn(["membro", "admin"], "admin-1");
+
+    renderWithMui(<AdminHubApp />);
+
+    expect(await screen.findByText(/não foi possível carregar as solicitações/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tentar novamente" })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/carregando solicitações de exclusão/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
+    await waitFor(() => expect(attempts).toBe(2));
+    expect(await screen.findByText(/Nenhuma solicitação encontrada/i)).toBeInTheDocument();
+  });
+
+  it("mantém a confirmação aberta e permite retry quando a conclusão falha na rede", async () => {
+    let postAttempts = 0;
+    authState.authFetch = vi.fn(async (url: string, options?: RequestInit) => {
+      if (url.endsWith("/admin/members") && !options) return jsonResponse([buildMember(1)]);
+      if (url.startsWith("/admin/members/deletion-requests?") && !options) {
+        return jsonResponse({
+          data: [{ id: "request-1", memberId: "m-1", status: "pending", requestedAt: "2026-11-16T12:00:00.000Z" }],
+          total: 1,
+          page: 1,
+          limit: 10,
+          totalPages: 1,
+        });
+      }
+      if (url.endsWith("/admin/members/deletion-requests/request-1/complete") && options?.method === "POST") {
+        postAttempts += 1;
+        if (postAttempts === 1) throw new Error("network down");
+        return jsonResponse({ id: "request-1", status: "completed" });
+      }
+      return jsonResponse({}, { status: 404 });
+    });
+    mockLoggedIn(["membro", "admin"], "admin-1");
+
+    renderWithMui(<AdminHubApp />);
+    fireEvent.click(await screen.findByRole("button", { name: "Concluir solicitação" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirmar conclusão" }));
+
+    expect(await screen.findByText(/verifique sua conexão/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirmar conclusão" })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar conclusão" }));
+    await waitFor(() => expect(postAttempts).toBe(2));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(postAttempts).toBe(2);
+  });
+
+  it("impede a própria desativação e explica o motivo", async () => {
+    const self = { ...buildMember(1, ["membro", "admin"]), id: "admin-1" };
+    const other = buildMember(2);
+    authState.authFetch = vi.fn(async (url: string) => {
+      if (url.endsWith("/admin/members")) return jsonResponse([self, other]);
+      return jsonResponse({}, { status: 404 });
+    });
+    mockLoggedIn(["membro", "admin"], "admin-1");
+    const user = userEvent.setup();
+
+    renderWithMui(<AdminHubApp />);
+
+    await screen.findByText("Member 1");
+    const switches = screen.getAllByRole("switch");
+    expect(switches).toHaveLength(2);
+    expect(switches[0]).toBeDisabled();
+    expect(switches[1]).toBeEnabled();
+
+    await user.hover(switches[0].closest("span.MuiSwitch-root")!.parentElement!);
+    expect(
+      await screen.findByText(/você não pode desativar a própria conta/i),
+    ).toBeInTheDocument();
+  });
+
+  it("mantém a reativação da própria conta disponível", async () => {
+    const self = { ...buildMember(1, ["membro", "admin"]), id: "admin-1", isActive: false };
+    authState.authFetch = vi.fn(async (url: string) => {
+      if (url.endsWith("/admin/members")) return jsonResponse([self]);
+      return jsonResponse({}, { status: 404 });
+    });
+    mockLoggedIn(["membro", "admin"], "admin-1");
+    const user = userEvent.setup();
+
+    renderWithMui(<AdminHubApp />);
+
+    const ownSwitch = await screen.findByRole("switch");
+    expect(ownSwitch).toBeEnabled();
+    await user.hover(ownSwitch);
+    expect(await screen.findByText(/Reativar membro/i)).toBeInTheDocument();
+  });
+
+  it("explica e bloqueia a própria remoção de admin sem disparar PATCH", async () => {
+    const self = { ...buildMember(1, ["membro", "admin"]), id: "admin-1" };
+    authState.authFetch = vi.fn(async (url: string) => {
+      if (url.endsWith("/admin/members")) return jsonResponse([self]);
+      return jsonResponse({}, { status: 404 });
+    });
+    mockLoggedIn(["membro", "admin"], "admin-1");
+
+    renderWithMui(<AdminHubApp />);
+
+    await screen.findByText("Member 1");
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: "Alterar roles" }));
+    fireEvent.click(await screen.findByRole("option", { name: /^Admin$/i }));
+
+    expect(
+      await screen.findByText(/você não pode remover a própria role de admin/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Alterar roles$/i })).toBeDisabled();
+    expect(authState.authFetch).not.toHaveBeenCalledWith(
+      expect.stringContaining("/admin/members/admin-1"),
+      expect.objectContaining({ method: "PATCH" }),
+    );
   });
 });

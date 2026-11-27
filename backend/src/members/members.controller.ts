@@ -10,6 +10,7 @@ import {
   UseGuards,
   Req,
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
   ParseUUIDPipe,
@@ -229,6 +230,26 @@ export class MembersController {
           `Roles inválidas. Valores aceitos: ${[...validRoles].join(', ')}.`,
         );
       }
+    }
+
+    // Autopreservação: um admin não pode remover a própria role de admin nem
+    // desativar a própria conta pelo painel — precisa de outro administrador.
+    // Avaliado antes de salvar/auditar; bootstrap admins não são afetados
+    // (a role admin deles é restaurada a cada login OAuth).
+    const isSelf = id === req.user.sub;
+    if (
+      isSelf &&
+      body.roles !== undefined &&
+      !body.roles.includes(MemberRole.ADMIN)
+    ) {
+      throw new ConflictException(
+        'Você não pode remover a própria role de admin. Peça a outro administrador para realizar essa alteração.',
+      );
+    }
+    if (isSelf && body.isActive === false) {
+      throw new ConflictException(
+        'Você não pode desativar a própria conta. Peça a outro administrador para realizar essa alteração.',
+      );
     }
 
     const result = await this.membersService.adminUpdate(id, body);

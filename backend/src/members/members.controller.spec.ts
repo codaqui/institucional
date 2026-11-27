@@ -4,7 +4,11 @@ import { MembersService } from './members.service';
 import { MemberEngagementService } from './member-engagement.service';
 import { AuditService } from '../audit/audit.service';
 import { MemberRole } from './entities/member.entity';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 
 const mockMember = () => ({
   id: '11111111-1111-1111-1111-111111111111',
@@ -335,6 +339,44 @@ describe('MembersController', () => {
         } as any),
       ).rejects.toThrow('O consentimento promocional pertence exclusivamente ao titular');
       expect(membersService.adminUpdate).not.toHaveBeenCalled();
+    });
+
+    it('should reject self-demotion with 409 before saving or auditing', async () => {
+      await expect(
+        controller.adminUpdate(req.user.sub, req, {
+          roles: [MemberRole.MEMBRO],
+        }),
+      ).rejects.toThrow(ConflictException);
+      expect(membersService.adminUpdate).not.toHaveBeenCalled();
+      expect(auditService.log).not.toHaveBeenCalled();
+    });
+
+    it('should reject self-deactivation with 409 before saving or auditing', async () => {
+      await expect(
+        controller.adminUpdate(req.user.sub, req, { isActive: false }),
+      ).rejects.toThrow(ConflictException);
+      expect(membersService.adminUpdate).not.toHaveBeenCalled();
+      expect(auditService.log).not.toHaveBeenCalled();
+    });
+
+    it('should keep self-reactivation and updates to other members allowed', async () => {
+      membersService.adminUpdate.mockResolvedValue(mockMember());
+
+      await controller.adminUpdate(req.user.sub, req, { isActive: true });
+      await controller.adminUpdate('other-id', req, { isActive: false });
+      await controller.adminUpdate('other-id', req, {
+        roles: [MemberRole.MEMBRO, MemberRole.ADMIN],
+      });
+
+      expect(membersService.adminUpdate).toHaveBeenCalledWith(req.user.sub, {
+        isActive: true,
+      });
+      expect(membersService.adminUpdate).toHaveBeenCalledWith('other-id', {
+        isActive: false,
+      });
+      expect(membersService.adminUpdate).toHaveBeenCalledWith('other-id', {
+        roles: [MemberRole.MEMBRO, MemberRole.ADMIN],
+      });
     });
   });
 
