@@ -19,6 +19,7 @@ type EventsServiceDependencies = {
   eventOverridesService: ConstructorParameters<typeof EventsService>[15];
   reimbursementsService: ConstructorParameters<typeof EventsService>[16];
   hoursService: ConstructorParameters<typeof EventsService>[17];
+  dataSource: ConstructorParameters<typeof EventsService>[18];
 };
 
 export function createEventsService(dependencies: EventsServiceDependencies): EventsService {
@@ -41,5 +42,6 @@ export function createEventsService(dependencies: EventsServiceDependencies): Ev
     dependencies.eventOverridesService,
     dependencies.reimbursementsService,
     dependencies.hoursService,
+    dependencies.dataSource,
   );
 }

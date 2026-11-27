@@ -11,9 +11,11 @@ import {
   ManagedEventStatus,
   VenueType,
 } from './entities/managed-event.entity';
+import { EventOrder, OrderStatus } from './entities/event-order.entity';
+import { TicketType } from './entities/ticket-type.entity';
+import { EventRegistration } from './entities/event-registration.entity';
 import { AuditAction } from '../audit/entities/audit-log.entity';
 import { auditCategory } from '../audit/audit-category';
-import { OrderStatus } from './entities/event-order.entity';
 import { RegistrationStatus } from './entities/event-registration.entity';
 import { EventStaffRole } from './entities/event-staff.entity';
 import type { JwtPayload } from '../auth/jwt.strategy';
@@ -100,6 +102,7 @@ describe('EventsService', () => {
   let reimbursementsService: Record<string, jest.Mock>;
   let hoursService: Record<string, jest.Mock>;
   let emailLogRepo: Record<string, jest.Mock>;
+  let dataSource: { transaction: jest.Mock };
 
   beforeEach(() => {
     eventRepo = {
@@ -124,6 +127,7 @@ describe('EventsService', () => {
       countBy: jest.fn().mockResolvedValue(0),
       create: jest.fn((d) => ({ ...d })),
       save: jest.fn((o) => Promise.resolve({ id: uuid(30), ...o })),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
     };
     registrationRepo = {
       find: jest.fn().mockResolvedValue([]),
@@ -164,12 +168,14 @@ describe('EventsService', () => {
       findOneBy: jest.fn().mockResolvedValue(makeMember()),
       findBy: jest.fn().mockResolvedValue([]),
     };
-    txRepo = { find: jest.fn().mockResolvedValue([]) };
+    txRepo = { find: jest.fn().mockResolvedValue([]), findOneBy: jest.fn() };
     stripeService = {
       createEventTicketCheckoutSession: jest
         .fn()
         .mockResolvedValue({ sessionId: 'cs_1', url: 'https://checkout/x' }),
-      createEventTicketRefund: jest.fn().mockResolvedValue(undefined),
+      createEventTicketRefund: jest
+        .fn()
+        .mockResolvedValue({ id: 're_admin_1' }),
     };
     ledgerService = {
       getOrCreateCommunityAccount: jest
@@ -218,6 +224,42 @@ describe('EventsService', () => {
 
     emailLogRepo = { findOne: jest.fn().mockResolvedValue(null) };
 
+    // EntityManager transacional: delega para os mesmos mocks dos
+    // repositórios, assim as asserções existentes continuam valendo dentro de
+    // dataSource.transaction.
+    const makeTxRepo = (base: Record<string, jest.Mock>) => ({
+      findOne: jest.fn((opts: { where: unknown }) => base.findOneBy(opts.where)),
+      findOneBy: jest.fn((where: unknown) =>
+        base.findOneBy ? base.findOneBy(where) : Promise.resolve(null),
+      ),
+      findBy: jest.fn((where: unknown) =>
+        base.findBy ? base.findBy(where) : Promise.resolve([]),
+      ),
+      countBy: jest.fn((where: unknown) =>
+        base.countBy ? base.countBy(where) : Promise.resolve(0),
+      ),
+      update: jest.fn((where: unknown, values: unknown) =>
+        base.update
+          ? base.update(where, values)
+          : Promise.resolve({ affected: 0 }),
+      ),
+      query: jest.fn((...args: unknown[]) => base.query(...args)),
+      save: jest.fn((e: unknown) => Promise.resolve(e)),
+      create: jest.fn((d: unknown) => d),
+    });
+    const em = {
+      getRepository: jest.fn((cls: unknown) => {
+        if (cls === EventOrder) return makeTxRepo(orderRepo);
+        if (cls === TicketType) return makeTxRepo(ticketTypeRepo);
+        if (cls === EventRegistration) return makeTxRepo(registrationRepo);
+        return makeTxRepo(txRepo);
+      }),
+      query: jest.fn((...args: unknown[]) => ticketTypeRepo.query(...args)),
+    };
+    dataSource = {
+      transaction: jest.fn((cb: (m: unknown) => unknown) => cb(em)),
+    };
+
     service = createEventsService({
       eventRepo,
       ticketTypeRepo,
@@ -237,6 +279,7 @@ describe('EventsService', () => {
       eventOverridesService,
       reimbursementsService,
       hoursService,
+      dataSource,
     } as any);
   });
 
@@ -964,6 +1007,8 @@ describe('EventsService', () => {
         { id: uuid(42) },
         { id: uuid(43) },
       ]);
+      registrationRepo.update.mockResolvedValue({ affected: 3 });
+      registrationRepo.countBy.mockResolvedValue(0);
     });
 
     it('400 quando a order não está paga', async () => {
@@ -977,18 +1022,20 @@ describe('EventsService', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
-    it('refund total: Stripe sem amount, order → refunded, quota devolvida, reversal no ledger', async () => {
+    it('refund total: Stripe com idempotency key, order → refunded, quota devolvida, reversal com referência do refund', async () => {
       const result = await service.refundOrder(uuid(30), {}, adminUser);
 
       expect(stripeService.createEventTicketRefund).toHaveBeenCalledWith(
         'pi_123',
         undefined,
+        expect.stringMatching(/^event-refund:/),
       );
-      expect(orderRepo.save).toHaveBeenCalledWith(
-        expect.objectContaining({ status: OrderStatus.REFUNDED }),
+      expect(orderRepo.update).toHaveBeenCalledWith(
+        { id: uuid(30), status: OrderStatus.PAID },
+        { status: OrderStatus.REFUNDED },
       );
       expect(registrationRepo.update).toHaveBeenCalledWith(
-        { id: expect.anything() },
+        { id: expect.anything(), status: RegistrationStatus.CONFIRMED },
         { status: RegistrationStatus.REFUNDED },
       );
       expect(ticketTypeRepo.query).toHaveBeenCalledWith(
@@ -1000,7 +1047,7 @@ describe('EventsService', () => {
         uuid(60),
         150, // R$ 150,00
         expect.stringContaining('Estorno de ingressos'),
-        expect.stringMatching(/^event-ticket-refund:/),
+        `event-ticket-refund:${uuid(30)}:re_admin_1`,
         expect.objectContaining({
           eventId: uuid(10),
           ticketTypeId: uuid(21),
@@ -1008,8 +1055,43 @@ describe('EventsService', () => {
           communityProjectKey: 'devparana',
           externalActivationId: undefined,
         }),
+        expect.anything(), // EntityManager compartilhado da transação
       );
       expect(result.full).toBe(true);
+    });
+
+    it('reutiliza a mesma idempotency key no retry após falha transitória do Stripe', async () => {
+      stripeService.createEventTicketRefund
+        .mockRejectedValueOnce(new Error('stripe timeout'))
+        .mockResolvedValueOnce({ id: 're_admin_1' });
+
+      await expect(
+        service.refundOrder(uuid(30), {}, adminUser),
+      ).rejects.toThrow('stripe timeout');
+      const result = await service.refundOrder(uuid(30), {}, adminUser);
+
+      expect(result.full).toBe(true);
+      expect(stripeService.createEventTicketRefund).toHaveBeenCalledTimes(2);
+      const [, , firstKey] = stripeService.createEventTicketRefund.mock.calls[0];
+      const [, , secondKey] = stripeService.createEventTicketRefund.mock.calls[1];
+      expect(firstKey).toMatch(/^event-refund:/);
+      expect(secondKey).toBe(firstKey);
+      // efeitos aplicados uma única vez (na tentativa bem-sucedida)
+      expect(ledgerService.recordTransaction).toHaveBeenCalledTimes(1);
+      expect(ticketTypeRepo.query).toHaveBeenCalledTimes(1);
+    });
+
+    it('trata violação de unique (23505) do ledger como estorno já registrado', async () => {
+      ledgerService.recordTransaction.mockRejectedValue(
+        Object.assign(new Error('duplicate key value violates unique constraint'), {
+          code: '23505',
+        }),
+      );
+
+      const result = await service.refundOrder(uuid(30), {}, adminUser);
+
+      expect(result.full).toBe(true);
+      expect(ledgerService.recordTransaction).toHaveBeenCalledTimes(1);
     });
 
     it('notifica cada estorno sem reverter os efeitos financeiros quando o e-mail falha', async () => {
@@ -1026,13 +1108,16 @@ describe('EventsService', () => {
       });
       expect(ledgerService.recordTransaction).toHaveBeenCalledTimes(1);
       expect(registrationRepo.update).toHaveBeenCalledWith(
-        { id: expect.anything() },
+        { id: expect.anything(), status: RegistrationStatus.CONFIRMED },
         { status: RegistrationStatus.REFUNDED },
       );
       expect(emailService.sendRegistrationCancellation).toHaveBeenCalledTimes(3);
     });
 
     it('refund parcial: amount = N × unitário, order permanece paid, quota das selecionadas devolvida', async () => {
+      registrationRepo.update.mockResolvedValue({ affected: 2 });
+      registrationRepo.countBy.mockResolvedValue(1);
+
       const result = await service.refundOrder(
         uuid(30),
         { registrationIds: [uuid(41), uuid(42)] },
@@ -1042,10 +1127,12 @@ describe('EventsService', () => {
       expect(stripeService.createEventTicketRefund).toHaveBeenCalledWith(
         'pi_123',
         10000, // 2 × R$ 50
+        expect.stringMatching(/^event-refund:/),
       );
       // order NÃO vai para refunded (resta 1 confirmada)
-      expect(orderRepo.save).not.toHaveBeenCalledWith(
-        expect.objectContaining({ status: OrderStatus.REFUNDED }),
+      expect(orderRepo.update).not.toHaveBeenCalledWith(
+        { id: uuid(30), status: OrderStatus.PAID },
+        { status: OrderStatus.REFUNDED },
       );
       expect(ticketTypeRepo.query).toHaveBeenCalledWith(
         expect.stringContaining('GREATEST'),
@@ -1092,18 +1179,20 @@ describe('EventsService', () => {
       expect(stripeService.createEventTicketRefund).toHaveBeenCalledWith(
         'pi_123',
         undefined,
+        expect.stringMatching(/^event-refund:/),
       );
       expect(ledgerService.recordTransaction).toHaveBeenCalledWith(
         uuid(60),
         uuid(60),
         150,
         expect.stringContaining('Meetup Elas'),
-        expect.stringMatching(/^event-ticket-refund:/),
+        `event-ticket-refund:${uuid(30)}:re_admin_1`,
         expect.objectContaining({
           eventId: undefined,
           communityProjectKey: 'elasnocodigo',
           externalActivationId: uuid(70),
         }),
+        expect.anything(), // EntityManager compartilhado da transação
       );
       expect(emailService.sendRegistrationCancellation).toHaveBeenCalledTimes(3);
       expect(emailService.sendRegistrationCancellation).toHaveBeenCalledWith(
@@ -1129,6 +1218,8 @@ describe('EventsService', () => {
       ticketTypeRepo.findOneBy.mockResolvedValue(
         makeTicket({ id: uuid(21), kind: 'paid', priceCents: 7000 }),
       );
+      registrationRepo.update.mockResolvedValue({ affected: 2 });
+      registrationRepo.countBy.mockResolvedValue(1);
 
       const result = await service.refundOrder(
         uuid(30),
@@ -1139,6 +1230,7 @@ describe('EventsService', () => {
       expect(stripeService.createEventTicketRefund).toHaveBeenCalledWith(
         'pi_123',
         10000, // 2 × R$ 50 (valor pago), NÃO 2 × R$ 70
+        expect.stringMatching(/^event-refund:/),
       );
       expect(result.amountCents).toBe(10000);
     });

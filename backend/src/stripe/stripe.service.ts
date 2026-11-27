@@ -37,6 +37,21 @@ import {
 export type CheckoutInterval = 'month' | 'year';
 export type CheckoutUiMode = 'embedded_page' | 'hosted';
 
+/**
+ * Referência determinística de um estorno de ingresso no ledger, derivada do
+ * refund Stripe real (`re_…`). Compartilhada pelos caminhos admin (objeto
+ * retornado por `refunds.create`) e webhook (`charge.refunds.data`), assim
+ * ambos convergem para o MESMO lançamento — o unique de `referenceId` (23505)
+ * é a trava exactly-once final. Mantém o prefixo `event-ticket-refund:<orderId>:`
+ * para compatibilidade com entradas históricas `<ts>` e com o cálculo de gap.
+ */
+export function eventTicketRefundReferenceId(
+  orderId: string,
+  refundId: string,
+): string {
+  return `event-ticket-refund:${orderId}:${refundId}`;
+}
+
 export interface CreateCheckoutDto {
   amountCents: number;
   communityId: string;
@@ -413,15 +428,23 @@ export class StripeService {
   /**
    * Estorno de order de evento. Sem `amountCents`, devolve toda a quantia
    * restante do charge (Stripe só permite até o valor não estornado).
+   *
+   * Retorna o refund criado — o caller usa `refund.id` como identidade do
+   * lançamento no ledger. `idempotencyKey` estável (mesma requisição lógica →
+   * mesma chave) faz retry/concorrência convergirem para UM refund na Stripe.
    */
   async createEventTicketRefund(
     paymentIntentId: string,
     amountCents?: number,
-  ): Promise<void> {
-    await this.stripe.refunds.create({
-      payment_intent: paymentIntentId,
-      ...(amountCents !== undefined && { amount: amountCents }),
-    });
+    idempotencyKey?: string,
+  ): Promise<Stripe.Refund> {
+    return this.stripe.refunds.create(
+      {
+        payment_intent: paymentIntentId,
+        ...(amountCents !== undefined && { amount: amountCents }),
+      },
+      idempotencyKey ? { idempotencyKey } : undefined,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -551,16 +574,13 @@ export class StripeService {
       companyName,
     );
 
-    try {
-      await this.recordDonationToLedger(checkoutMetadata);
-      // Captura inline da taxa Stripe (resolve race com charge.succeeded)
-      if (typeof session.payment_intent === 'string') {
-        await this.captureFeeFromPaymentIntent(session.payment_intent);
-      }
-    } catch (error: unknown) {
-      const message =
-        error instanceof Error ? error.message : 'Erro desconhecido';
-      this.logger.error(`Falha ao registrar doação no Ledger: ${message}`);
+    // Falha na escrita NÃO pode ser engolida: ack 200 impediria o retry da
+    // Stripe e a doação ficaria fora do ledger. Propaga para o controller
+    // responder erro e a Stripe reentregar (idempotente por referenceId).
+    await this.recordDonationToLedger(checkoutMetadata);
+    // Captura inline da taxa Stripe (resolve race com charge.succeeded)
+    if (typeof session.payment_intent === 'string') {
+      await this.captureFeeFromPaymentIntent(session.payment_intent);
     }
   }
 
@@ -592,29 +612,24 @@ export class StripeService {
     // Para empresas, busca o nome para exibição na descrição do ledger
     const companyName = await this.resolveCompanyName(entityType, companyId);
 
-    try {
-      await this.recordDonationToLedger({
-        communityId,
-        memberId,
-        githubHandle: subscription.metadata?.githubHandle,
-        companyId: entityType === 'business' ? companyId : undefined,
-        companyName,
-        amountReais,
-        sessionId: invoice.id,
-        paymentIntentId,
-        isSubscription: true,
-        interval: subscription.metadata?.interval as
-          | CheckoutInterval
-          | undefined,
-      });
-      // Captura inline da taxa Stripe (resolve race com charge.succeeded)
-      if (paymentIntentId.startsWith('pi_')) {
-        await this.captureFeeFromPaymentIntent(paymentIntentId);
-      }
-    } catch (error: unknown) {
-      const message =
-        error instanceof Error ? error.message : 'Erro desconhecido';
-      this.logger.error(`Falha ao registrar renovação no Ledger: ${message}`);
+    // Falha na escrita propaga erro (sem ack 200) para a Stripe reentregar;
+    // o retry é idempotente por referenceId. O crédito de SortCoins abaixo só
+    // roda quando o ledger confirmou, e tem referência idempotente própria.
+    await this.recordDonationToLedger({
+      communityId,
+      memberId,
+      githubHandle: subscription.metadata?.githubHandle,
+      companyId: entityType === 'business' ? companyId : undefined,
+      companyName,
+      amountReais,
+      sessionId: invoice.id,
+      paymentIntentId,
+      isSubscription: true,
+      interval: subscription.metadata?.interval as CheckoutInterval | undefined,
+    });
+    // Captura inline da taxa Stripe (resolve race com charge.succeeded)
+    if (paymentIntentId.startsWith('pi_')) {
+      await this.captureFeeFromPaymentIntent(paymentIntentId);
     }
 
     // Crédito de SortCoins roda mesmo se o ledger falhar (evita perder benefício ao apoiador).
@@ -945,11 +960,31 @@ export class StripeService {
       } catch (error: unknown) {
         const message =
           error instanceof Error ? error.message : 'Erro desconhecido';
+        if (this.isUniqueViolation(error)) {
+          // Outro caminho (ex.: entrega concorrente do webhook) já registrou
+          // este refund — segue para os demais.
+          this.logger.debug(
+            `Webhook idempotente: refund ${refund.id} registrado concorrentemente, ignorando.`,
+          );
+          continue;
+        }
+        // Falha real: propagar para a Stripe reentregar (retry idempotente por
+        // refund.id). Ack 200 aqui perderia o estorno permanentemente.
         this.logger.error(
           `Falha ao registrar estorno ${refund.id}: ${message}`,
         );
+        throw error;
       }
     }
+  }
+
+  private isUniqueViolation(error: unknown): boolean {
+    return (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      (error as { code?: string }).code === '23505'
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -1260,10 +1295,13 @@ export class StripeService {
    * charge.refunded para order de evento:
    * - Refund total (amount_refunded >= totalCents): order → refunded,
    *   registrations confirmadas → refunded, quota devolvida.
-   * - Ledger: registra apenas a DIFERENÇA ainda não lançada — o endpoint
-   *   admin de refund parcial já lança sua parte com
-   *   `event-ticket-refund:<orderId>:<ts>`; aqui reconciliamos o restante
-   *   (ex.: refund feito direto no dashboard Stripe).
+   * - Ledger: reconcilia por REFUND (`event-ticket-refund:<orderId>:<refundId>`,
+   *   derivado do objeto Stripe real). Refunds já lançados — pelo endpoint
+   *   admin, por uma entrega anterior ou por entrada legada — são pulados; o
+   *   gap (amount_refunded − já lançado) limita o que falta registrar,
+   *   preservando reembolsos parciais. Um residual sem refund correspondente
+   *   no payload usa identidade determinística por charge (idempotente entre
+   *   retries). Falhas de escrita propagam erro (sem ack 200) para retry.
    */
   private async handleEventTicketRefunded(
     charge: Stripe.Charge,
@@ -1275,78 +1313,131 @@ export class StripeService {
       refundedCents >= order.totalCents &&
       order.status !== OrderStatus.REFUNDED
     ) {
+      // Transição condicional (WHERE status='paid'): nunca sobrescreve uma
+      // transição feita por outro caminho concorrente.
+      const transitioned = await this.eventOrderRepo.update(
+        { id: order.id, status: OrderStatus.PAID },
+        { status: OrderStatus.REFUNDED },
+      );
       order.status = OrderStatus.REFUNDED;
-      await this.eventOrderRepo.save(order);
 
-      const confirmed = await this.eventRegistrationRepo.findBy({
-        orderId: order.id,
-        status: RegistrationStatus.CONFIRMED,
-      });
-      if (confirmed.length > 0) {
-        await this.eventRegistrationRepo.update(
-          { orderId: order.id, status: RegistrationStatus.CONFIRMED },
-          { status: RegistrationStatus.REFUNDED },
-        );
-        await this.releaseEventTicketQuota(
-          order.ticketTypeId,
-          confirmed.length,
+      if (transitioned.affected) {
+        const confirmed = await this.eventRegistrationRepo.findBy({
+          orderId: order.id,
+          status: RegistrationStatus.CONFIRMED,
+        });
+        if (confirmed.length > 0) {
+          await this.eventRegistrationRepo.update(
+            { orderId: order.id, status: RegistrationStatus.CONFIRMED },
+            { status: RegistrationStatus.REFUNDED },
+          );
+          await this.releaseEventTicketQuota(
+            order.ticketTypeId,
+            confirmed.length,
+          );
+        }
+        this.logger.log(
+          `↩️  Order ${order.id} estornada integralmente — ${confirmed.length} registration(s) cancelada(s)`,
         );
       }
-      this.logger.log(
-        `↩️  Order ${order.id} estornada integralmente — ${confirmed.length} registration(s) cancelada(s)`,
-      );
     }
 
-    // Deduplica o que já foi lançado (parciais via endpoint admin)
+    // Reconciliação do ledger por identidade determinística de refund
+    const refunds = charge.refunds?.data ?? [];
+    const reversalPrefix = `event-ticket-refund:${order.id}:`;
     const reversals = await this.txRepo.find({
-      where: { referenceId: Like(`event-ticket-refund:${order.id}:%`) },
+      where: { referenceId: Like(`${reversalPrefix}%`) },
     });
+    const recordedByRef = new Map(
+      reversals.map((tx) => [tx.referenceId ?? '', tx]),
+    );
     const recordedCents = Math.round(
       reversals.reduce((sum, tx) => sum + Number(tx.amount), 0) * 100,
     );
-    const gapCents = refundedCents - recordedCents;
+    let gapCents = refundedCents - recordedCents;
     if (gapCents <= 0) return;
 
-    try {
-      const event = order.eventId
-        ? await this.managedEventRepo.findOneBy({ id: order.eventId })
-        : null;
-      // Orders de evento EXTERNO (eventId null): a comunidade vem do metadata
-      // da charge (communityId da ativação), quando presente
-      const projectKey =
-        event?.communityProjectKey ??
-        (charge.metadata?.communityId as string | undefined) ??
-        'tesouro-geral';
-      const stripeIncomeAccount =
-        await this.ledgerService.getOrCreateCommunityAccount(
-          'stripe_income',
-          'Stripe Income (External)',
-          AccountType.EXTERNAL,
-        );
-      const communityAccount =
-        await this.ledgerService.getOrCreateCommunityAccount(
-          projectKey,
-          `Comunidade: ${projectKey}`,
-        );
-      await this.ledgerService.recordTransaction(
-        communityAccount.id,
-        stripeIncomeAccount.id,
-        gapCents / 100,
-        `Estorno de ingressos — ${event?.title ?? order.eventId} (charge ${charge.id})`,
-        `event-ticket-refund:${order.id}:${Date.now()}`,
-        {
-          eventId: order.eventId ?? undefined,
-          ticketTypeId: order.ticketTypeId,
-          orderId: order.id,
-          communityProjectKey: projectKey,
-          externalActivationId: order.externalActivationId ?? undefined,
-        },
+    const event = order.eventId
+      ? await this.managedEventRepo.findOneBy({ id: order.eventId })
+      : null;
+    // Orders de evento EXTERNO (eventId null): a comunidade vem do metadata
+    // da charge (communityId da ativação), quando presente
+    const projectKey =
+      event?.communityProjectKey ??
+      (charge.metadata?.communityId as string | undefined) ??
+      'tesouro-geral';
+    const stripeIncomeAccount =
+      await this.ledgerService.getOrCreateCommunityAccount(
+        'stripe_income',
+        'Stripe Income (External)',
+        AccountType.EXTERNAL,
       );
-    } catch (error: unknown) {
-      const message =
-        error instanceof Error ? error.message : 'Erro desconhecido';
-      this.logger.error(
-        `Falha ao registrar estorno de ingressos (order ${order.id}): ${message}`,
+    const communityAccount =
+      await this.ledgerService.getOrCreateCommunityAccount(
+        projectKey,
+        `Comunidade: ${projectKey}`,
+      );
+    const baseMetadata = {
+      eventId: order.eventId ?? undefined,
+      ticketTypeId: order.ticketTypeId,
+      orderId: order.id,
+      communityProjectKey: projectKey,
+      externalActivationId: order.externalActivationId ?? undefined,
+      chargeId: charge.id,
+    };
+
+    const recordReversal = async (
+      referenceId: string,
+      amountCents: number,
+      description: string,
+    ): Promise<void> => {
+      try {
+        await this.ledgerService.recordTransaction(
+          communityAccount.id,
+          stripeIncomeAccount.id,
+          amountCents / 100,
+          description,
+          referenceId,
+          baseMetadata,
+        );
+      } catch (error: unknown) {
+        if (this.isUniqueViolation(error)) {
+          // caminho concorrente registrou a mesma referência — convergido
+          return;
+        }
+        const message =
+          error instanceof Error ? error.message : 'Erro desconhecido';
+        this.logger.error(
+          `Falha ao registrar estorno de ingressos (order ${order.id}, ref ${referenceId}): ${message}`,
+        );
+        throw error;
+      }
+    };
+
+    for (const refund of refunds) {
+      if (gapCents <= 0) break;
+      const referenceId = eventTicketRefundReferenceId(order.id, refund.id);
+      if (recordedByRef.has(referenceId)) continue;
+
+      const amountCents = Math.min(refund.amount ?? 0, gapCents);
+      if (amountCents <= 0) continue;
+
+      await recordReversal(
+        referenceId,
+        amountCents,
+        `Estorno de ingressos — ${event?.title ?? order.eventId} (refund ${refund.id})`,
+      );
+      gapCents -= amountCents;
+    }
+
+    if (gapCents > 0) {
+      // Residual sem objeto de refund no payload (ex.: lista truncada): usa
+      // identidade por charge — determinística entre retries do MESMO evento,
+      // nunca um timestamp. O gap limita o valor (sem sobre-lançamento).
+      await recordReversal(
+        `${reversalPrefix}charge:${charge.id}`,
+        gapCents,
+        `Estorno de ingressos — ${event?.title ?? order.eventId} (charge ${charge.id})`,
       );
     }
   }

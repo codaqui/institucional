@@ -311,7 +311,7 @@ Reutiliza o fluxo existente de doações em vez de criar um paralelo:
 
 | Módulo | Padrão | Reversal |
 |---|---|---|
-| Event ticket | `event-ticket:<orderId>` | `event-ticket-refund:<orderId>:<ts>` |
+| Event ticket | `event-ticket:<orderId>` | `event-ticket-refund:<orderId>:<refundId>` (id do refund Stripe `re_…`; entradas legadas `<ts>` continuam válidas para o cálculo de gap) |
 
 **Fluxo no ledger:** origem = conta `EXTERNAL` de pagadores Stripe (a mesma usada nas doações) →
 destino = conta da comunidade dona do evento (`getOrCreateCommunityAccount(communityProjectKey)`).

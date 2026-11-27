@@ -1,5 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
 import { EventsService } from './events.service';
 import { EventsController } from './events.controller';
 import { ManagedEvent } from './entities/managed-event.entity';
@@ -80,6 +81,7 @@ describe('EventsModule DI', () => {
         { provide: EventOverridesService, useValue: dummyService },
         { provide: ReimbursementsService, useValue: dummyService },
         { provide: HoursService, useValue: dummyService },
+        { provide: DataSource, useValue: dummyService },
         { provide: TurnstileService, useValue: dummyService },
       ],
     }).compile();
