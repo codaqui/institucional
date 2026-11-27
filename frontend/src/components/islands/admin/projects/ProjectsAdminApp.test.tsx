@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithMui } from "../../../../test/render-mui";
 import { jsonResponse } from "../../../../test/http-mock";
@@ -143,7 +143,6 @@ describe("ProjectsAdminApp", { timeout: 20_000 }, () => {
           status: init?.method === "POST" ? 201 : 200,
         });
       });
-    vi.spyOn(window, "confirm").mockReturnValue(true);
   });
 
   it("creates a minimal draft with name and entity", async () => {
@@ -373,6 +372,9 @@ describe("ProjectsAdminApp", { timeout: 20_000 }, () => {
     renderWithMui(<ProjectsAdminApp />);
 
     await user.click(await screen.findByRole("button", { name: "Ativar" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Ativar projeto" }),
+    );
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "A transição exige admin ou o diretor criador do projeto.",
@@ -471,6 +473,72 @@ describe("ProjectsAdminApp", { timeout: 20_000 }, () => {
 
     expect(await screen.findByText("a partir de 10/03/2027")).toBeInTheDocument();
     expect(screen.queryByText(/null/)).not.toBeInTheDocument();
+  });
+
+  it("confirms activation in a modal: cancel performs no mutation, confirm patches exactly once", async () => {
+    const user = userEvent.setup();
+    renderWithMui(<ProjectsAdminApp />);
+    await screen.findByText("Projeto sintético");
+
+    await user.click(screen.getByRole("button", { name: "Ativar" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent('Ativar "Projeto sintético"?');
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(call(`/projects/${project.id}`, "PATCH")).toBeUndefined();
+
+    await user.click(screen.getByRole("button", { name: "Ativar" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Ativar projeto" }),
+    );
+
+    await waitFor(() =>
+      expect(call(`/projects/${project.id}`, "PATCH")).toBeDefined(),
+    );
+    const patches = mocks.authFetch.mock.calls.filter(
+      ([url, init]) =>
+        url === `/projects/${project.id}` && init?.method === "PATCH",
+    );
+    expect(patches).toHaveLength(1);
+    expect(JSON.parse(String(patches[0][1]?.body))).toEqual({
+      status: "active",
+    });
+  });
+
+  it("confirms cancellation in a destructive modal without mutating on cancel", async () => {
+    const user = userEvent.setup();
+    renderWithMui(<ProjectsAdminApp />);
+    await screen.findByText("Projeto sintético");
+
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent('Cancelar "Projeto sintético"?');
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(call(`/projects/${project.id}`, "PATCH")).toBeUndefined();
+
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Cancelar projeto" }),
+    );
+
+    await waitFor(() =>
+      expect(call(`/projects/${project.id}`, "PATCH")).toBeDefined(),
+    );
+    const patches = mocks.authFetch.mock.calls.filter(
+      ([url, init]) =>
+        url === `/projects/${project.id}` && init?.method === "PATCH",
+    );
+    expect(patches).toHaveLength(1);
+    expect(JSON.parse(String(patches[0][1]?.body))).toEqual({
+      status: "canceled",
+    });
   });
 
   it("finalizes an active project with a report instead of offering an invalid edit", async () => {

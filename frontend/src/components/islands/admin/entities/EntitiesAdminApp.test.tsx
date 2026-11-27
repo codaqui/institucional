@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithMui } from "../../../../test/render-mui";
 import { jsonResponse } from "../../../../test/http-mock";
@@ -64,7 +64,6 @@ describe("EntitiesAdminApp", () => {
       }
       return jsonResponse(init?.method === "POST" ? entity : partnership, { status: init?.method === "POST" ? 201 : 200 });
     });
-    vi.spyOn(window, "confirm").mockReturnValue(true);
   });
 
   it("creates an entity with its required classification", async () => {
@@ -101,8 +100,49 @@ describe("EntitiesAdminApp", () => {
     });
 
     await user.click(screen.getByRole("button", { name: "Encerrar" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Encerrar parceria" }),
+    );
     await waitFor(() => expect(call(`/partnerships/${partnership.id}`, "PATCH")).toBeDefined());
     expect(JSON.parse(String(call(`/partnerships/${partnership.id}`, "PATCH")?.[1]?.body))).toEqual({ status: "ended" });
+  });
+
+  it("does not end a partnership when the modal is cancelled and patches exactly once on confirm", async () => {
+    const user = userEvent.setup();
+    renderWithMui(<EntitiesAdminApp />);
+
+    await user.click(await screen.findByRole("button", { name: "Parcerias" }));
+    expect(await screen.findByText("Parceria sintética")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Encerrar" }));
+    const dialog = (await screen.findAllByRole("dialog")).at(-1)!;
+    expect(dialog).toHaveTextContent("Encerrar esta parceria?");
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Encerrar esta parceria?" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(call(`/partnerships/${partnership.id}`, "PATCH")).toBeUndefined();
+
+    await user.click(screen.getByRole("button", { name: "Encerrar" }));
+    const confirmDialog = (await screen.findAllByRole("dialog")).at(-1)!;
+    await user.click(
+      within(confirmDialog).getByRole("button", { name: "Encerrar parceria" }),
+    );
+
+    await waitFor(() =>
+      expect(call(`/partnerships/${partnership.id}`, "PATCH")).toBeDefined(),
+    );
+    const patches = mocks.authFetch.mock.calls.filter(
+      ([url, init]) =>
+        url === `/partnerships/${partnership.id}` && init?.method === "PATCH",
+    );
+    expect(patches).toHaveLength(1);
+    expect(JSON.parse(String(patches[0][1]?.body))).toEqual({
+      status: "ended",
+    });
   });
 
   it("surfaces authorization failures returned by the API", async () => {

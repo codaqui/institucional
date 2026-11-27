@@ -23,6 +23,7 @@ import MuiIslandProvider from "../../MuiIslandProvider";
 import PageContainer from "../ui/PageContainer";
 import AdminLoadFeedback from "../ui/AdminLoadFeedback";
 import DataTable from "../ui/DataTable";
+import ModalConfirm from "../ui/ModalConfirm";
 import ProjectFormDialog from "./ProjectFormDialog";
 import { formatProjectPeriod } from "../../../../lib/project-period";
 import { useAuth } from "../../../../lib/use-auth";
@@ -81,6 +82,10 @@ function ProjectsAdminInner() {
   const [editing, setEditing] = useState<ManagedProject | null>(null);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [transitionTarget, setTransitionTarget] = useState<{
+    project: ManagedProject;
+    nextStatus: "active" | "canceled";
+  } | null>(null);
   const [finishTarget, setFinishTarget] = useState<ManagedProject | null>(null);
   const [reportUrl, setReportUrl] = useState("");
 
@@ -159,12 +164,10 @@ function ProjectsAdminInner() {
     await loadProjects();
   };
 
-  const transition = async (
-    project: ManagedProject,
-    nextStatus: "active" | "canceled",
-  ) => {
+  const transition = async () => {
+    if (!transitionTarget) return;
+    const { project, nextStatus } = transitionTarget;
     const action = nextStatus === "active" ? "Ativar" : "Cancelar";
-    if (!window.confirm(`${action} "${project.name}"?`)) return;
     setBusyId(project.id);
     setFeedback(null);
     try {
@@ -194,6 +197,7 @@ function ProjectsAdminInner() {
       });
     } finally {
       setBusyId(null);
+      setTransitionTarget(null);
     }
   };
 
@@ -454,7 +458,12 @@ function ProjectsAdminInner() {
                               size="small"
                               variant="contained"
                               disabled={busyId === project.id}
-                              onClick={() => void transition(project, "active")}
+                              onClick={() =>
+                                setTransitionTarget({
+                                  project,
+                                  nextStatus: "active",
+                                })
+                              }
                             >
                               Ativar
                             </Button>
@@ -479,7 +488,10 @@ function ProjectsAdminInner() {
                               color="error"
                               disabled={busyId === project.id}
                               onClick={() =>
-                                void transition(project, "canceled")
+                                setTransitionTarget({
+                                  project,
+                                  nextStatus: "canceled",
+                                })
                               }
                             >
                               Cancelar
@@ -510,6 +522,22 @@ function ProjectsAdminInner() {
         entities={entities}
         onClose={() => setFormOpen(false)}
         onSaved={handleSaved}
+      />
+
+      <ModalConfirm
+        open={transitionTarget !== null}
+        onClose={() => setTransitionTarget(null)}
+        title={`${transitionTarget?.nextStatus === "active" ? "Ativar" : "Cancelar"} "${transitionTarget?.project.name ?? ""}"?`}
+        variant={transitionTarget?.nextStatus === "active" ? "success" : "error"}
+        confirmLabel={
+          transitionTarget?.nextStatus === "active"
+            ? "Ativar projeto"
+            : "Cancelar projeto"
+        }
+        loading={
+          transitionTarget !== null && busyId === transitionTarget.project.id
+        }
+        onConfirm={() => void transition()}
       />
 
       <Dialog

@@ -725,8 +725,7 @@ describe("/admin/eventos", () => {
     });
   });
 
-  it("recalcular vagas chama o endpoint e exibe os ajustes", async () => {
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+  it("recalcular vagas pede confirmação: cancelar não chama a API e confirmar chama uma vez", async () => {
     const ticket = buildActiveTicket();
     const defaultFetch = createAuthFetchMock(
       EMPTY_INDEX,
@@ -753,13 +752,36 @@ describe("/admin/eventos", () => {
     fireEvent.click(await screen.findByText("Evento Teste"));
     fireEvent.click(screen.getByRole("button", { name: /Recalcular vagas/i }));
 
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent('Recalcular as vagas vendidas de "Evento Teste"?');
+    expect(authFetch).not.toHaveBeenCalledWith(
+      expect.stringContaining("/events/evt-1/reconcile-quota"),
+      expect.objectContaining({ method: "POST" }),
+    );
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(authFetch).not.toHaveBeenCalledWith(
+      expect.stringContaining("/events/evt-1/reconcile-quota"),
+      expect.objectContaining({ method: "POST" }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Recalcular vagas/i }));
+    const confirmDialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(confirmDialog).getByRole("button", { name: "Recalcular vagas" }),
+    );
+
     expect(await screen.findByText("Lote 1: 95 → 92")).toBeInTheDocument();
-    expect(confirmSpy).toHaveBeenCalled();
-    confirmSpy.mockRestore();
+    const reconcileCalls = authFetch.mock.calls.filter(
+      ([url, options]: [string, RequestInit?]) =>
+        String(url).endsWith("/events/evt-1/reconcile-quota") &&
+        options?.method === "POST",
+    );
+    expect(reconcileCalls).toHaveLength(1);
   });
 
   it("recalcular vagas informa quando todos os lotes já estão consistentes", async () => {
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     const defaultFetch = createAuthFetchMock(
       EMPTY_INDEX,
       EMPTY_ORGANIZERS,
@@ -780,10 +802,14 @@ describe("/admin/eventos", () => {
     fireEvent.click(await screen.findByText("Evento Teste"));
     fireEvent.click(screen.getByRole("button", { name: /Recalcular vagas/i }));
 
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Recalcular vagas" }),
+    );
+
     expect(
       await screen.findByText("Todos os lotes já estão consistentes."),
     ).toBeInTheDocument();
-    confirmSpy.mockRestore();
   });
 
   it("exibe botão Lançar despesa para admin", async () => {
