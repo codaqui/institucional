@@ -187,6 +187,18 @@ export class ProjectsService {
       ) {
         assertProjectComplete({ ...project, ...dto } as any);
       }
+      if (
+        dto.status === 'proposed' &&
+        project.status === 'draft' &&
+        (project.category ?? 'extension') !== 'extension'
+      ) {
+        const summary = (dto.summary ?? project.summary)?.trim();
+        if (!summary) {
+          throw new BadRequestException(
+            'O resumo é obrigatório para publicar o projeto.',
+          );
+        }
+      }
       const { mentorMemberId, coMentors, ...fields } = dto;
       Object.assign(project, fields);
       if (dto.name !== undefined) {

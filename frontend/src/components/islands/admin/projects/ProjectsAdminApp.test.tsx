@@ -118,6 +118,7 @@ function call(path: string, method = "GET") {
 
 describe("ProjectsAdminApp", { timeout: 20_000 }, () => {
   beforeEach(() => {
+    vi.unstubAllGlobals();
     mocks.authFetch
       .mockReset()
       .mockImplementation(async (path: string, init?: RequestInit) => {
@@ -169,6 +170,56 @@ describe("ProjectsAdminApp", { timeout: 20_000 }, () => {
     expect(payload).not.toHaveProperty("startsAt");
     expect(payload).not.toHaveProperty("totalHours");
     expect(payload).not.toHaveProperty("schedule");
+    expect(await screen.findByText(/Rascunho salvo\./)).toHaveTextContent(
+      /próxima sincronização do snapshot \(manual ou diária\)/,
+    );
+  });
+
+  it("exibe a data do conteúdo público a partir do snapshot de projetos", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({
+        generatedAt: "2026-11-25T01:52:14.797Z",
+        projects: [],
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderWithMui(<ProjectsAdminApp />);
+
+    expect(
+      await screen.findByText(/Conteúdo público atualizado em/),
+    ).toHaveTextContent("25 de novembro de 2026");
+    expect(fetchMock).toHaveBeenCalledWith("/projects/index.json");
+  });
+
+  it("não exibe o empty state enquanto o erro de carga está ativo", async () => {
+    mocks.authFetch.mockImplementation(async (path: string) => {
+      if (path.startsWith("/projects?")) {
+        return jsonResponse({ message: "Falha temporária" }, { status: 500 });
+      }
+      if (path.startsWith("/entities?")) {
+        return jsonResponse({
+          data: [entity],
+          total: 1,
+          page: 1,
+          totalPages: 1,
+          limit: 50,
+        });
+      }
+      return jsonResponse(project);
+    });
+    renderWithMui(<ProjectsAdminApp />);
+
+    expect(
+      await screen.findByText("Erro ao carregar dados (HTTP 500)."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        "Nenhum projeto encontrado. Crie o primeiro projeto para começar.",
+      ),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Tentar novamente" }),
+    ).toBeInTheDocument();
   });
 
   it("edits an existing open source project by ID without duplicating it", async () => {

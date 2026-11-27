@@ -24,6 +24,7 @@ import PageContainer from "../ui/PageContainer";
 import AdminLoadFeedback from "../ui/AdminLoadFeedback";
 import DataTable from "../ui/DataTable";
 import ModalConfirm from "../ui/ModalConfirm";
+import SnapshotStatus from "../ui/SnapshotStatus";
 import ProjectFormDialog from "./ProjectFormDialog";
 import { formatProjectPeriod } from "../../../../lib/project-period";
 import { useAuth } from "../../../../lib/use-auth";
@@ -158,8 +159,8 @@ function ProjectsAdminInner() {
       severity: "success",
       message:
         nextStatus === "draft"
-          ? "Rascunho salvo."
-          : "Projeto completo salvo como proposta.",
+          ? "Rascunho salvo. A publicação no portal ocorre na próxima sincronização do snapshot (manual ou diária)."
+          : "Projeto completo salvo como proposta. A publicação no portal ocorre na próxima sincronização do snapshot (manual ou diária).",
     });
     await loadProjects();
   };
@@ -263,6 +264,7 @@ function ProjectsAdminInner() {
           <Typography variant="body2" color="text.secondary">
             Rascunhos, propostas, ativação e acompanhamento
           </Typography>
+          <SnapshotStatus path="/projects/index.json" />
         </Box>
         <Button variant="contained" onClick={() => openProject(null)}>
           Novo projeto
@@ -345,6 +347,7 @@ function ProjectsAdminInner() {
           return <AdminLoadFeedback loading itemLabel="projetos" />;
         }
         if (items.length === 0) {
+          if (loadError) return null;
           return (
             <Alert severity="info" sx={{ mb: 2 }}>
               Nenhum projeto encontrado. Crie o primeiro projeto para começar.

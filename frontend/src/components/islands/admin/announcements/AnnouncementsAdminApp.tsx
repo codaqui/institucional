@@ -12,6 +12,7 @@ import AddIcon from "@mui/icons-material/Add";
 import MuiIslandProvider from "../../MuiIslandProvider";
 import PageContainer from "../ui/PageContainer";
 import ModalConfirm from "../ui/ModalConfirm";
+import SnapshotStatus from "../ui/SnapshotStatus";
 import PaginationControls from "../../ui/PaginationControls";
 import { useAuth } from "../../../../lib/use-auth";
 import { extractErrorMessage, parseAuthJson } from "../../../../lib/auth-fetch-helpers";
@@ -82,7 +83,12 @@ function AnnouncementsAdminInner() {
         return;
       }
       setEditorOpen(false);
-      setFeedback({ severity: "success", message: editing ? "Anúncio atualizado." : "Anúncio criado." });
+      setFeedback({
+        severity: "success",
+        message: editing
+          ? "Anúncio atualizado. A publicação no portal ocorre na próxima sincronização do snapshot (manual ou diária)."
+          : "Anúncio criado. A publicação no portal ocorre na próxima sincronização do snapshot (manual ou diária).",
+      });
       await load();
     } finally {
       setSaving(false);
@@ -134,6 +140,7 @@ function AnnouncementsAdminInner() {
           <Typography color="text.secondary">
             Crie avisos institucionais exibidos no portal por snapshot público.
           </Typography>
+          <SnapshotStatus path="/announcements/index.json" />
         </Box>
         <Button
           variant="contained"
@@ -151,7 +158,7 @@ function AnnouncementsAdminInner() {
       {loadError && <Alert severity="error" sx={{ mb: 2 }}>{loadError}</Alert>}
       {feedback && <Alert severity={feedback.severity} sx={{ mb: 2 }}>{feedback.message}</Alert>}
       {loading ? <CircularProgress aria-label="Carregando anúncios" /> : null}
-      {!loading && items.length === 0 ? (
+      {!loading && !loadError && items.length === 0 ? (
         <Alert severity="info">Nenhum anúncio cadastrado. Crie o primeiro para orientar os visitantes.</Alert>
       ) : null}
       <Stack spacing={2}>

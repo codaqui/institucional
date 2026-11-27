@@ -315,6 +315,37 @@ describe('ProjectsService', () => {
     expect(updated.status).toBe('proposed');
   });
 
+  it('rejects proposing a campaign draft without a summary before saving', async () => {
+    repo.findOne.mockResolvedValue({
+      id: 'project-1', category: 'campaign', entityId: 'entity-1', status: 'draft', createdById: director.sub,
+      name: 'Campanha', summary: '',
+    });
+    repo.save.mockClear();
+
+    await expect(
+      service.update('project-1', { status: 'proposed' } as any, director),
+    ).rejects.toThrow(BadRequestException);
+    expect(repo.save).not.toHaveBeenCalled();
+  });
+
+  it('proposes a campaign draft when the summary arrives in the same update', async () => {
+    repo.findOne.mockResolvedValue({
+      id: 'project-1', category: 'campaign', entityId: 'entity-1', status: 'draft', createdById: director.sub,
+      name: 'Campanha', summary: '',
+    });
+
+    const updated = await service.update(
+      'project-1',
+      { status: 'proposed', summary: 'Campanha solidária' } as any,
+      director,
+    );
+
+    expect(updated).toMatchObject({
+      status: 'proposed',
+      summary: 'Campanha solidária',
+    });
+  });
+
   it('rejects publishing a campaign without a summary', async () => {
     await expect(
       service.create({
