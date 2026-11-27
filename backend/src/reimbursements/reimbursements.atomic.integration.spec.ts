@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { Member, MemberRole } from '../members/entities/member.entity';
 import { Account, AccountType } from '../ledger/entities/account.entity';
 import { Transaction } from '../ledger/entities/transaction.entity';
@@ -45,9 +45,11 @@ const makeGate = () => {
   };
 };
 
+type Gate = ReturnType<typeof makeGate>;
+
 const gatedRepo = <T extends object>(
   real: T,
-  gates: Partial<Record<'save' | 'delete', ReturnType<typeof makeGate>>>,
+  gates: Partial<Record<'save' | 'delete', Gate>>,
 ): T =>
   new Proxy(real, {
     get(target, prop, receiver) {
@@ -61,7 +63,7 @@ const gatedRepo = <T extends object>(
       if (gate && typeof orig === 'function') {
         return async (...args: unknown[]) => {
           gate.markEntered();
-          await gate.waitReleased();
+          await gate.waitReleased(60_000);
           return (orig as (...a: unknown[]) => unknown).apply(target, args);
         };
       }
@@ -70,6 +72,69 @@ const gatedRepo = <T extends object>(
         : orig;
     },
   });
+
+/**
+ * Encapsula o EntityManager entregue por dataSource.transaction com um gate.
+ * É o caminho real de escrita das operações transacionais — diferente do
+ * gate no repositório, este dispara no código atual.
+ */
+const wrapTxManager = (
+  dataSource: DataSource,
+  gates: Partial<Record<'save' | 'delete', Gate>>,
+): DataSource => {
+  const wrapped = Object.create(dataSource) as DataSource;
+  wrapped.transaction = (async (
+    cb: (manager: EntityManager) => Promise<unknown>,
+    ...rest: unknown[]
+  ) =>
+    dataSource.transaction(
+      async (manager: EntityManager) => cb(gatedRepo(manager, gates)),
+      ...(rest as never[]),
+    )) as DataSource['transaction'];
+  return wrapped;
+};
+
+/** Aguarda o primeiro gate disparar; retorna a chave ou null em timeout. */
+const waitAnyEntry = async <K extends string>(
+  ms: number,
+  gates: Record<K, Gate>,
+): Promise<K | null> => {
+  const entries = (Object.keys(gates) as K[]).map((key) =>
+    gates[key].waitForEntry(ms).then((hit) => (hit ? key : null)),
+  );
+  return Promise.race(entries);
+};
+
+/**
+ * Evidência de que uma sessão está bloqueada aguardando lock de linha: conta
+ * sessões em wait_event_type='Lock' cuja query referencia o alias da entidade
+ * (o alias aparece no início do SELECT; o nome da tabela pode ficar além do
+ * corte de track_activity_query_size=1024). Exige pg_read_all_stats no role.
+ */
+const waitForRowLockWaiter = async (
+  dataSource: DataSource,
+  entityAlias: string,
+  ms = 5000,
+): Promise<number> => {
+  const deadline = Date.now() + ms;
+  let lastCount = 0;
+  while (Date.now() < deadline) {
+    const rows = await dataSource.query<Array<{ count: number }>>(
+      `SELECT count(*)::int AS count
+         FROM pg_stat_activity
+        WHERE datname = current_database()
+          AND wait_event_type = 'Lock'
+          AND query ILIKE $1`,
+      [`%"${entityAlias}"%`],
+    );
+    lastCount = rows[0]?.count ?? 0;
+    if (lastCount > 0) return lastCount;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(
+    `nenhuma sessão aguardando lock de "${entityAlias}" em ${ms}ms (último count=${lastCount})`,
+  );
+};
 
 describePostgres('ReimbursementsService atomicidade (PostgreSQL)', () => {
   let dataSource: DataSource;
@@ -212,47 +277,65 @@ describePostgres('ReimbursementsService atomicidade (PostgreSQL)', () => {
     const request = created[0];
     const reviewer = (await createMember('reviewer-t2')).id;
 
-    // Pre-fix: delete lia PENDING (sem lock), decidia "sem estorno" e o DELETE
-    // bloqueava no lock da linha até o approve commitar — apagando o registro
-    // APPROVED e deixando o débito do ledger órfão. O gate segura o delete até
-    // o approve commitar, reproduzindo a janela deterministicamente.
-    const gate = makeGate();
+    // Gates nos DOIS caminhos de escrita: o caminho transacional real
+    // (manager.delete via wrapTxManager) e o caminho legado de repositório
+    // (repo.delete). Se deleteRequest regredir para o código não transacional,
+    // apenas o gate do repo dispara e o teste falha alto logo abaixo.
+    const txGate = makeGate();
+    const repoGate = makeGate();
     const racingService = new ReimbursementsService(
-      gatedRepo(requests, { delete: gate }),
+      gatedRepo(requests, { delete: repoGate }),
       ledgerService,
-      dataSource,
+      wrapTxManager(dataSource, { delete: txGate }),
     );
 
     const deletePromise = racingService.deleteRequest(request.id);
-    await gate.waitForEntry(1500);
-    await reimbursementsService
+    const fired = await waitAnyEntry(1500, { tx: txGate, repo: repoGate });
+    expect(fired).not.toBeNull();
+    if (fired !== 'tx') {
+      repoGate.release();
+      await deletePromise.catch(() => {});
+      throw new Error(
+        'deleteRequest escreveu fora da transação (repo.delete) — ' +
+          'regressão do lock de ciclo de vida; o caminho esperado é manager.delete',
+      );
+    }
+
+    // Caminho transacional: o delete segura o lock da linha, observou PENDING
+    // (sem estorno a fazer) e está pausado antes da remoção. O approve precisa
+    // entrar em voo e BLOQUEAR exatamente nesse lock — evidência real via
+    // pg_stat_activity.
+    let approveSettled = false;
+    const approvePromise = reimbursementsService
       .approveRequest(request.id, reviewer, {
         internalReceiptUrl: 'https://drive.google.com/file/2',
       })
-      .catch(() => {});
-    gate.release();
-    await deletePromise.catch(() => {});
+      .then((r) => {
+        approveSettled = true;
+        return r;
+      })
+      .catch((e: unknown) => {
+        approveSettled = true;
+        throw e;
+      });
+    await waitForRowLockWaiter(dataSource, 'ReimbursementRequest');
+    expect(approveSettled).toBe(false);
 
-    // Invariante: registro aprovado ⇒ débito e nenhum estorno; registro ausente
-    // com débito ⇒ estorno obrigatório (nunca débito órfão); ausente sem débito
-    // ⇒ deletado ainda pendente.
+    // Ao liberar, o delete commita a remoção; o approve desbloqueia e falha
+    // com 404 — nenhum débito nem estorno pode existir.
+    txGate.release();
+    await deletePromise;
+    await expect(approvePromise).rejects.toThrow('Solicitação não encontrada.');
+    expect(approveSettled).toBe(true);
+
     const row = await requests.findOne({ where: { id: request.id } });
     const baseRef = `reimbursement:${request.id}`;
     const debits = await txs
       .createQueryBuilder('tx')
       .where('tx.referenceId LIKE :ref', { ref: `${baseRef}%` })
       .getMany();
-    const reversal = debits.find((t) =>
-      t.referenceId.startsWith('reimbursement-deletion:'),
-    );
-    const debit = debits.find((t) => t.referenceId.startsWith(`${baseRef}:`));
-    if (!row) {
-      if (debit) expect(reversal).toBeDefined();
-    } else {
-      expect(row.status).toBe(ReimbursementStatus.APPROVED);
-      expect(debit).toBeDefined();
-      expect(reversal).toBeUndefined();
-    }
+    expect(row).toBeNull();
+    expect(debits).toHaveLength(0);
   });
 
   it('compara saldo em centavos: 75.50 aprovado; 75.51 bloqueado com mensagem formatada', async () => {

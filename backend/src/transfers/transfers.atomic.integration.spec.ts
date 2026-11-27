@@ -49,10 +49,12 @@ const makeGate = () => {
   };
 };
 
+type Gate = ReturnType<typeof makeGate>;
+
 /** Encapsula métodos do repositório com um gate (reproduz janelas de corrida). */
 const gatedRepo = <T extends object>(
   real: T,
-  gates: Partial<Record<'save' | 'delete', ReturnType<typeof makeGate>>>,
+  gates: Partial<Record<'save' | 'delete', Gate>>,
 ): T =>
   new Proxy(real, {
     get(target, prop, receiver) {
@@ -66,7 +68,7 @@ const gatedRepo = <T extends object>(
       if (gate && typeof orig === 'function') {
         return async (...args: unknown[]) => {
           gate.markEntered();
-          await gate.waitReleased();
+          await gate.waitReleased(60_000);
           return (orig as (...a: unknown[]) => unknown).apply(target, args);
         };
       }
@@ -75,6 +77,69 @@ const gatedRepo = <T extends object>(
         : orig;
     },
   });
+
+/**
+ * Encapsula o EntityManager entregue por dataSource.transaction com um gate.
+ * É o caminho real de escrita das operações transacionais — diferente do
+ * gate no repositório, este dispara no código atual.
+ */
+const wrapTxManager = (
+  dataSource: DataSource,
+  gates: Partial<Record<'save' | 'delete', Gate>>,
+): DataSource => {
+  const wrapped = Object.create(dataSource) as DataSource;
+  wrapped.transaction = (async (
+    cb: (manager: EntityManager) => Promise<unknown>,
+    ...rest: unknown[]
+  ) =>
+    dataSource.transaction(
+      async (manager: EntityManager) => cb(gatedRepo(manager, gates)),
+      ...(rest as never[]),
+    )) as DataSource['transaction'];
+  return wrapped;
+};
+
+/** Aguarda o primeiro gate disparar; retorna a chave ou null em timeout. */
+const waitAnyEntry = async <K extends string>(
+  ms: number,
+  gates: Record<K, Gate>,
+): Promise<K | null> => {
+  const entries = (Object.keys(gates) as K[]).map((key) =>
+    gates[key].waitForEntry(ms).then((hit) => (hit ? key : null)),
+  );
+  return Promise.race(entries);
+};
+
+/**
+ * Evidência de que uma sessão está bloqueada aguardando lock de linha: conta
+ * sessões em wait_event_type='Lock' cuja query referencia o alias da entidade
+ * (o alias aparece no início do SELECT; o nome da tabela pode ficar além do
+ * corte de track_activity_query_size=1024). Exige pg_read_all_stats no role.
+ */
+const waitForRowLockWaiter = async (
+  dataSource: DataSource,
+  entityAlias: string,
+  ms = 5000,
+): Promise<number> => {
+  const deadline = Date.now() + ms;
+  let lastCount = 0;
+  while (Date.now() < deadline) {
+    const rows = await dataSource.query<Array<{ count: number }>>(
+      `SELECT count(*)::int AS count
+         FROM pg_stat_activity
+        WHERE datname = current_database()
+          AND wait_event_type = 'Lock'
+          AND query ILIKE $1`,
+      [`%"${entityAlias}"%`],
+    );
+    lastCount = rows[0]?.count ?? 0;
+    if (lastCount > 0) return lastCount;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(
+    `nenhuma sessão aguardando lock de "${entityAlias}" em ${ms}ms (último count=${lastCount})`,
+  );
+};
 
 describePostgres('TransfersService atomicidade (PostgreSQL)', () => {
   let dataSource: DataSource;
@@ -363,37 +428,63 @@ describePostgres('TransfersService atomicidade (PostgreSQL)', () => {
     });
     const admin = (await createMember('admin-d')).id;
 
-    // Pre-fix: reject lia PENDING sem lock e salvava REJECTED por cima do
-    // APPROVED já commitado, mantendo o lançamento do ledger. O gate segura o
-    // save do reject até o approve commitar, reproduzindo a janela.
-    const gate = makeGate();
+    // Gates nos DOIS caminhos de escrita: o caminho transacional real
+    // (manager.save via wrapTxManager) e o caminho legado de repositório
+    // (repo.save). Se rejectRequest regredir para o código não transacional,
+    // apenas o gate do repo dispara e o teste falha alto logo abaixo.
+    const txGate = makeGate();
+    const repoGate = makeGate();
     const racingService = new TransfersService(
-      gatedRepo(requests, { save: gate }),
+      gatedRepo(requests, { save: repoGate }),
       ledgerService,
-      dataSource,
+      wrapTxManager(dataSource, { save: txGate }),
     );
 
     const rejectPromise = racingService.rejectRequest(request.id, admin, {
       reviewNote: 'não deve vencer o approve',
     });
-    await gate.waitForEntry(1500);
-    await transfersService
-      .approveRequest(request.id, admin, {})
-      .catch(() => {});
-    gate.release();
-    await rejectPromise.catch(() => {});
+    const fired = await waitAnyEntry(1500, { tx: txGate, repo: repoGate });
+    expect(fired).not.toBeNull();
+    if (fired !== 'tx') {
+      repoGate.release();
+      await rejectPromise.catch(() => {});
+      throw new Error(
+        'rejectRequest escreveu fora da transação (repo.save) — ' +
+          'regressão do lock de ciclo de vida; o caminho esperado é manager.save',
+      );
+    }
 
-    // Estado final consistente: aprovado com exatamente um ledger, ou rejeitado sem ledger.
+    // Caminho transacional: o reject segura o lock da linha, observou PENDING e
+    // está pausado antes do save. O approve precisa entrar em voo e BLOQUEAR
+    // exatamente nesse lock — evidência real via pg_stat_activity.
+    let approveSettled = false;
+    const approvePromise = transfersService
+      .approveRequest(request.id, admin, {})
+      .then((r) => {
+        approveSettled = true;
+        return r;
+      })
+      .catch((e: unknown) => {
+        approveSettled = true;
+        throw e;
+      });
+    await waitForRowLockWaiter(dataSource, 'AccountTransferRequest');
+    expect(approveSettled).toBe(false);
+
+    // Ao liberar, o reject commita REJECTED; o approve desbloqueia, re-lê o
+    // status e falha com 400 — nenhum ledger é criado.
+    txGate.release();
+    await expect(rejectPromise).resolves.toMatchObject({
+      status: TransferRequestStatus.REJECTED,
+    });
+    await expect(approvePromise).rejects.toThrow(
+      'Solicitação não está pendente.',
+    );
+    expect(approveSettled).toBe(true);
+
     const final = await requests.findOneByOrFail({ id: request.id });
     const ledger = await txs.findBy({ referenceId: `transfer:${request.id}` });
-    expect([
-      TransferRequestStatus.APPROVED,
-      TransferRequestStatus.REJECTED,
-    ]).toContain(final.status);
-    if (final.status === TransferRequestStatus.APPROVED) {
-      expect(ledger).toHaveLength(1);
-    } else {
-      expect(ledger).toHaveLength(0);
-    }
+    expect(final.status).toBe(TransferRequestStatus.REJECTED);
+    expect(ledger).toHaveLength(0);
   });
 });
