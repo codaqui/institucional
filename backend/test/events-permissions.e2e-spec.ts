@@ -152,7 +152,7 @@ describe('Permissões de eventos — matriz ROLES.md (PostgreSQL real)', () => {
         title: 'Evento E2E de permissões',
         summary: 'Cobertura da matriz ROLES.md',
         location: 'Maringá',
-        startAt: new Date(Date.now() + 7 * 24 * 3600_000).toISOString(),
+        startAt: new Date(Date.now() + 7 * 24 * 3_600_000).toISOString(),
         timezone: 'America/Sao_Paulo',
         communityProjectKey: 'e2e-r4-community',
         workloadMinutes: 60,
@@ -177,17 +177,21 @@ describe('Permissões de eventos — matriz ROLES.md (PostgreSQL real)', () => {
       .set(as('admin'))
       .expect(201);
 
-    for (const [actor, staffRole] of [
-      ['hostStaff', 'host'],
-      ['checkerStaff', 'checker'],
-      ['financeStaff', 'finance'],
-    ] as const) {
-      await request(app.getHttpServer())
-        .post(`/events/${eventId}/staff`)
-        .set(as('admin'))
-        .send({ memberId: actors[actor].sub, staffRole })
-        .expect(201);
-    }
+    await Promise.all(
+      (
+        [
+          ['hostStaff', 'host'],
+          ['checkerStaff', 'checker'],
+          ['financeStaff', 'finance'],
+        ] as const
+      ).map(([actor, staffRole]) =>
+        request(app.getHttpServer())
+          .post(`/events/${eventId}/staff`)
+          .set(as('admin'))
+          .send({ memberId: actors[actor].sub, staffRole })
+          .expect(201),
+      ),
+    );
 
     const registered = await request(app.getHttpServer())
       .post(`/events/${eventId}/register`)
@@ -206,7 +210,7 @@ describe('Permissões de eventos — matriz ROLES.md (PostgreSQL real)', () => {
       totalCents: 0,
       status: 'paid',
       termsVersion: '2026-07-v1',
-      expiresAt: new Date(Date.now() + 3600_000),
+      expiresAt: new Date(Date.now() + 3_600_000),
       paidAt: new Date(),
     });
 

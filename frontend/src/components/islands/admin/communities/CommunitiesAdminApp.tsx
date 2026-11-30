@@ -213,6 +213,40 @@ function withNextSyncHint(message: string): string {
   return `${message} ${NEXT_SYNC_HINT}`;
 }
 
+/** Estado do responsável atual exibido no diálogo de atribuição/substituição. */
+function renderResponsibleStatus(
+  currentLoading: boolean,
+  currentResponsible: AdminDesignation | null,
+): React.JSX.Element {
+  if (currentLoading) {
+    return (
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+        <CircularProgress size={16} />
+        <Typography variant="body2" color="text.secondary">
+          Carregando responsável atual…
+        </Typography>
+      </Box>
+    );
+  }
+  if (currentResponsible) {
+    return (
+      <Alert severity="info" sx={{ py: 0.5 }}>
+        Responsável atual:{" "}
+        <strong>@{currentResponsible.memberHandle ?? currentResponsible.memberId}</strong>
+        {currentResponsible.memberName
+          ? ` (${currentResponsible.memberName})`
+          : ""}
+        . Ao substituir, o vínculo atual será revogado.
+      </Alert>
+    );
+  }
+  return (
+    <Alert severity="info" sx={{ py: 0.5 }}>
+      Nenhum responsável ativo no momento.
+    </Alert>
+  );
+}
+
 function CommunitiesAdminInner(): React.JSX.Element | null {
   const { ready, isLoggedIn, isAdmin, authFetch, refreshUser } = useAuth();
   const {
@@ -978,27 +1012,7 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
           <DialogTitle>Responsável — {responsibleTarget?.name}</DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ pt: 1 }}>
-              {currentLoading ? (
-                <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                  <CircularProgress size={16} />
-                  <Typography variant="body2" color="text.secondary">
-                    Carregando responsável atual…
-                  </Typography>
-                </Box>
-              ) : currentResponsible ? (
-                <Alert severity="info" sx={{ py: 0.5 }}>
-                  Responsável atual:{" "}
-                  <strong>@{currentResponsible.memberHandle ?? currentResponsible.memberId}</strong>
-                  {currentResponsible.memberName
-                    ? ` (${currentResponsible.memberName})`
-                    : ""}
-                  . Ao substituir, o vínculo atual será revogado.
-                </Alert>
-              ) : (
-                <Alert severity="info" sx={{ py: 0.5 }}>
-                  Nenhum responsável ativo no momento.
-                </Alert>
-              )}
+              {renderResponsibleStatus(currentLoading, currentResponsible)}
               {responsibleError && <Alert severity="error">{responsibleError}</Alert>}
               <TextField
                 id="responsible-member-id"

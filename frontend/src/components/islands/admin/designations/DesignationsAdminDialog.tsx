@@ -88,7 +88,7 @@ export default function DesignationsAdminDialog({
   targetType,
   targetId,
   onChanged,
-}: DesignationsAdminDialogProps): React.JSX.Element {
+}: Readonly<DesignationsAdminDialogProps>): React.JSX.Element {
   const { authFetch } = useAuth();
 
   const [rows, setRows] = useState<AdminDesignation[]>([]);
@@ -190,6 +190,105 @@ export default function DesignationsAdminDialog({
     }
   };
 
+  let listContent: React.JSX.Element;
+  if (loading) {
+    listContent = (
+      <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
+        <CircularProgress size={28} />
+      </Box>
+    );
+  } else if (rows.length === 0) {
+    listContent = (
+      <Typography
+        color="text.secondary"
+        sx={{ textAlign: "center", py: 4 }}
+      >
+        Nenhuma designation encontrada para o filtro atual.
+      </Typography>
+    );
+  } else {
+    listContent = (
+      <>
+        <Table size="small" aria-label="Designations listadas">
+          <TableHead>
+            <TableRow>
+              <TableCell>Função</TableCell>
+              <TableCell>Membro</TableCell>
+              <TableCell>Status</TableCell>
+              <TableCell>Concedida em</TableCell>
+              <TableCell align="right">Ações</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {rows.map((designation) => (
+              <TableRow key={designation.id}>
+                <TableCell>
+                  <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                    {formatDesignationLabel(designation)}
+                  </Typography>
+                </TableCell>
+                <TableCell>
+                  <Typography variant="body2">
+                    @{designation.memberHandle ?? designation.memberId}
+                  </Typography>
+                  {designation.memberName && (
+                    <Typography variant="caption" color="text.secondary">
+                      {designation.memberName}
+                    </Typography>
+                  )}
+                </TableCell>
+                <TableCell>
+                  <Chip
+                    label={STATUS_LABEL[designation.status]}
+                    color={STATUS_COLOR[designation.status]}
+                    size="small"
+                    variant="outlined"
+                  />
+                </TableCell>
+                <TableCell>
+                  <Typography variant="caption" color="text.secondary">
+                    {new Date(designation.createdAt).toLocaleDateString(
+                      "pt-BR",
+                    )}
+                  </Typography>
+                </TableCell>
+                <TableCell align="right">
+                  {designation.status === "active" && (
+                    <Button
+                      size="small"
+                      color="error"
+                      onClick={() => {
+                        setRevokeError("");
+                        setRevokeTarget(designation);
+                      }}
+                    >
+                      Revogar
+                    </Button>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        <Typography
+          variant="body2"
+          color="text.secondary"
+          sx={{ textAlign: "center" }}
+        >
+          {rangeLabel(page, ADMIN_DESIGNATIONS_PAGE_SIZE, total)}
+        </Typography>
+        <Box sx={{ display: "flex", justifyContent: "center" }}>
+          <PaginationControls
+            page={page}
+            totalPages={totalPages}
+            onChange={setPage}
+            itemLabel="designations"
+          />
+        </Box>
+      </>
+    );
+  }
+
   return (
     <>
       <Dialog
@@ -231,97 +330,7 @@ export default function DesignationsAdminDialog({
             )}
             {listError && <Alert severity="error">{listError}</Alert>}
 
-            {loading ? (
-              <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
-                <CircularProgress size={28} />
-              </Box>
-            ) : rows.length === 0 ? (
-              <Typography
-                color="text.secondary"
-                sx={{ textAlign: "center", py: 4 }}
-              >
-                Nenhuma designation encontrada para o filtro atual.
-              </Typography>
-            ) : (
-              <>
-                <Table size="small" aria-label="Designations listadas">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Função</TableCell>
-                      <TableCell>Membro</TableCell>
-                      <TableCell>Status</TableCell>
-                      <TableCell>Concedida em</TableCell>
-                      <TableCell align="right">Ações</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {rows.map((designation) => (
-                      <TableRow key={designation.id}>
-                        <TableCell>
-                          <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                            {formatDesignationLabel(designation)}
-                          </Typography>
-                        </TableCell>
-                        <TableCell>
-                          <Typography variant="body2">
-                            @{designation.memberHandle ?? designation.memberId}
-                          </Typography>
-                          {designation.memberName && (
-                            <Typography variant="caption" color="text.secondary">
-                              {designation.memberName}
-                            </Typography>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          <Chip
-                            label={STATUS_LABEL[designation.status]}
-                            color={STATUS_COLOR[designation.status]}
-                            size="small"
-                            variant="outlined"
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <Typography variant="caption" color="text.secondary">
-                            {new Date(designation.createdAt).toLocaleDateString(
-                              "pt-BR",
-                            )}
-                          </Typography>
-                        </TableCell>
-                        <TableCell align="right">
-                          {designation.status === "active" && (
-                            <Button
-                              size="small"
-                              color="error"
-                              onClick={() => {
-                                setRevokeError("");
-                                setRevokeTarget(designation);
-                              }}
-                            >
-                              Revogar
-                            </Button>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-                <Typography
-                  variant="body2"
-                  color="text.secondary"
-                  sx={{ textAlign: "center" }}
-                >
-                  {rangeLabel(page, ADMIN_DESIGNATIONS_PAGE_SIZE, total)}
-                </Typography>
-                <Box sx={{ display: "flex", justifyContent: "center" }}>
-                  <PaginationControls
-                    page={page}
-                    totalPages={totalPages}
-                    onChange={setPage}
-                    itemLabel="designations"
-                  />
-                </Box>
-              </>
-            )}
+            {listContent}
           </Stack>
         </DialogContent>
       </Dialog>

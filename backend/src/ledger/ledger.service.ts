@@ -104,12 +104,13 @@ export class LedgerService {
   }
 
   /**
-   * Trava contas com `FOR UPDATE` em ordem determinística (id ASC).
+   * Trava contas com `FOR UPDATE` numa única consulta ordenada (id ASC).
    *
    * Todo lançamento de ledger passa por esta trava, o que serializa escritas
    * por conta e permite que a checagem de saldo da transação chamadora leia
-   * um saldo estável (livre de TOCTOU). A ordem fixa evita deadlock entre
-   * transações que tramam pares de contas em direções opostas.
+   * um saldo estável (livre de TOCTOU). O PostgreSQL adquire os locks na
+   * ordem do ORDER BY, e a ordem fixa evita deadlock entre transações que
+   * travam pares de contas em direções opostas.
    */
   async lockAccounts(
     manager: EntityManager,
@@ -118,12 +119,13 @@ export class LedgerService {
     const uniqueSorted = [...new Set(accountIds)].sort((a, b) =>
       a.localeCompare(b),
     );
-    for (const id of uniqueSorted) {
-      await manager.findOne(Account, {
-        where: { id },
-        lock: { mode: 'pessimistic_write' },
-      });
-    }
+    if (uniqueSorted.length === 0) return;
+    await manager
+      .createQueryBuilder(Account, 'account')
+      .setLock('pessimistic_write')
+      .where('account.id IN (:...ids)', { ids: uniqueSorted })
+      .orderBy('account.id', 'ASC')
+      .getMany();
   }
 
   /**
@@ -175,7 +177,9 @@ export class LedgerService {
       return em.save(tx);
     };
 
-    return manager ? run(manager) : this.dataSource.transaction(run);
+    return manager
+      ? await run(manager)
+      : await this.dataSource.transaction(run);
   }
 
   async getAccountBalance(

@@ -433,7 +433,7 @@ export class StripeService {
    * lançamento no ledger. `idempotencyKey` estável (mesma requisição lógica →
    * mesma chave) faz retry/concorrência convergirem para UM refund na Stripe.
    */
-  async createEventTicketRefund(
+  createEventTicketRefund(
     paymentIntentId: string,
     amountCents?: number,
     idempotencyKey?: string,
@@ -930,54 +930,75 @@ export class StripeService {
       return;
     }
 
-    for (const refund of refunds) {
-      // Idempotência: ignora se este refund já foi registrado
-      const existing = await this.txRepo.findOneBy({ referenceId: refund.id });
-      if (existing) {
+    // Reversões na ordem dos refunds da charge, uma escrita de cada vez —
+    // falha real aborta a sequência e propaga para a Stripe reentregar.
+    const recordRefundReversals = async (index: number): Promise<void> => {
+      if (index >= refunds.length) return;
+      await this.recordDonationRefundReversal(
+        originalTx,
+        refunds[index],
+        paymentIntentId,
+      );
+      return recordRefundReversals(index + 1);
+    };
+    await recordRefundReversals(0);
+  }
+
+  /**
+   * Registra a reversa de UM refund de doação no ledger. Idempotente por
+   * `refund.id`: refunds já lançados são pulados; violação de unique (23505)
+   * indica caminho concorrente já convergido; demais falhas propagam para a
+   * Stripe reentregar o webhook.
+   */
+  private async recordDonationRefundReversal(
+    originalTx: Transaction,
+    refund: Stripe.Refund,
+    paymentIntentId: string,
+  ): Promise<void> {
+    // Idempotência: ignora se este refund já foi registrado
+    const existing = await this.txRepo.findOneBy({ referenceId: refund.id });
+    if (existing) {
+      this.logger.debug(
+        `Webhook idempotente: refund ${refund.id} já registrado, ignorando.`,
+      );
+      return;
+    }
+
+    const amountReais = (refund.amount ?? 0) / 100;
+    if (amountReais <= 0) {
+      this.logger.warn(`Refund ${refund.id} com valor inválido — ignorando`);
+      return;
+    }
+
+    // Reversa: source = destino original (comunidade), destino = origem original (stripe_income)
+    const description = `Estorno de doação — Refund ${refund.id} (referente a ${paymentIntentId})`;
+
+    try {
+      await this.ledgerService.recordTransaction(
+        originalTx.destinationAccount.id,
+        originalTx.sourceAccount.id,
+        amountReais,
+        description,
+        refund.id,
+      );
+      this.logger.log(
+        `↩️  Estorno R$ ${amountReais.toFixed(2)} ← ${originalTx.destinationAccount.name} | refund: ${refund.id}`,
+      );
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error ? error.message : 'Erro desconhecido';
+      if (this.isUniqueViolation(error)) {
+        // Outro caminho (ex.: entrega concorrente do webhook) já registrou
+        // este refund — segue para os demais.
         this.logger.debug(
-          `Webhook idempotente: refund ${refund.id} já registrado, ignorando.`,
+          `Webhook idempotente: refund ${refund.id} registrado concorrentemente, ignorando.`,
         );
-        continue;
+        return;
       }
-
-      const amountReais = (refund.amount ?? 0) / 100;
-      if (amountReais <= 0) {
-        this.logger.warn(`Refund ${refund.id} com valor inválido — ignorando`);
-        continue;
-      }
-
-      // Reversa: source = destino original (comunidade), destino = origem original (stripe_income)
-      const description = `Estorno de doação — Refund ${refund.id} (referente a ${paymentIntentId})`;
-
-      try {
-        await this.ledgerService.recordTransaction(
-          originalTx.destinationAccount.id,
-          originalTx.sourceAccount.id,
-          amountReais,
-          description,
-          refund.id,
-        );
-        this.logger.log(
-          `↩️  Estorno R$ ${amountReais.toFixed(2)} ← ${originalTx.destinationAccount.name} | refund: ${refund.id}`,
-        );
-      } catch (error: unknown) {
-        const message =
-          error instanceof Error ? error.message : 'Erro desconhecido';
-        if (this.isUniqueViolation(error)) {
-          // Outro caminho (ex.: entrega concorrente do webhook) já registrou
-          // este refund — segue para os demais.
-          this.logger.debug(
-            `Webhook idempotente: refund ${refund.id} registrado concorrentemente, ignorando.`,
-          );
-          continue;
-        }
-        // Falha real: propagar para a Stripe reentregar (retry idempotente por
-        // refund.id). Ack 200 aqui perderia o estorno permanentemente.
-        this.logger.error(
-          `Falha ao registrar estorno ${refund.id}: ${message}`,
-        );
-        throw error;
-      }
+      // Falha real: propagar para a Stripe reentregar (retry idempotente por
+      // refund.id). Ack 200 aqui perderia o estorno permanentemente.
+      this.logger.error(`Falha ao registrar estorno ${refund.id}: ${message}`);
+      throw error;
     }
   }
 
@@ -1312,38 +1333,7 @@ export class StripeService {
   ) {
     const refundedCents = charge.amount_refunded ?? 0;
 
-    if (
-      refundedCents >= order.totalCents &&
-      order.status !== OrderStatus.REFUNDED
-    ) {
-      // Transição condicional (WHERE status='paid'): nunca sobrescreve uma
-      // transição feita por outro caminho concorrente.
-      const transitioned = await this.eventOrderRepo.update(
-        { id: order.id, status: OrderStatus.PAID },
-        { status: OrderStatus.REFUNDED },
-      );
-      order.status = OrderStatus.REFUNDED;
-
-      if (transitioned.affected) {
-        const confirmed = await this.eventRegistrationRepo.findBy({
-          orderId: order.id,
-          status: RegistrationStatus.CONFIRMED,
-        });
-        if (confirmed.length > 0) {
-          await this.eventRegistrationRepo.update(
-            { orderId: order.id, status: RegistrationStatus.CONFIRMED },
-            { status: RegistrationStatus.REFUNDED },
-          );
-          await this.releaseEventTicketQuota(
-            order.ticketTypeId,
-            confirmed.length,
-          );
-        }
-        this.logger.log(
-          `↩️  Order ${order.id} estornada integralmente — ${confirmed.length} registration(s) cancelada(s)`,
-        );
-      }
-    }
+    await this.transitionEventOrderToRefunded(order, refundedCents);
 
     // Reconciliação do ledger por identidade determinística de refund
     const refunds = charge.refunds?.data ?? [];
@@ -1417,21 +1407,33 @@ export class StripeService {
       }
     };
 
-    for (const refund of refunds) {
-      if (gapCents <= 0) break;
+    // Reversões na ordem dos refunds da charge, uma escrita de cada vez: o
+    // gap restante limita cada lançamento e cada escrita precisa concluir
+    // antes da próxima para a reconciliação permanecer determinística.
+    const recordRefundReversals = async (
+      index: number,
+      gap: number,
+    ): Promise<number> => {
+      if (index >= refunds.length || gap <= 0) return gap;
+      const refund = refunds[index];
       const referenceId = eventTicketRefundReferenceId(order.id, refund.id);
-      if (recordedByRef.has(referenceId)) continue;
+      if (recordedByRef.has(referenceId)) {
+        return recordRefundReversals(index + 1, gap);
+      }
 
-      const amountCents = Math.min(refund.amount ?? 0, gapCents);
-      if (amountCents <= 0) continue;
+      const amountCents = Math.min(refund.amount ?? 0, gap);
+      if (amountCents <= 0) {
+        return recordRefundReversals(index + 1, gap);
+      }
 
       await recordReversal(
         referenceId,
         amountCents,
         `Estorno de ingressos — ${event?.title ?? order.eventId} (refund ${refund.id})`,
       );
-      gapCents -= amountCents;
-    }
+      return recordRefundReversals(index + 1, gap - amountCents);
+    };
+    gapCents = await recordRefundReversals(0, gapCents);
 
     if (gapCents > 0) {
       // Residual sem objeto de refund no payload (ex.: lista truncada): usa
@@ -1443,6 +1445,47 @@ export class StripeService {
         `Estorno de ingressos — ${event?.title ?? order.eventId} (charge ${charge.id})`,
       );
     }
+  }
+
+  /**
+   * Refund total (amount_refunded >= totalCents): order → refunded,
+   * registrations confirmadas → refunded, quota devolvida.
+   *
+   * Transição condicional (WHERE status='paid'): nunca sobrescreve uma
+   * transição feita por outro caminho concorrente — registrations e quota só
+   * são tocadas quando ESTA execução efetivou a transição.
+   */
+  private async transitionEventOrderToRefunded(
+    order: EventOrder,
+    refundedCents: number,
+  ): Promise<void> {
+    if (
+      refundedCents < order.totalCents ||
+      order.status === OrderStatus.REFUNDED
+    ) {
+      return;
+    }
+    const transitioned = await this.eventOrderRepo.update(
+      { id: order.id, status: OrderStatus.PAID },
+      { status: OrderStatus.REFUNDED },
+    );
+    order.status = OrderStatus.REFUNDED;
+
+    if (!transitioned.affected) return;
+    const confirmed = await this.eventRegistrationRepo.findBy({
+      orderId: order.id,
+      status: RegistrationStatus.CONFIRMED,
+    });
+    if (confirmed.length > 0) {
+      await this.eventRegistrationRepo.update(
+        { orderId: order.id, status: RegistrationStatus.CONFIRMED },
+        { status: RegistrationStatus.REFUNDED },
+      );
+      await this.releaseEventTicketQuota(order.ticketTypeId, confirmed.length);
+    }
+    this.logger.log(
+      `↩️  Order ${order.id} estornada integralmente — ${confirmed.length} registration(s) cancelada(s)`,
+    );
   }
 
   /** Devolução de quota — nunca deixa quantitySold negativo */

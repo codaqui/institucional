@@ -39,6 +39,15 @@ export function createFormRowId(): string {
   return `row-${nextRowId}`;
 }
 
+/** Kind inicial derivado da categoria — campanhas não têm kind. */
+export function defaultKindForCategory(
+  category: ProjectCategory,
+): ProjectFormValues["kind"] {
+  if (category === "campaign") return null;
+  if (category === "program") return "programa";
+  return "projeto";
+}
+
 export interface ProjectFormValues {
   name: string;
   entityId: string;
@@ -97,7 +106,7 @@ export function createEmptyProjectForm(
     entityId: "",
     category,
     canonicalUrl: null,
-    kind: category === "campaign" ? null : category === "program" ? "programa" : "projeto",
+    kind: defaultKindForCategory(category),
     summary: "",
     isPublic: true,
     startsAt: "",
@@ -487,7 +496,7 @@ export function createProjectFormFromProject(
     entityId: project.entityId,
     category: project.category ?? "extension",
     canonicalUrl: project.canonicalUrl,
-    kind: project.kind ?? (project.category === "campaign" ? null : project.category === "program" ? "programa" : "projeto"),
+    kind: project.kind ?? defaultKindForCategory(project.category ?? "extension"),
     summary: project.summary ?? "",
     isPublic: project.isPublic,
     startsAt: project.startsAt ?? "",

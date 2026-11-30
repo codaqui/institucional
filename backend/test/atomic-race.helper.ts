@@ -44,12 +44,12 @@ export const gatedRepo = <T extends object>(
 ): T =>
   new Proxy(real, {
     get(target, prop, receiver) {
-      const gate =
-        prop === 'save'
-          ? gates.save
-          : prop === 'delete'
-            ? gates.delete
-            : undefined;
+      let gate: Gate | undefined;
+      if (prop === 'save') {
+        gate = gates.save;
+      } else if (prop === 'delete') {
+        gate = gates.delete;
+      }
       const orig: unknown = Reflect.get(target, prop, receiver);
       if (gate && typeof orig === 'function') {
         return async (...args: unknown[]) => {
@@ -74,7 +74,7 @@ export const wrapTxManager = (
   gates: Partial<Record<'save' | 'delete', Gate>>,
 ): DataSource => {
   const wrapped = Object.create(dataSource) as DataSource;
-  wrapped.transaction = (async (
+  wrapped.transaction = ((
     cb: (manager: EntityManager) => Promise<unknown>,
     ...rest: unknown[]
   ) =>
@@ -108,8 +108,7 @@ export const waitForRowLockWaiter = async (
   ms = 5000,
 ): Promise<number> => {
   const deadline = Date.now() + ms;
-  let lastCount = 0;
-  while (Date.now() < deadline) {
+  const countLockWaiters = async (): Promise<number> => {
     const rows = await dataSource.query<Array<{ count: number }>>(
       `SELECT count(*)::int AS count
          FROM pg_stat_activity
@@ -118,11 +117,20 @@ export const waitForRowLockWaiter = async (
           AND query ILIKE $1`,
       [`%"${entityAlias}"%`],
     );
-    lastCount = rows[0]?.count ?? 0;
-    if (lastCount > 0) return lastCount;
+    return rows[0]?.count ?? 0;
+  };
+  // Sonda sequencial por condição: cada consulta só agenda a próxima após o
+  // intervalo, até o deadline — recursão no lugar de await dentro de loop.
+  const poll = async (lastCount: number): Promise<number> => {
+    if (Date.now() >= deadline) {
+      throw new Error(
+        `nenhuma sessão aguardando lock de "${entityAlias}" em ${ms}ms (último count=${lastCount})`,
+      );
+    }
+    const count = await countLockWaiters();
+    if (count > 0) return count;
     await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error(
-    `nenhuma sessão aguardando lock de "${entityAlias}" em ${ms}ms (último count=${lastCount})`,
-  );
+    return poll(count);
+  };
+  return poll(0);
 };

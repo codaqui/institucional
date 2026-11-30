@@ -20,6 +20,7 @@ import {
   buildProjectPayload,
   createFormRowId,
   createProjectFormFromProject,
+  defaultKindForCategory,
   validateProjectForm,
   type ManagedProject,
   type ProjectFormValues,
@@ -136,7 +137,7 @@ export default function ProjectFormDialog({
                 setForm((current) => ({
                   ...current,
                   category,
-                  kind: category === "campaign" ? null : category === "program" ? "programa" : "projeto",
+                  kind: defaultKindForCategory(category),
                 }));
               }}
             >

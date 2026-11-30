@@ -106,6 +106,16 @@ const roleChipColor = (role: string): "default" | "secondary" | "primary" => {
   return "default";
 };
 
+const activeToggleTooltip = (
+  selfDeactivation: boolean,
+  isActive: boolean,
+): string => {
+  if (selfDeactivation) {
+    return "Você não pode desativar a própria conta. Peça a outro administrador para realizar essa alteração.";
+  }
+  return isActive ? "Desativar membro" : "Reativar membro";
+};
+
 const financeLinks = [
   { href: "/admin/lancamento", label: "Lançamento direto", description: "Registrar despesa ou receita pontual.", icon: <AccountBalanceWalletIcon color="primary" /> },
   { href: "/admin/lancamento?tab=transferencias", label: "Transferências", description: "Movimentar valores entre contas internas.", icon: <CallReceivedIcon color="primary" /> },
@@ -416,13 +426,10 @@ function AdminHubInner(): React.JSX.Element {
                     </TableCell>
                     <TableCell align="center">
                       <Tooltip
-                        title={
-                          isSelfDeactivation(m)
-                            ? "Você não pode desativar a própria conta. Peça a outro administrador para realizar essa alteração."
-                            : m.isActive
-                              ? "Desativar membro"
-                              : "Reativar membro"
-                        }
+                        title={activeToggleTooltip(
+                          isSelfDeactivation(m),
+                          m.isActive,
+                        )}
                       >
                         {/* span mantém o tooltip acessível com o switch desabilitado */}
                         <span>

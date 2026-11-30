@@ -139,7 +139,7 @@ export class SessionsService {
     }
   }
 
-  async complete(id: string, actor: JwtPayload) {
+  complete(id: string, actor: JwtPayload) {
     return this.sessionRepo.manager.transaction(async (manager) => {
       const repo = manager.getRepository(MentorshipSession);
       const session = await repo.findOne({

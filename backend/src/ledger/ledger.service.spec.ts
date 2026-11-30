@@ -6,16 +6,28 @@ import { Account, AccountType } from './entities/account.entity';
 import { Transaction } from './entities/transaction.entity';
 import { DataSource } from 'typeorm';
 
-/** Manager transacional padrão de recordTransaction: contas src/dst válidas. */
-const makeRecordManager = (txId: string) => ({
-  findOne: jest.fn().mockResolvedValue({ id: 'src' }),
-  findOneBy: jest
-    .fn()
-    .mockResolvedValueOnce({ id: 'src' })
-    .mockResolvedValueOnce({ id: 'dst' }),
-  create: jest.fn((_entity, data) => ({ ...data, id: txId })),
-  save: jest.fn((tx) => Promise.resolve(tx)),
+/** QueryBuilder da trava pessimista de contas (lockAccounts). */
+const makeLockQueryBuilder = () => ({
+  setLock: jest.fn().mockReturnThis(),
+  where: jest.fn().mockReturnThis(),
+  orderBy: jest.fn().mockReturnThis(),
+  getMany: jest.fn().mockResolvedValue([]),
 });
+
+/** Manager transacional padrão de recordTransaction: contas src/dst válidas. */
+const makeRecordManager = (txId: string) => {
+  const lockQb = makeLockQueryBuilder();
+  return {
+    findOneBy: jest
+      .fn()
+      .mockResolvedValueOnce({ id: 'src' })
+      .mockResolvedValueOnce({ id: 'dst' }),
+    create: jest.fn((_entity, data) => ({ ...data, id: txId })),
+    save: jest.fn((tx) => Promise.resolve(tx)),
+    createQueryBuilder: jest.fn(() => lockQb),
+    lockQb,
+  };
+};
 
 /** QueryBuilder encadeável padrão das listagens/exportações de transações. */
 const makeTxQueryBuilder = () => ({
@@ -161,20 +173,29 @@ describe('LedgerService', () => {
         expect.objectContaining({ id: 'tx-1', amount: 100 }),
       );
       // contas travadas em ordem determinística antes do lançamento
-      expect(manager.findOne).toHaveBeenCalledWith(
+      expect(manager.createQueryBuilder).toHaveBeenCalledWith(
         Account,
-        expect.objectContaining({ lock: { mode: 'pessimistic_write' } }),
+        'account',
       );
+      expect(manager.lockQb.setLock).toHaveBeenCalledWith('pessimistic_write');
+      expect(manager.lockQb.where).toHaveBeenCalledWith(
+        'account.id IN (:...ids)',
+        { ids: ['dst', 'src'] },
+      );
+      expect(manager.lockQb.orderBy).toHaveBeenCalledWith('account.id', 'ASC');
     });
 
     it('locks accounts in deterministic order to prevent deadlocks', async () => {
-      const manager = { findOne: jest.fn().mockResolvedValue({}) };
+      const lockQb = makeLockQueryBuilder();
+      const manager = { createQueryBuilder: jest.fn(() => lockQb) };
       await service.lockAccounts(manager as never, ['b', 'a', 'a', 'c']);
-      expect(manager.findOne.mock.calls.map(([_, q]) => q.where.id)).toEqual([
-        'a',
-        'b',
-        'c',
-      ]);
+      // uma única consulta FOR UPDATE, com ids deduplicados e ordenados
+      expect(manager.createQueryBuilder).toHaveBeenCalledTimes(1);
+      expect(lockQb.setLock).toHaveBeenCalledWith('pessimistic_write');
+      expect(lockQb.where).toHaveBeenCalledWith('account.id IN (:...ids)', {
+        ids: ['a', 'b', 'c'],
+      });
+      expect(lockQb.orderBy).toHaveBeenCalledWith('account.id', 'ASC');
     });
 
     it('uses the caller manager when provided, without opening a new transaction', async () => {
@@ -196,13 +217,11 @@ describe('LedgerService', () => {
 
     it('throws when source or destination account is invalid', async () => {
       const manager = {
-        findOne: jest.fn().mockResolvedValue({ id: 'src' }),
+        ...makeRecordManager('tx-unused'),
         findOneBy: jest
           .fn()
           .mockResolvedValueOnce({ id: 'src' })
           .mockResolvedValueOnce(null),
-        create: jest.fn(),
-        save: jest.fn(),
       };
       dataSource.transaction.mockImplementation(async (cb: any) => cb(manager));
 

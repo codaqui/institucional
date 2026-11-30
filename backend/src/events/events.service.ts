@@ -1975,7 +1975,7 @@ export class EventsService {
    *   webhook — falha após a chamada Stripe deixa estado local intacto e o
    *   retry converge para o mesmo refund, sem duplicar lançamentos.
    */
-  async refundOrder(orderId: string, dto: RefundOrderDto, user: JwtPayload) {
+  refundOrder(orderId: string, dto: RefundOrderDto, user: JwtPayload) {
     return this.dataSource.transaction(async (em) => {
       const orderRepo = em.getRepository(EventOrder);
       const registrationRepoTx = em.getRepository(EventRegistration);
