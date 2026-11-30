@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Alert, Avatar, Box, Button, Card, CardContent, Chip, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from "@mui/material";
 import MuiIslandProvider from "../../MuiIslandProvider";
 import PageContainer from "../ui/PageContainer";
+import SnapshotStatus from "../ui/SnapshotStatus";
 import PaginationControls from "../../ui/PaginationControls";
 import MentorDirectory from "./MentorDirectory";
 import MenteeLinkDialog from "../../mentorship/MenteeLinkDialog";
@@ -29,6 +30,8 @@ function MentorshipAdmin() {
   const [applications, setApplications] = useState<Application[]>([]);
   const [sessions, setSessions] = useState<AdminSession[]>([]);
   const [insights, setInsights] = useState<Insights | null>(null);
+  const [latestMutationAt, setLatestMutationAt] = useState<string | null>(null);
+  const [publicationLoaded, setPublicationLoaded] = useState(false);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
@@ -59,14 +62,21 @@ function MentorshipAdmin() {
     if (result) setInsights(result);
   }, [authFetch]);
 
+  const loadPublicationStatus = useCallback(async () => {
+    const response = await authFetch("/mentorship/publication-status");
+    const result = await parseAuthJson<{ latestMutationAt: string | null }>(response, setError);
+    setLatestMutationAt(result?.latestMutationAt ?? null);
+    setPublicationLoaded(true);
+  }, [authFetch]);
+
   useEffect(() => {
     if (!ready) return;
     if (!isLoggedIn || !isAdmin) {
       window.location.replace("/");
       return;
     }
-    void Promise.all([loadApplications(), loadInsights()]).catch(() => setError("Não foi possível carregar a mentoria."));
-  }, [ready, isLoggedIn, isAdmin, loadApplications, loadInsights]);
+    void Promise.all([loadApplications(), loadInsights(), loadPublicationStatus()]).catch(() => setError("Não foi possível carregar a mentoria."));
+  }, [ready, isLoggedIn, isAdmin, loadApplications, loadInsights, loadPublicationStatus]);
 
   useEffect(() => {
     if (ready && isLoggedIn && isAdmin) void loadSessions().catch(() => setError("Não foi possível carregar as sessões."));
@@ -97,7 +107,7 @@ function MentorshipAdmin() {
     <PageContainer>
       <Stack spacing={4}>
         <Box sx={{ display: "flex", flexWrap: "wrap", gap: 2, justifyContent: "space-between", alignItems: "center" }}>
-          <Box><Typography variant="h4" component="h2" sx={{ fontWeight: 800 }}>Gestão de mentoria</Typography><Typography color="text.secondary">Candidaturas, sessões e resultados agregados.</Typography></Box>
+          <Box><Typography variant="h4" component="h2" sx={{ fontWeight: 800 }}>Gestão de mentoria</Typography><Typography color="text.secondary">Candidaturas, sessões e resultados agregados.</Typography>{publicationLoaded && <SnapshotStatus path="/mentors/index.json" latestMutationAt={latestMutationAt} />}</Box>
           <Button component="a" href="/membro/mentoria" variant="outlined">Minha disponibilidade e sessões</Button>
         </Box>
         {error && <Alert severity="error">{error}</Alert>}

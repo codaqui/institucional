@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithMui } from "../../../../test/render-mui";
@@ -14,6 +14,10 @@ vi.mock("../../../../lib/use-auth", () => ({
     authFetch: mocks.authFetch,
   }),
 }));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 let mentor = {
   id: "profile-1", memberId: "placeholder-1", name: "Matheus", githubHandle: "seed-matheus",
@@ -42,8 +46,12 @@ describe("MentorshipAdminApp", () => {
       if (path === "/mentorship/insights") {
         return jsonResponse({ completed: 2, activeMentors: 1, areas: [], noShowRate: 0, requested: 1, confirmed: 0, canceled: 0, noShow: 0 });
       }
+      if (path === "/mentorship/publication-status") {
+        return jsonResponse({ latestMutationAt: null });
+      }
       return jsonResponse({ id: "application-1", status: "active" }, { status: 201 });
     });
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
   });
 
   it("approves a mentor and uses server-side pagination", async () => {
@@ -151,9 +159,11 @@ describe("MentorshipAdminApp navigation", () => {
     mocks.authFetch.mockReset().mockImplementation(async (path: string) => {
       if (path === "/mentorship/applications") return jsonResponse([]);
       if (path === "/mentorship/insights") return jsonResponse({ completed: 0, activeMentors: 0, areas: [], noShowRate: 0 });
+      if (path === "/mentorship/publication-status") return jsonResponse({ latestMutationAt: null });
       if (path.startsWith("/mentorship/sessions/admin")) return jsonResponse({ data: [], total: 0, page: 1, totalPages: 1, limit: 50 });
       return jsonResponse({ data: [], total: 0, page: 1, totalPages: 1, limit: 50 });
     });
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
   });
 
   it("offers a direct path from administration to the admin's own mentor dashboard", async () => {
@@ -179,5 +189,108 @@ describe("MentorshipAdminApp navigation", () => {
     expect(mocks.authFetch).not.toHaveBeenCalledWith("/admin/members");
     await user.click(edit);
     await waitFor(() => expect(mocks.authFetch).toHaveBeenCalledWith("/admin/members"));
+  });
+});
+
+describe("MentorshipAdminApp publication status", () => {
+  const mockAdminEndpoints = (latestMutationAt: string | null) => {
+    mocks.authFetch.mockImplementation(async (path: string) => {
+      if (path === "/mentorship/applications") return jsonResponse([]);
+      if (path === "/mentorship/insights") return jsonResponse({ completed: 0, activeMentors: 0, areas: [], noShowRate: 0 });
+      if (path === "/mentorship/publication-status") return jsonResponse({ latestMutationAt });
+      if (path.startsWith("/mentorship/sessions/admin")) return jsonResponse({ data: [], total: 0, page: 1, totalPages: 1, limit: 50 });
+      if (path.startsWith("/mentorship/admin/mentors")) return jsonResponse({ data: [], total: 0, page: 1, totalPages: 1, limit: 50 });
+      return jsonResponse({});
+    });
+  };
+
+  beforeEach(() => {
+    mocks.authFetch.mockReset();
+  });
+
+  it("sinaliza sincronização pendente quando a alteração é posterior ao snapshot público", async () => {
+    mockAdminEndpoints("2026-11-28T10:00:00.000Z");
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({ generatedAt: "2026-11-25T01:52:14.797Z", mentors: [] }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderWithMui(<MentorshipAdminApp />);
+
+    const status = await screen.findByText(/Sincronização pendente/);
+    expect(status).toHaveTextContent(/não publica na hora/i);
+    expect(
+      screen.queryByText(/Conteúdo público atualizado em/),
+    ).not.toBeInTheDocument();
+    expect(mocks.authFetch).toHaveBeenCalledWith("/mentorship/publication-status");
+    expect(fetchMock).toHaveBeenCalledWith("/mentors/index.json");
+  });
+
+  it("exibe a data do conteúdo público quando o snapshot já inclui a alteração", async () => {
+    mockAdminEndpoints("2026-11-20T10:00:00.000Z");
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({ generatedAt: "2026-11-25T01:52:14.797Z", mentors: [] }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderWithMui(<MentorshipAdminApp />);
+
+    expect(
+      await screen.findByText(/Conteúdo público atualizado em/),
+    ).toHaveTextContent("25 de novembro de 2026");
+    expect(
+      screen.queryByText(/Sincronização pendente/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("omite o indicador quando o snapshot está ausente e não há alteração", async () => {
+    mockAdminEndpoints(null);
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+    const { container } = renderWithMui(<MentorshipAdminApp />);
+
+    await waitFor(() =>
+      expect(mocks.authFetch).toHaveBeenCalledWith("/mentorship/publication-status"),
+    );
+    expect(
+      screen.queryByText(/Sincronização pendente/),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Conteúdo público atualizado em/),
+    ).not.toBeInTheDocument();
+    expect(container).not.toBeEmptyDOMElement();
+  });
+
+  it("não exibe estado de sincronização antes do status de publicação responder", async () => {
+    let resolveStatus: (response: Response) => void = () => {};
+    mocks.authFetch.mockImplementation(async (path: string) => {
+      if (path === "/mentorship/publication-status") {
+        return new Promise<Response>((resolve) => {
+          resolveStatus = resolve;
+        });
+      }
+      if (path === "/mentorship/applications") return jsonResponse([]);
+      if (path === "/mentorship/insights") return jsonResponse({ completed: 0, activeMentors: 0, areas: [], noShowRate: 0 });
+      if (path.startsWith("/mentorship/sessions/admin")) return jsonResponse({ data: [], total: 0, page: 1, totalPages: 1, limit: 50 });
+      if (path.startsWith("/mentorship/admin/mentors")) return jsonResponse({ data: [], total: 0, page: 1, totalPages: 1, limit: 50 });
+      return jsonResponse({});
+    });
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({ generatedAt: "2026-11-25T01:52:14.797Z", mentors: [] }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderWithMui(<MentorshipAdminApp />);
+
+    await waitFor(() =>
+      expect(mocks.authFetch).toHaveBeenCalledWith("/mentorship/applications"),
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(
+      screen.queryByText(/Sincronização pendente/),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Conteúdo público atualizado em/),
+    ).not.toBeInTheDocument();
+
+    resolveStatus(jsonResponse({ latestMutationAt: "2026-11-28T10:00:00.000Z" }));
+    expect(await screen.findByText(/Sincronização pendente/)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith("/mentors/index.json");
   });
 });
