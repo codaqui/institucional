@@ -420,6 +420,23 @@ export class MentorshipService {
     };
   }
 
+  async getPublicationStatus(actor: JwtPayload): Promise<{ latestMutationAt: string | null }> {
+    this.assertAdmin(actor);
+    const [profile, availability] = await Promise.all([
+      this.profileRepo.createQueryBuilder('profile')
+        .select('MAX(profile.updatedAt)', 'max')
+        .getRawOne<{ max: Date | string | null }>(),
+      this.availabilityRepo.createQueryBuilder('availability')
+        .select('MAX(availability.updatedAt)', 'max')
+        .getRawOne<{ max: Date | string | null }>(),
+    ]);
+    const mutations = [profile?.max, availability?.max]
+      .filter((value): value is Date | string => value !== null && value !== undefined)
+      .map((value) => (value instanceof Date ? value : new Date(value)));
+    if (mutations.length === 0) return { latestMutationAt: null };
+    return { latestMutationAt: new Date(Math.max(...mutations.map((value) => value.getTime()))).toISOString() };
+  }
+
   private async requireActiveProfile(actor: JwtPayload): Promise<MentorProfile> {
     const profile = await this.profileRepo.findOneBy({ memberId: actor.sub, active: true });
     if (!profile) throw new ForbiddenException('É necessário ser um mentor ativo.');

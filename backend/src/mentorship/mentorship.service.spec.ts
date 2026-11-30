@@ -25,13 +25,24 @@ describe('MentorshipService — applications and profile', () => {
   let dataSource: Record<string, jest.Mock>;
   let queryRunner: Record<string, jest.Mock>;
   let memberOptionsQuery: Record<string, jest.Mock>;
+  let profileMaxQuery: Record<string, jest.Mock>;
+  let availabilityMaxQuery: Record<string, jest.Mock>;
 
   beforeEach(() => {
+    profileMaxQuery = {
+      select: jest.fn().mockReturnThis(),
+      getRawOne: jest.fn().mockResolvedValue({ max: null }),
+    };
+    availabilityMaxQuery = {
+      select: jest.fn().mockReturnThis(),
+      getRawOne: jest.fn().mockResolvedValue({ max: null }),
+    };
     profileRepo = {
       create: jest.fn((value) => value),
       save: jest.fn((value) => Promise.resolve({ id: 'profile-1', active: true, ...value })),
       findOneBy: jest.fn().mockResolvedValue({ id: 'profile-1', memberId: candidate.sub, active: true, areas: ['DevOps'], focus: 'Carreira' }),
       find: jest.fn().mockResolvedValue([]),
+      createQueryBuilder: jest.fn().mockReturnValue(profileMaxQuery),
     };
     designationRepo = {
       find: jest.fn().mockResolvedValue([]),
@@ -56,7 +67,7 @@ describe('MentorshipService — applications and profile', () => {
       findBy: jest.fn().mockResolvedValue([]),
       createQueryBuilder: jest.fn().mockReturnValue(memberOptionsQuery),
     };
-    availabilityRepo = { find: jest.fn().mockResolvedValue([]) };
+    availabilityRepo = { find: jest.fn().mockResolvedValue([]), createQueryBuilder: jest.fn().mockReturnValue(availabilityMaxQuery) };
     sessionRepo = { find: jest.fn().mockResolvedValue([]) };
     queryRunner = {
       ...createQueryRunnerLifecycleMock(),
@@ -314,5 +325,44 @@ describe('MentorshipService — applications and profile', () => {
       expect.objectContaining({ memberId: candidate.sub, active: false, focus: 'Carreira' }),
     );
     expect(queryRunner.commitTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires an admin to read the publication status', async () => {
+    await expect(service.getPublicationStatus(candidate)).rejects.toThrow(ForbiddenException);
+    await expect(service.getPublicationStatus(managerActor)).rejects.toThrow(ForbiddenException);
+
+    expect(profileMaxQuery.getRawOne).not.toHaveBeenCalled();
+    expect(availabilityMaxQuery.getRawOne).not.toHaveBeenCalled();
+  });
+
+  it('returns a null publication status when neither table has mutations', async () => {
+    await expect(service.getPublicationStatus(adminActor)).resolves.toEqual({ latestMutationAt: null });
+  });
+
+  it('returns the profile mutation when it is the most recent', async () => {
+    profileMaxQuery.getRawOne.mockResolvedValue({ max: new Date('2026-11-29T14:00:00.000Z') });
+    availabilityMaxQuery.getRawOne.mockResolvedValue({ max: new Date('2026-11-28T14:00:00.000Z') });
+
+    await expect(service.getPublicationStatus(adminActor)).resolves.toEqual({
+      latestMutationAt: '2026-11-29T14:00:00.000Z',
+    });
+  });
+
+  it('returns the availability mutation when it is the most recent', async () => {
+    profileMaxQuery.getRawOne.mockResolvedValue({ max: new Date('2026-11-28T14:00:00.000Z') });
+    availabilityMaxQuery.getRawOne.mockResolvedValue({ max: new Date('2026-11-29T14:00:00.000Z') });
+
+    await expect(service.getPublicationStatus(adminActor)).resolves.toEqual({
+      latestMutationAt: '2026-11-29T14:00:00.000Z',
+    });
+  });
+
+  it('ignores the empty table when only one side has mutations', async () => {
+    profileMaxQuery.getRawOne.mockResolvedValue({ max: null });
+    availabilityMaxQuery.getRawOne.mockResolvedValue({ max: '2026-11-29T14:00:00.000Z' });
+
+    await expect(service.getPublicationStatus(adminActor)).resolves.toEqual({
+      latestMutationAt: '2026-11-29T14:00:00.000Z',
+    });
   });
 });
