@@ -54,15 +54,21 @@ export default function AccountDeletionRequests({ members }: { readonly members:
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
-    const params = new URLSearchParams({ page: String(page), limit: "10" });
-    if (status !== "all") params.set("status", status);
-    const response = await authFetch(`/admin/members/deletion-requests?${params.toString()}`);
-    const result = await parseAuthJson<PaginatedResponse<DeletionRequest>>(response, setError);
-    if (result) {
-      setData(result.data);
-      setTotalPages(result.totalPages);
+    try {
+      const params = new URLSearchParams({ page: String(page), limit: "10" });
+      if (status !== "all") params.set("status", status);
+      const response = await authFetch(`/admin/members/deletion-requests?${params.toString()}`);
+      const result = await parseAuthJson<PaginatedResponse<DeletionRequest>>(response, setError);
+      if (result) {
+        setData(result.data);
+        setTotalPages(result.totalPages);
+      }
+    } catch {
+      // Falha de rede (rejeição do fetch): encerra o loading e oferece retry.
+      setError("Não foi possível carregar as solicitações de exclusão. Verifique sua conexão e tente novamente.");
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }, [authFetch, page, status]);
 
   useEffect(() => {
@@ -82,12 +88,16 @@ export default function AccountDeletionRequests({ members }: { readonly members:
         setCompleteError(await extractErrorMessage(response, "Não foi possível concluir a solicitação."));
         return;
       }
-      setTarget(null);
-      setReviewNote("");
-      await load();
+    } catch {
+      // Falha de rede: mantém o alvo/reviewNote para retry sem conclusão duplicada.
+      setCompleteError("Falha de rede ao concluir a solicitação. Verifique sua conexão e tente novamente.");
+      return;
     } finally {
       setSubmitting(false);
     }
+    setTarget(null);
+    setReviewNote("");
+    await load();
   };
 
   function renderRequestsContent(): React.JSX.Element {

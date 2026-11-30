@@ -25,14 +25,14 @@ describe('MentorshipController sessions', () => {
   beforeEach(() => jest.clearAllMocks());
 
   it('scopes authenticated cancellation by session id', async () => {
-    await controller.cancel('session-1', { reason: 'Conflito' }, { user: admin });
+    await controller.cancelById('session-1', { reason: 'Conflito' }, { user: admin });
 
     expect(sessions.cancel).toHaveBeenCalledWith('session-1', 'Conflito', admin);
     expect(sessions.cancelByToken).not.toHaveBeenCalled();
   });
 
-  it('cancels an anonymous guest by token', async () => {
-    await controller.cancel('token-1', { reason: 'Conflito' }, { user: null });
+  it('cancels a guest session through the explicit token route', async () => {
+    await controller.cancelByToken('token-1', { reason: 'Conflito' });
 
     expect(sessions.cancelByToken).toHaveBeenCalledWith('token-1', 'Conflito');
     expect(sessions.cancel).not.toHaveBeenCalled();

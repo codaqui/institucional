@@ -1,9 +1,14 @@
 <!-- AGENT-INDEX
 purpose: Changelog consolidado do produto Codaqui desde o marco 1.0.0, com releases, PRs, migrations e pendências operacionais verificáveis.
 audience: Mantenedores, presidência, AI agents e operadores de release.
-status: Atualizado até 1.14.0 em preparação na develop; 1.13.0 publicada pela PR #673.
+status: Atualizado até 1.17.0 em preparação na develop; 1.14.0 publicada pela PR #674.
 sections:
   - Política de versão
+  - 1.17.0
+  - 1.16.1
+  - 1.16.0
+  - 1.15.0
+  - 1.14.1
   - 1.14.0
   - 1.13.0
   - 1.12.1
@@ -46,9 +51,160 @@ As mudanças são ordenadas da mais recente para a mais antiga. Até 1.2.0, as t
 - Toda release exige entrada neste changelog; features usam bump minor e correções usam bump patch.
 - As tags e releases históricas não são reescritas para remover o sufixo `-backend`.
 
+## [1.17.0] — 2026-11-30
+
+**Estado:** implementada em `develop`; revisão final do range e release para `main` em preparação. **Migration:** nenhuma nesta release — a migration 056 da 1.16.1 permanece parte obrigatória do rollout combinado.
+
+### Revogação operável e permissões frescas
+
+- `GET /designations` administrativo (somente admin, mesmo escopo da revogação): listagem paginada com filtros por membro, alvo, designation e status, com envelope enriquecido por `memberHandle`/`memberName` — o admin passa a descobrir o vínculo ativo antes de revogar, sem chamada manual à API.
+- No Admin, o hub de membros e as telas de Diretorias ganham o diálogo de designations: listagem do vínculo ativo, revogação com confirmação (`ModalConfirm`) e tratamento de 404 (já removida por outro admin) e 409; a revogação duplicada segue idempotente e auditada uma única vez, e as roles derivadas são recalculadas na mesma transação.
+- Comunidades permite substituir o responsible pela UI: o diálogo mostra o titular atual, confirma e executa revoke → grant em sequência (o backend continua rejeitando dois titulares ativos com 409, exibido sem perder o formulário).
+- `/auth/me` projeta os dados atuais do membro no mesmo shape público de sete campos — roles vêm do banco, não do JWT da sessão; membro inativo ou inexistente recebe 401 imediato na primeira request após revogação/desativação.
+- O frontend revalida a sessão no foco da janela e após mutations de role/designation (`refreshUser`), então menus e papéis exibidos refletem a revogação sem novo login.
+
+### Navegação de staff e cancelamento de mentoria
+
+- A navegação passa a usar o escopo real de check-in (`GET /events/checkin-scope`): staff host/checker por evento e owner/ativador de evento externo veem "Check-in" na navegação e o atalho "Painel Admin" aponta para `/admin/eventos-checkin` em vez do hub admin-only, que os rejeitaria. Nenhuma role global nova foi criada.
+- Staff `finance` (global ou por evento) não vê scanner nem link de Check-in vazio: o payload `managed` do escopo informa `canCheckin` e o seletor do Check-in filtra eventos sem nenhuma capacidade; `event_finance` global, sem página operacional que o aceite, deixa de receber o link morto "Painel Admin".
+- A navegação do painel volta a abrir no mobile: o estado aberto do drawer (`:popover-open`) passa a zerar também a propriedade `translate` (Tailwind v4), que o override anterior via `transform` não anulava — o drawer ficava fora da tela e a rota de Check-in ficava inacessível em telas pequenas. Correção verificada em browser real (390px, claro/escuro).
+- O cancelamento de mentoria notifica mentor e mentorado somente após o commit da transação (novo template `mentorship-cancelled-mentor`, espelhando as variantes de solicitação/confirmação), com transição serializada por lock: falha de envio não desfaz o cancelamento nem bloqueia o outro destinatário, e retry ou concorrência retorna 409 sem duplicar e-mails.
+
+### Snapshot e feedback de Comunidades
+
+- `SnapshotStatus` passa a aceitar `/communities/index.json`: o admin de Comunidades vê "Conteúdo público atualizado em…" a partir do `generatedAt` do snapshot (data de conteúdo, nunca alegação de execução de workflow), renderizado somente após o guard de acesso — quem não gerencia não dispara a busca.
+- Todas as mensagens de sucesso de Comunidades (perfil, nível, saída/reativação, solicitação e concessão de selo e responsável) informam que as alterações vão ao site público na próxima sincronização do snapshot público: salvar não é publicar, e nenhum dispatch de sync é feito pelo Admin.
+
+### Verificação
+
+- Scripts: 117 testes aprovados. Backend: build e 1.878 testes aprovados (23 testes pulados, dentre eles 2 skips pré-existentes; as 6 suítes de integração PostgreSQL sem `TEST_POSTGRES_URL` permanecem como skips explícitos, sem ocultar falhas). Frontend: `astro check` sem erros (103 hints pré-existentes), build, 1.443 testes em 171 arquivos, Pages Function, smoke e paridade de URLs 100%; `make astro-verify` e `make astro-verify-tenants` aprovados para o portal e os três tenants (18/18 tisocial, 6/6 elasnocodigo, 8/8 devparana).
+- PostgreSQL descartável (sem mutações em produção e sem SMTP real): grant → listagem → revogação com role derivada removida, auditoria única e idempotência; atores sem permissão negados (403) e anônimo (401); `/auth/me` com JWT antigo refletindo grant/revogação na mesma sessão e 401 imediato após desativação; substituição de responsible com conflito 409; cancelamento de mentoria pós-commit notificando mentor e mentorado, com falha de SMTP não desfazendo o cancelamento, retry 409 sem novos e-mails e concorrência com um único par de notificações.
+- Browser (desktop 1440 e mobile 390, claro e escuro): staff host/checker veem "Check-in" e nunca o hub admin-only; staff finance sem link de Check-in vazio; admin lista, revoga com confirmação e substitui responsible; UI de autenticação refetchada após revogação; SnapshotStatus de Comunidades e mensagens de salvar-vs-sincronizar verificadas; drawer de navegação do painel abrindo no mobile após a correção.
+
+### Rollout
+
+- Nenhuma migration nova; a migration 056 (1.16.1) permanece obrigatória antes do código que grava centavos. Ordem do rollout combinado: publicar backend com migration 056 (redeploy manual no Coolify) e validar a aplicação da migration; não há sync de snapshot novo nesta release; então publicar o frontend.
+
+## [1.16.1] — 2026-11-27
+
+**Estado:** implementada em `develop`; release para `main` em preparação. **Migration:** 056.
+
+### Autopreservação de contas e estados de privacidade
+
+- `PATCH /admin/members/:id` rejeita com 409, antes de salvar ou auditar, a própria remoção da role `admin` e a própria desativação (`isActive=false`); administradores continuam podendo alterar qualquer outro membro e o bootstrap OAuth não é contornado.
+- No Admin, o switch "Ativo" fica desabilitado para a própria conta com explicação em tooltip; o bloqueio visual da auto-remoção de admin no modal passa a ser coberto por teste.
+- A fila administrativa de exclusão de conta anuncia separadamente solicitação pendente, cancelada e concluída, conforme ADR 019; falha de rede na fila é capturada com `finally`, exibida em Alert e recuperável por retry, sem perder a confirmação aberta nem repetir conclusão.
+
+### Integridade de mentoria
+
+- `confirmApplication` valida targetType/targetKey/designation e perfil do mentor antes de qualquer confirmação, sync de roles ou auditoria; designation pendente de outro target é rejeitada com 404 sem mutação.
+- Cancelamento por token usa rota explícita (`POST /mentorship/sessions/by-token/:token/cancel`), sem heurística para distinguir UUID de token; o cancelamento autenticado por ID e o ownership existente são preservados.
+- `replaceAvailability` executa delete+save em transação única e serializa substituições do mesmo mentor; rollback restaura as regras anteriores e concorrência não duplica nem sobrepõe regras.
+- A transição `CONFIRMED→COMPLETED` e a gravação de horas ocorrem na mesma transação com lock da sessão: duas conclusões concorrentes produzem uma conclusão e uma entrada de horas, e retry sequencial permanece idempotente.
+
+### Permissões de eventos e projeção pública de comunidades
+
+- Acessos a registrations/orders/ledger/reimbursements alinhados à matriz de `docs/modules/events/ROLES.md`: `event_finance` global e staff `finance` perdem registrations; staff `checker` perde orders; staff host/checker/finance e `event_checker` global perdem o ledger; `event_finance` global e staff `checker`/`finance` perdem reembolsos.
+- Concessão manual de certificado e convite em lote ficam restritos a organizer/admin/host; a UI de check-in não renderiza mais essas ações para quem não pode executá-las. Check-in manual/scanner e a idempotência existente ficam intactos.
+- `sealNotes` e `sealGrantedById` saem da projeção pública de comunidades (`/communities/public` e snapshots) sem serem removidos de `/communities/manage`; nenhum outro campo público muda.
+
+### Transferências e reembolsos atômicos
+
+- Aprovação de transferência/reembolso roda em transação única: o `LedgerService` passa a aceitar o `EntityManager` da transação chamadora, com lock da solicitação e das contas (ordem fixa), verificação de saldo e gravação do lançamento atômicos; nenhum lançamento independente sobrevive a rollback.
+- Migration 056 converte `account_transfer_requests.amount` de `integer` para `numeric(10,2)` sem alterar valores inteiros existentes; o `down` recusa-se a arredondar valores com centavos para não esconder perda de dados.
+- DTO aceita no máximo duas casas decimais; valores `numeric` vindos da API são normalizados e comparações/cálculos usam centavos inteiros, sem float nem `.toFixed` em string.
+- Lock e condições de status em approve/reject/delete impedem aprovação simultânea com rejeição e ressurreição por delete concorrente; self-approval e `referenceId` único permanecem.
+
+### Estornos e webhooks exactly-once
+
+- O estorno passa a usar referência determinística derivada do refund Stripe real, compartilhada pelos caminhos admin e webhook, preservando gap para reembolsos parciais e unique constraint; webhook-first e admin-first convergem para um único lançamento, e a violação `23505` vira retry que reconverge em vez de lançamento duplo.
+- O refund administrativo é serializado com claim atômico/lock e idempotency key estável: dois refunds paralelos não chegam ao Stripe, e falha externa deixa o estado recuperável.
+- O webhook de doação não é mais reconhecido como processado quando a escrita falha; o erro propaga para o mecanismo de retry do Stripe sem duplicar lançamentos já commitados.
+
+### Verificação
+
+- Scripts: 117 testes aprovados. Backend: build e 1.847 testes aprovados (23 testes pulados, dentre eles 2 skips pré-existentes; as 6 suítes de integração PostgreSQL sem `TEST_POSTGRES_URL` permanecem como skips explícitos, sem ocultar falhas). Frontend: `astro check` sem erros (101 hints pré-existentes), build, 1.403 testes em 168 arquivos, Pages Function, smoke e paridade de URLs 100%; `make astro-verify` e `make astro-verify-tenants` aprovados para o portal e os três tenants.
+- PostgreSQL descartável (sem ações financeiras/privacidade reais): self-lockout negado e ciclo de privacidade; mentoria com rollback de disponibilidade e conclusão concorrente; matriz de permissões de eventos; rollback atômico, centavos e corridas de ciclo de vida de transferências/reembolsos; ordenação webhook/refund e retry `23505`. Nenhuma chamada Stripe real, exclusão real, emissão de certificado ou publicação foi executada.
+
+### Rollout
+
+- Migration 056 obrigatória antes do código que grava centavos. Ordem: publicar backend com migration 056 (redeploy manual no Coolify) e validar aplicação da migration; não há sync de snapshot novo nesta release; então publicar o frontend. Validar reversões da 056 apenas em banco descartável — o `down` recusa valores com centavos.
+- Snapshots estáticos existentes de comunidades (`static/communities/`) ainda trazem os campos legados `sealNotes`/`sealGrantedById` e só os perdem no próximo sync de comunidades; nenhum sync foi executado nesta release e `static/` não foi editado.
+
+## [1.16.0] — 2026-11-27
+
+**Estado:** implementada em `develop`; release para `main` em preparação. **Migration:** nenhuma.
+
+### Confirmações críticas padronizadas
+
+- `ModalConfirm` substitui os `window.confirm` dos quatro módulos administrativos: Projetos (Ativar/Cancelar), Entidades (Encerrar Parceria), Eventos (Recalcular Vagas) e Universitário (Rejeitar Candidatura). Cancelar não executa mutação; confirmar executa a ação exatamente uma vez, com loading pelo estado já existente e variante coerente com a criticidade.
+
+### Acesso a Anúncios
+
+- `/admin/announcements` só carrega dados para administradores: usuário não autenticado é redirecionado para a home após o `ready` da sessão; usuário logado sem papel admin vê aviso de acesso restrito, sem botão "Novo anúncio" e sem qualquer chamada a `/announcements/admin`. Backend permanece admin-only em todas as rotas administrativas.
+
+### Publicação por snapshots
+
+- `SnapshotStatus` compartilhado em Projetos e Anúncios lê o snapshot estático same-origin e apresenta somente seu `generatedAt` como data do conteúdo público ("Conteúdo público atualizado em…"), omitindo o status em erro ou ausência em vez de inventar timestamp.
+- O feedback de salvamento distingue "salvo" de "publicado": a atualização do portal ocorre na próxima sincronização do snapshot (manual ou diária); nenhum workflow é disparado pelo Admin.
+- Empty state não renderiza junto com erro de carga nos dois módulos.
+- Backend reutiliza a regra de resumo do create no update: campanha, programa ou open source em `draft→proposed` sem resumo é rejeitado antes de salvar, com a mesma mensagem do create; o resumo aceito no próprio PATCH ("Salvar proposta") continua válido.
+
+### Verificação
+
+- Scripts: 117 testes aprovados. Backend: build e 1.754 testes aprovados (2 skips preexistentes). Frontend: `astro check` sem erros (101 hints de deprecações pré-existentes), build e 1.392 testes aprovados; `make astro-verify` e `make astro-verify-tenants` aprovados para o portal e os três tenants, com paridade de URLs de 100%.
+- PostgreSQL: campanha `draft→proposed` sem resumo rejeitada com o registro inalterado no banco e acesso de não admin a Anúncios negado (403 em todas as rotas administrativas). Browser: quatro confirmações, acesso negado e `SnapshotStatus` em Projetos e Anúncios, em 1440×900 e 390×844, claro e escuro, sem overflow.
+
+### Rollout
+
+- Migration: nenhuma. Publicar backend antes do frontend; após alterações no catálogo ou em anúncios, executar `npm run sync:projects` ou `npm run sync:announcements` (workflow manual/diário). Salvar no Admin não implica publicação imediata do portal; o snapshot continua sendo a fonte pública.
+
+## [1.15.0] — 2026-11-27
+
+**Estado:** implementada em `develop`; release para `main` em preparação. **Migration:** nenhuma.
+
+### Admin unificado de Projetos
+
+- `/admin/projetos` reúne Extensão, Programas, Campanhas comunitárias e Open Source com filtro por categoria, status e entidade, chips, `DataTable`, skeleton, retry e empty states orientados.
+- `GET /projects?category=all` retorna o catálogo completo; omitir `category` preserva o comportamento anterior somente com Extensão. A categoria permanece imutável após a criação.
+- Campanhas e demais categorias usam somente campos editoriais comuns e URL canônica; Extensão mantém mentores, encontros, ODS, orçamento e participantes. Participantes, horas e certificados continuam exclusivos de Extensão.
+- Open Source é editado pelo mesmo ID, sem clonagem. A vitrine local e a ação “Importar da vitrine” foram removidas para eliminar a segunda fonte de dados.
+- Entidades são carregadas em todas as páginas, evitando filtros e formulários incompletos.
+- A tabela móvel usa linhas empilhadas e rótulos por campo, mantendo ativar, editar, cancelar e abrir destino acessíveis. O formatter de períodos foi isolado em módulo client-safe, sem built-ins de Node no bundle do Admin.
+
+### Verificação
+
+- Filtro administrativo: 80 testes de Projetos. Editor e listagem: 11 testes aprovados, incluindo criação de Campanha, edição de Open Source sem POST, retry, empty state e entidades em duas páginas.
+- Scripts: 117 testes. Backend: build e 1.752 testes aprovados (2 skips preexistentes). Frontend: `astro check` sem erros, build e 1.377 testes aprovados; `make astro-verify` e `make astro-verify-tenants` aprovados para o portal e os três tenants.
+- PostgreSQL: 3/3 jornadas de Projetos, incluindo Campanha, Open Source pelo mesmo ID e bloqueio de participantes/horas/certificados fora de Extensão. Browser: criação de Campanha e edição de Open Source em 1440×900 e 390×844, claro e escuro, sem overflow e com ações visíveis.
+
+### Rollout
+
+- Publicar backend antes do frontend e executar `npm run sync:projects` após alterações no catálogo. Salvar no Admin não implica atualização imediata do portal; o snapshot continua sendo a fonte pública.
+
+## [1.14.1] — 2026-11-26
+
+**Estado:** implementada em `develop`; release para `main` em preparação. **Migration:** nenhuma.
+
+### Disponibilidade de mentoria
+
+- O editor envia `weekday` somente na URL de `PUT /mentorship/availability/:weekday`, com `startTime`, `endTime` e `timeZone` no corpo. A leitura continua retornando `weekday` para montar a agenda.
+
+### Rascunho de projetos
+
+- Salvar e reabrir rascunho preserva todos os valores informados, inclusive sem mentor e com encontros, orçamento ou parceiros parcialmente preenchidos, sem converter campos vazios em `0`, `NaN`, `undefined` ou datas artificiais.
+- O DTO aceita itens parciais em rascunho; criação e atualização de projetos `proposed` ou `active` em Extensão voltam a exigir `assertProjectComplete` antes de qualquer save.
+- Períodos do Admin usam datas pt-BR e fallbacks “A definir”/“a partir de”/“até”, sem `null` ou timestamps ISO crus.
+
+### Verificação
+
+- Editor de disponibilidade: 18 testes aprovados; jornada real de mentoria e Projetos: 4/4 E2E com PostgreSQL, incluindo rascunho parcial persistido/reaberto e proposta incompleta bloqueada.
+- Projetos: 79 testes backend e 19 testes focados de payload/Admin aprovados; demais gates registrados após a execução final.
+- Scripts: 117 testes. Backend: build e 1.751 testes aprovados (2 skips preexistentes). Frontend: `astro check` sem erros, build e 1.375 testes aprovados; `make astro-verify` e `make astro-verify-tenants` aprovados para o portal e os três tenants.
+
 ## [1.14.0] — 2026-11-24
 
-**Estado:** implementada em `develop`; release para `main` em preparação. **Migration:** 055.
+**Estado:** publicada em `main` pela PR #674. **Migration:** 055.
 
 ### Catálogo de projetos
 

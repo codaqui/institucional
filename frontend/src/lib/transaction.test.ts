@@ -59,6 +59,11 @@ describe("parseBrlInput", () => {
     expect(parseBrlInput("abc")).toBeNull();
     expect(parseBrlInput("-10")).toBeNull();
   });
+  it("rejeita mais de duas casas decimais sem arredondar", () => {
+    expect(parseBrlInput("75.555")).toBeNull();
+    expect(parseBrlInput("75,555")).toBeNull();
+    expect(parseBrlInput("0.001")).toBeNull();
+  });
 });
 
 describe("detectTxType", () => {

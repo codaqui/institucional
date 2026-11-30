@@ -48,8 +48,11 @@ function MenteeSession({ token }: Readonly<{ token: string }>) {
     setSaving(true);
     setError("");
     setSuccess("");
+    const path = action === "cancel"
+      ? `by-token/${encodeURIComponent(token)}/cancel`
+      : `${encodeURIComponent(token)}/rating`;
     try {
-      const response = await fetch(`${apiUrl}/mentorship/sessions/${encodeURIComponent(token)}/${action}`, {
+      const response = await fetch(`${apiUrl}/mentorship/sessions/${path}`, {
         method: "POST", credentials: "include", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(body),
       });
       if (!response.ok) {

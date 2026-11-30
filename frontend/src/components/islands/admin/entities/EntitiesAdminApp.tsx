@@ -24,6 +24,7 @@ import {
 } from "@mui/material";
 import MuiIslandProvider from "../../MuiIslandProvider";
 import PageContainer from "../ui/PageContainer";
+import ModalConfirm from "../ui/ModalConfirm";
 import PaginationControls from "../../ui/PaginationControls";
 import { useAuth } from "../../../../lib/use-auth";
 import { extractErrorMessage, parseAuthJson } from "../../../../lib/auth-fetch-helpers";
@@ -88,6 +89,11 @@ function EntitiesAdminInner() {
   const [partnershipForm, setPartnershipForm] = useState(EMPTY_PARTNERSHIP);
   const [partnershipError, setPartnershipError] = useState("");
   const [partnershipsLoading, setPartnershipsLoading] = useState(false);
+  const [endPartnershipTarget, setEndPartnershipTarget] =
+    useState<Partnership | null>(null);
+  const [endingPartnershipId, setEndingPartnershipId] = useState<string | null>(
+    null,
+  );
 
   const loadEntities = useCallback(async () => {
     setLoading(true);
@@ -217,8 +223,8 @@ function EntitiesAdminInner() {
   };
 
   const endPartnership = async (partnership: Partnership) => {
-    if (!window.confirm("Encerrar esta parceria?")) return;
     setActionError("");
+    setEndingPartnershipId(partnership.id);
     try {
       const response = await authFetch(`/partnerships/${partnership.id}`, {
         method: "PATCH",
@@ -231,6 +237,9 @@ function EntitiesAdminInner() {
       if (partnershipEntity) await loadPartnerships(partnershipEntity.id);
     } catch {
       setPartnershipError("Não foi possível encerrar a parceria.");
+    } finally {
+      setEndingPartnershipId(null);
+      setEndPartnershipTarget(null);
     }
   };
 
@@ -314,7 +323,7 @@ function EntitiesAdminInner() {
                 {partnerships.map((partnership) => (
                   <Stack component="li" direction={{ xs: "column", sm: "row" }} key={partnership.id} spacing={1} sx={{ justifyContent: "space-between", alignItems: { sm: "center" } }}>
                     <Box><Typography variant="body2">{partnership.kind === "termo" ? "Termo" : "Pontual"} · {partnership.startedAt}</Typography><Typography variant="caption" color="text.secondary">{partnership.notes}</Typography></Box>
-                    {partnership.status === "active" ? <Button size="small" color="error" onClick={() => void endPartnership(partnership)}>Encerrar</Button> : <Chip size="small" label={partnership.status} />}
+                    {partnership.status === "active" ? <Button size="small" color="error" onClick={() => setEndPartnershipTarget(partnership)}>Encerrar</Button> : <Chip size="small" label={partnership.status} />}
                   </Stack>
                 ))}
               </Stack>
@@ -333,6 +342,21 @@ function EntitiesAdminInner() {
         </Stack></DialogContent>
         <DialogActions><Button onClick={() => setPartnershipEntity(null)}>Fechar</Button></DialogActions>
       </Dialog>
+
+      <ModalConfirm
+        open={endPartnershipTarget !== null}
+        onClose={() => setEndPartnershipTarget(null)}
+        title="Encerrar esta parceria?"
+        variant="error"
+        confirmLabel="Encerrar parceria"
+        loading={
+          endPartnershipTarget !== null &&
+          endingPartnershipId === endPartnershipTarget.id
+        }
+        onConfirm={() => {
+          if (endPartnershipTarget) void endPartnership(endPartnershipTarget);
+        }}
+      />
     </PageContainer>
   );
 }

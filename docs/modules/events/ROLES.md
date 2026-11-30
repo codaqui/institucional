@@ -21,7 +21,7 @@ related-docs:
 
 ## 1. Visão geral
 
-As roles globais vivem em `members.roles` (`text[]`) e são expostas na sessão JWT. A strategy recarrega as roles do banco a cada request; portanto, grant/revoke não exige um novo login. O frontend usa `useAuth()` e `user.roles` para navegação, mas toda autorização efetiva fica no backend.
+As roles globais vivem em `members.roles` (`text[]`) e são expostas na sessão JWT. A strategy recarrega as roles do banco a cada request; portanto, grant/revoke não exige um novo login. O endpoint `/auth/me` espelha esse comportamento: projeta os dados atuais do membro no shape público do JWT (roles frescas após revogação/desativação, sem vazar campos internos), e o `useAuth` revalida no foco da janela e após mutations de role/designation — a autorização efetiva, porém, continua no backend. O frontend usa `useAuth()` e `user.roles` para navegação — a exceção é a rota de Check-in, que também aparece para quem tem escopo em `GET /events/checkin-scope` sem role global (staff host/checker por evento, owner/ativador externo); `event_finance` global e staff `finance` de evento não recebem scanner de check-in. Toda autorização efetiva fica no backend.
 
 | Role global | Origem | Descrição |
 |---|---|---|
@@ -34,7 +34,7 @@ As roles globais vivem em `members.roles` (`text[]`) e são expostas na sessão 
 
 ## 2. Designations e roles derivadas
 
-`member_designations` é a única fonte dos vínculos novos. `POST /designations`, confirmação e revogação são admin e sincronizam as roles abaixo na mesma transação. `MembersService.adminUpdate` rejeita adição ou remoção manual de qualquer role derivada.
+`member_designations` é a única fonte dos vínculos novos. `POST /designations`, confirmação e revogação são admin e sincronizam as roles abaixo na mesma transação. `MembersService.adminUpdate` rejeita adição ou remoção manual de qualquer role derivada. A listagem administrativa `GET /designations` (paginada, filtrada por membro/alvo/função/status) segue o mesmo escopo da revogação — admin — e é o que permite descobrir o vínculo ativo antes de revogá-lo ou substituir um titular pela UI.
 
 | Vínculo ativo | Role derivada | Uso entregue |
 |---|---|---|
@@ -114,8 +114,8 @@ O crédito `event_checkin` não depende de uma role do participante: depende de 
 - **Diretorias/comunidades:** controllers aplicam JWT/Roles/Designations; `directorates.service.ts` repete a checagem de escopo do diretor e `communities.service.ts` valida responsible ativo antes do selo.
 - **Horas:** `backend/src/hours/hours.controller.ts` aplica JWT/Roles; `hours.service.ts` repete escopo do diretor, transição pendente, idempotência e visibilidade.
 - **Ownership:** `backend/src/event-organizer/event-organizer-ownership.service.ts` lê designations, faz dual-write e restringe reconcile a admin.
-- **Eventos/guests:** `backend/src/events/events.service.ts` — `canManageAll`, `assertCanViewEvent`, `assertCanEditEvent`, `isStaff`, check-in, claim, vínculo e retenção.
-- **Frontend check-in:** `frontend/src/components/islands/admin/checkin/CheckinApp.tsx` — todo membro autenticado consulta `/events/checkin-scope`; somente os eventos retornados entram no seletor e `canUseList` separa scanner e busca manual.
+- **Eventos/guests:** `backend/src/events/events.service.ts` — `canManageAll`, `assertCanViewEvent` (detalhe/cancelamento), `assertCanViewRegistrations` (inscritos), `assertCanViewOrders` (pedidos), `assertCanViewEventLedger` (transparência), `assertCanManageEventExpenses` (despesas), `assertCanEditEvent`, `assertCertificateOperation` (concessão/convites: organizer/admin/host), `isStaff`, check-in, claim, vínculo e retenção.
+- **Frontend check-in:** `frontend/src/components/islands/admin/checkin/CheckinApp.tsx` — todo membro autenticado consulta `/events/checkin-scope`; somente os eventos retornados entram no seletor, `canUseList` separa scanner e busca manual e `canManageCertificates` controla a aba Certificados (concessão/convites).
 - **Frontend admin:** controles de visibilidade complementam, nunca substituem, os guards do backend.
 
 ## 7. Adicionar uma nova role

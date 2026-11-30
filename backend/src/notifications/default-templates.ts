@@ -20,6 +20,8 @@ export const EMAIL_TEMPLATE_MENTORSHIP_REQUESTED_MENTOR =
   'mentorship-requested-mentor';
 export const EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_MENTOR =
   'mentorship-confirmed-mentor';
+export const EMAIL_TEMPLATE_MENTORSHIP_CANCELLED_MENTOR =
+  'mentorship-cancelled-mentor';
 
 export interface DefaultTemplateDefinition {
   subject: string;
@@ -278,6 +280,24 @@ export const DEFAULT_TEMPLATES: Record<string, DefaultTemplateDefinition> = {
       'Motivo: {{cancelReason}}',
       '',
       'Você pode escolher um novo horário na página do programa.',
+    ),
+  },
+  [EMAIL_TEMPLATE_MENTORSHIP_CANCELLED_MENTOR]: {
+    subject: 'Sessão de mentoria cancelada — {{eventStartAt}}',
+    variables: [
+      'attendeeName',
+      'menteeName',
+      'eventStartAt',
+      'eventTimeZone',
+      'cancelReason',
+    ],
+    sample: sampleContext,
+    bodyMarkdown: mentorshipBody(
+      'A sessão de mentoria com {{menteeName}} prevista para {{eventStartAt}} ({{eventTimeZone}}) foi cancelada.',
+      '',
+      'Motivo: {{cancelReason}}',
+      '',
+      'A agenda foi liberada; novas solicitações podem aparecer a qualquer momento.',
     ),
   },
   [EMAIL_TEMPLATE_C4P_SUBMISSION_CONFIRMATION]: {

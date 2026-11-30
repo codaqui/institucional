@@ -125,15 +125,20 @@ export class MentorshipService {
 
   async confirmApplication(id: string, actor: JwtPayload): Promise<MentorProfile> {
     this.assertAdmin(actor);
-    const application = await this.designationRepo.findOneBy({ id });
+    const application = await this.designationRepo.findOneBy({
+      id,
+      targetType: 'program',
+      targetKey: 'mentoria',
+      designation: 'mentor',
+    });
     if (!application) throw new NotFoundException('Candidatura de mentor não encontrada.');
     if (application.status !== 'pending') {
       throw new ConflictException('Somente candidaturas pendentes podem ser confirmadas.');
     }
-    await this.designations.confirm(id, { actorId: actor.sub, actorHandle: actor.handle });
-    this.designations.invalidateCache();
     const profile = await this.profileRepo.findOneBy({ memberId: application.memberId });
     if (!profile) throw new NotFoundException('Perfil de mentor não encontrado.');
+    await this.designations.confirm(id, { actorId: actor.sub, actorHandle: actor.handle });
+    this.designations.invalidateCache();
     profile.active = true;
     profile.approvedById = actor.sub;
     await this.audit.log({

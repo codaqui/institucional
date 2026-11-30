@@ -5,16 +5,21 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
+  Min,
   Validate,
   ValidatorConstraint,
 } from 'class-validator';
@@ -80,6 +85,52 @@ export class GrantDesignationDto {
   status?: DesignationStatus;
 }
 
+/**
+ * Consulta administrativa de designations — mesma autorização da revogação
+ * (role `admin`): quem pode revogar precisa conseguir descobrir o vínculo
+ * ativo antes de revogá-lo. Filtros por membro e por alvo, com paginação
+ * padrão do monorepo (`limit=50`, cap 100).
+ */
+export class ListDesignationsQueryDto {
+  @IsOptional()
+  @IsUUID()
+  memberId?: string;
+
+  @IsOptional()
+  @IsIn([...TARGET_TYPES])
+  targetType?: TargetType;
+
+  @IsOptional()
+  @IsUUID()
+  targetId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  targetKey?: string;
+
+  @IsOptional()
+  @IsIn([...DESIGNATIONS])
+  designation?: Designation;
+
+  @IsOptional()
+  @IsIn([...DESIGNATION_STATUSES])
+  status?: DesignationStatus;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number = 1;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number = 50;
+}
+
 @ApiTags('Designations')
 @Controller('designations')
 export class DesignationsController {
@@ -91,13 +142,28 @@ export class DesignationsController {
     return this.designationsService.listActive(req.user.sub);
   }
 
+  @Get()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  @ApiOperation({
+    summary: 'Lista administrativa de designations (paginada)',
+    description:
+      'Admin: descobre e filtra vínculos por membro/alvo/função/status. ' +
+      'Mesmo escopo da revogação — apenas administradores.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Envelope paginado de designations.',
+  })
+  @ApiResponse({ status: 403, description: 'Role insuficiente.' })
+  listAdmin(@Query() query: ListDesignationsQueryDto) {
+    return this.designationsService.listAdmin(query);
+  }
+
   @Post()
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('admin')
-  grant(
-    @Req() req: { user: JwtPayload },
-    @Body() body: GrantDesignationDto,
-  ) {
+  grant(@Req() req: { user: JwtPayload }, @Body() body: GrantDesignationDto) {
     return this.designationsService.grant(
       { ...body, appointedById: req.user.sub },
       { actorId: req.user.sub, actorHandle: req.user.handle },

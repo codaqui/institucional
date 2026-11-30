@@ -23,6 +23,7 @@ import {
 import MuiIslandProvider from "../../MuiIslandProvider";
 import PageContainer from "../ui/PageContainer";
 import PaginationControls from "../../ui/PaginationControls";
+import DesignationsAdminDialog from "../designations/DesignationsAdminDialog";
 import { useAuth } from "../../../../lib/use-auth";
 import { useMyDesignations } from "../../../../lib/use-designations";
 import {
@@ -88,7 +89,7 @@ function saveDirectorateLabel(saving: boolean, editing: Directorate | null): str
 }
 
 function DirectoratesAdminInner(): React.JSX.Element | null {
-  const { ready, isLoggedIn, isAdmin, user, authFetch } = useAuth();
+  const { ready, isLoggedIn, isAdmin, user, authFetch, refreshUser } = useAuth();
   const {
     data: designations,
     error: designationsError,
@@ -127,6 +128,8 @@ function DirectoratesAdminInner(): React.JSX.Element | null {
   const [memberId, setMemberId] = useState("");
   const [memberIdError, setMemberIdError] = useState("");
   const [designationError, setDesignationError] = useState("");
+  const [designationsDialogTarget, setDesignationsDialogTarget] =
+    useState<Directorate | null>(null);
 
   const loadDirectorates = useCallback(async () => {
     setLoading(true);
@@ -347,7 +350,7 @@ function DirectoratesAdminInner(): React.JSX.Element | null {
       }
       setDesignationTarget(null);
       setFeedback({ severity: "success", message: "Designation concedida com sucesso." });
-      await Promise.all([refreshDesignations(), loadDirectorates()]);
+      await Promise.all([refreshDesignations(), loadDirectorates(), refreshUser()]);
     } catch {
       setDesignationError("Não foi possível conceder a designation.");
     } finally {
@@ -513,6 +516,12 @@ function DirectoratesAdminInner(): React.JSX.Element | null {
                             <Button size="small" onClick={() => openDesignation(directorate, "volunteer")}>
                               Conceder voluntário
                             </Button>
+                            <Button
+                              size="small"
+                              onClick={() => setDesignationsDialogTarget(directorate)}
+                            >
+                              Vínculos
+                            </Button>
                           </>
                         )}
                       </Stack>
@@ -609,6 +618,17 @@ function DirectoratesAdminInner(): React.JSX.Element | null {
           </DialogActions>
         </form>
       </Dialog>
+
+      <DesignationsAdminDialog
+        open={designationsDialogTarget !== null}
+        onClose={() => setDesignationsDialogTarget(null)}
+        title="Vínculos da diretoria"
+        targetType="directorate"
+        targetId={designationsDialogTarget?.id}
+        onChanged={() => {
+          void Promise.all([refreshDesignations(), loadDirectorates(), refreshUser()]);
+        }}
+      />
 
       <Dialog
         open={designationTarget !== null}

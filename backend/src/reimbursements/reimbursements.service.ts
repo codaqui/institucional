@@ -3,7 +3,6 @@ import {
   BadRequestException,
   NotFoundException,
   ForbiddenException,
-  Logger,
 } from '@nestjs/common';
 import { InjectRepository, InjectDataSource } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
@@ -13,6 +12,7 @@ import {
 } from './entities/reimbursement-request.entity';
 import { LedgerService } from '../ledger/ledger.service';
 import { Account, AccountType } from '../ledger/entities/account.entity';
+import { toCents, formatReais, hasMoreThanTwoDecimals } from '../common/money';
 import { CreateReimbursementDto } from './dto/create-reimbursement.dto';
 import { ApproveReimbursementDto } from './dto/approve-reimbursement.dto';
 import { RejectReimbursementDto } from './dto/reject-reimbursement.dto';
@@ -25,7 +25,6 @@ const REIMBURSEMENTS_ACCOUNT_KEY = 'reembolsos-pagos';
 
 @Injectable()
 export class ReimbursementsService {
-  private readonly logger = new Logger(ReimbursementsService.name);
   constructor(
     @InjectRepository(ReimbursementRequest)
     private readonly repo: Repository<ReimbursementRequest>,
@@ -45,6 +44,11 @@ export class ReimbursementsService {
     }
     if (dto.amount <= 0) {
       throw new BadRequestException('O valor deve ser maior que zero.');
+    }
+    if (hasMoreThanTwoDecimals(dto.amount)) {
+      throw new BadRequestException(
+        'O valor deve ter no máximo duas casas decimais.',
+      );
     }
 
     const request = this.repo.create({
@@ -113,6 +117,11 @@ export class ReimbursementsService {
    *   - internalReceiptUrl é obrigatório (cópia do comprovante no Drive)
    *   - Saldo da conta deve ser suficiente (bloqueia se insuficiente)
    *
+   * Lock da solicitação e das contas, checagem de saldo em centavos,
+   * lançamento no ledger e atualização de status acontecem na MESMA
+   * transação — aprovações concorrentes sobre o mesmo saldo são serializadas
+   * pelos locks de conta e nenhum lançamento sobrevive a um rollback.
+   *
    * Ao aprovar: cria tx no ledger (conta solicitada → "Reembolsos Pagos")
    * O aprovador é responsável por copiar o comprovante para:
    *   https://drive.google.com/drive/folders/1z8wP1XzfuTZs8Qp40mVm74UPBbHUWQUY
@@ -162,25 +171,34 @@ export class ReimbursementsService {
         );
       }
 
-      // Verificar saldo suficiente dentro da transação (protege contra TOCTOU via lock na requisição)
-      const balance = await this.ledgerService.getAccountBalance(
-        request.accountId,
-      );
-      if (balance < request.amount) {
-        throw new ForbiddenException(
-          `Saldo insuficiente na conta "${request.account?.name ?? request.accountId}". ` +
-            `Disponível: R$ ${balance.toFixed(2)}, necessário: R$ ${request.amount.toFixed(2)}. ` +
-            `Abra uma solicitação de transferência para o Admin.`,
-        );
-      }
-
       // Conta destino: "Reembolsos Pagos" (criada automaticamente se não existir)
       const reimbursementsAccount =
         await this.ledgerService.getOrCreateCommunityAccount(
           REIMBURSEMENTS_ACCOUNT_KEY,
           'Reembolsos Pagos',
           AccountType.EXPENSE,
+          manager,
         );
+
+      // Serializa aprovações sobre a mesma conta e estabiliza o saldo lido
+      // abaixo (livre de TOCTOU).
+      await this.ledgerService.lockAccounts(manager, [
+        request.accountId,
+        reimbursementsAccount.id,
+      ]);
+
+      // Verificar saldo suficiente dentro da transação, após os locks
+      const balance = await this.ledgerService.getAccountBalance(
+        request.accountId,
+        manager,
+      );
+      if (toCents(balance) < toCents(Number(request.amount))) {
+        throw new ForbiddenException(
+          `Saldo insuficiente na conta "${request.account?.name ?? request.accountId}". ` +
+            `Disponível: R$ ${formatReais(balance)}, necessário: R$ ${formatReais(request.amount)}. ` +
+            `Abra uma solicitação de transferência para o Admin.`,
+        );
+      }
 
       // Cria transação no ledger: débito da carteira → crédito em Reembolsos Pagos
       // Usa timestamp para permitir re-aprovação após reversão (referenceId é unique)
@@ -198,10 +216,11 @@ export class ReimbursementsService {
       await this.ledgerService.recordTransaction(
         request.accountId,
         reimbursementsAccount.id,
-        request.amount,
+        Number(request.amount),
         `Reembolso aprovado: ${request.description}`,
         `reimbursement:${request.id}:${ts}`,
         eventMetadata,
+        manager,
       );
 
       request.status = ReimbursementStatus.APPROVED;
@@ -214,39 +233,48 @@ export class ReimbursementsService {
     });
   }
 
-  /** Finance-analyzer / Admin rejeita uma solicitação */
+  /**
+   * Finance-analyzer / Admin rejeita uma solicitação.
+   *
+   * O lock da linha na transação impede a corrida com approve: quem chegar
+   * segundo vê o status já atualizado e falha com 400.
+   */
   async rejectRequest(
     id: string,
     reviewerId: string,
     dto: RejectReimbursementDto,
   ): Promise<ReimbursementRequest> {
-    const request = await this.findOrFail(id);
+    return await this.dataSource.transaction(async (manager) => {
+      const request = await manager.findOne(ReimbursementRequest, {
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+        loadEagerRelations: false,
+      });
 
-    if (request.status !== ReimbursementStatus.PENDING) {
-      throw new BadRequestException('Solicitação não está pendente.');
-    }
+      if (!request) throw new NotFoundException('Solicitação não encontrada.');
 
-    if (!dto.reviewNote?.trim()) {
-      throw new BadRequestException('A nota de rejeição é obrigatória.');
-    }
+      if (request.status !== ReimbursementStatus.PENDING) {
+        throw new BadRequestException('Solicitação não está pendente.');
+      }
 
-    request.status = ReimbursementStatus.REJECTED;
-    request.reviewedById = reviewerId;
-    request.reviewNote = dto.reviewNote;
-    request.reviewedAt = new Date();
+      if (!dto.reviewNote?.trim()) {
+        throw new BadRequestException('A nota de rejeição é obrigatória.');
+      }
 
-    return this.repo.save(request);
-  }
+      request.status = ReimbursementStatus.REJECTED;
+      request.reviewedById = reviewerId;
+      request.reviewNote = dto.reviewNote;
+      request.reviewedAt = new Date();
 
-  private async findOrFail(id: string): Promise<ReimbursementRequest> {
-    const request = await this.repo.findOne({ where: { id } });
-    if (!request) throw new NotFoundException('Solicitação não encontrada.');
-    return request;
+      return manager.save(request);
+    });
   }
 
   /**
    * Reverte a aprovação de um reembolso: cria estorno no ledger
    * e retorna o status para PENDING, permitindo reavaliação.
+   *
+   * Estorno e mudança de status compartilham a mesma transação.
    */
   async revertApproval(id: string): Promise<ReimbursementRequest> {
     return await this.dataSource.transaction(async (manager) => {
@@ -268,23 +296,19 @@ export class ReimbursementsService {
           REIMBURSEMENTS_ACCOUNT_KEY,
           'Reembolsos Pagos',
           AccountType.EXPENSE,
+          manager,
         );
 
-      try {
-        const ts = Date.now();
-        await this.ledgerService.recordTransaction(
-          reimbursementsAccount.id,
-          request.accountId,
-          request.amount,
-          `Estorno de reembolso (reversão de aprovação): ${request.description}`,
-          `reimbursement-reversal:${request.id}:${ts}`,
-        );
-      } catch (error) {
-        this.logger.error(
-          `Falha ao registrar estorno de reembolso no ledger: ${error}`,
-        );
-        throw error;
-      }
+      const ts = Date.now();
+      await this.ledgerService.recordTransaction(
+        reimbursementsAccount.id,
+        request.accountId,
+        Number(request.amount),
+        `Estorno de reembolso (reversão de aprovação): ${request.description}`,
+        `reimbursement-reversal:${request.id}:${ts}`,
+        undefined,
+        manager,
+      );
 
       request.status = ReimbursementStatus.PENDING;
       request.reviewedById = null;
@@ -299,40 +323,43 @@ export class ReimbursementsService {
   /**
    * Exclui um reembolso. Se já aprovado, cria estorno no ledger.
    * Pendentes e rejeitados são simplesmente removidos.
+   *
+   * Lock da linha, estorno (quando aplicável) e remoção compartilham a MESMA
+   * transação: um delete concorrente com approve não pode apagar um registro
+   * aprovado sem estorno, nem reviver um reembolso excluído.
    */
   async deleteRequest(id: string): Promise<void> {
-    const request = await this.repo.findOne({
-      where: { id },
-      relations: ['account'],
-    });
-    if (!request) throw new NotFoundException('Solicitação não encontrada.');
+    await this.dataSource.transaction(async (manager) => {
+      const request = await manager.findOne(ReimbursementRequest, {
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+        loadEagerRelations: false,
+      });
+      if (!request) throw new NotFoundException('Solicitação não encontrada.');
 
-    if (request.status === ReimbursementStatus.APPROVED) {
-      const reimbursementsAccount =
-        await this.ledgerService.getOrCreateCommunityAccount(
-          REIMBURSEMENTS_ACCOUNT_KEY,
-          'Reembolsos Pagos',
-          AccountType.EXPENSE,
-        );
+      if (request.status === ReimbursementStatus.APPROVED) {
+        const reimbursementsAccount =
+          await this.ledgerService.getOrCreateCommunityAccount(
+            REIMBURSEMENTS_ACCOUNT_KEY,
+            'Reembolsos Pagos',
+            AccountType.EXPENSE,
+            manager,
+          );
 
-      try {
         const ts = Date.now();
         await this.ledgerService.recordTransaction(
           reimbursementsAccount.id,
           request.accountId,
-          request.amount,
+          Number(request.amount),
           `Estorno de reembolso: ${request.description}`,
           `reimbursement-deletion:${request.id}:${ts}`,
+          undefined,
+          manager,
         );
-      } catch (error) {
-        this.logger.error(
-          `Falha ao registrar estorno de reembolso no ledger: ${error}`,
-        );
-        throw error;
       }
-    }
 
-    await this.repo.delete(id);
+      await manager.delete(ReimbursementRequest, id);
+    });
   }
 
   /**

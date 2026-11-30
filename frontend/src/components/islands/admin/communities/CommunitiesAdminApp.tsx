@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   Box,
@@ -28,8 +28,14 @@ import MuiIslandProvider from "../../MuiIslandProvider";
 import PageContainer from "../ui/PageContainer";
 import AdminLoadFeedback from "../ui/AdminLoadFeedback";
 import DataTable from "../ui/DataTable";
+import SnapshotStatus from "../ui/SnapshotStatus";
 import { useAuth } from "../../../../lib/use-auth";
 import { useMyDesignations } from "../../../../lib/use-designations";
+import {
+  buildDesignationsQuery,
+  type AdminDesignation,
+} from "../../../../lib/admin-designations";
+import ModalConfirm from "../ui/ModalConfirm";
 import {
   extractErrorMessage,
   parseAuthJson,
@@ -195,8 +201,54 @@ function saveCommunityLabel(saving: boolean, editing: ManagedCommunity | null): 
   return "Criar comunidade";
 }
 
+/**
+ * As mutações valem imediatamente no cadastro, mas o site público só reflete
+ * no próximo sync do snapshot (`npm run sync:communities` / workflow de
+ * hora em hora) — toda confirmação deixa isso explícito, sem disparar sync.
+ */
+const NEXT_SYNC_HINT =
+  "As alterações vão para o site público na próxima sincronização do snapshot público.";
+
+function withNextSyncHint(message: string): string {
+  return `${message} ${NEXT_SYNC_HINT}`;
+}
+
+/** Estado do responsável atual exibido no diálogo de atribuição/substituição. */
+function renderResponsibleStatus(
+  currentLoading: boolean,
+  currentResponsible: AdminDesignation | null,
+): React.JSX.Element {
+  if (currentLoading) {
+    return (
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+        <CircularProgress size={16} />
+        <Typography variant="body2" color="text.secondary">
+          Carregando responsável atual…
+        </Typography>
+      </Box>
+    );
+  }
+  if (currentResponsible) {
+    return (
+      <Alert severity="info" sx={{ py: 0.5 }}>
+        Responsável atual:{" "}
+        <strong>@{currentResponsible.memberHandle ?? currentResponsible.memberId}</strong>
+        {currentResponsible.memberName
+          ? ` (${currentResponsible.memberName})`
+          : ""}
+        . Ao substituir, o vínculo atual será revogado.
+      </Alert>
+    );
+  }
+  return (
+    <Alert severity="info" sx={{ py: 0.5 }}>
+      Nenhum responsável ativo no momento.
+    </Alert>
+  );
+}
+
 function CommunitiesAdminInner(): React.JSX.Element | null {
-  const { ready, isLoggedIn, isAdmin, authFetch } = useAuth();
+  const { ready, isLoggedIn, isAdmin, authFetch, refreshUser } = useAuth();
   const {
     data: myDesignations,
     loading: designationsLoading,
@@ -240,6 +292,23 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
   const [memberId, setMemberId] = useState("");
   const [memberIdError, setMemberIdError] = useState("");
   const [responsibleError, setResponsibleError] = useState("");
+  const [currentResponsible, setCurrentResponsible] =
+    useState<AdminDesignation | null>(null);
+  const [currentLoading, setCurrentLoading] = useState(false);
+  const [responsibleConfirmOpen, setResponsibleConfirmOpen] = useState(false);
+  const [responsibleConfirmError, setResponsibleConfirmError] = useState("");
+  // Guarda de identidade da consulta do responsável atual: aborta a requisição
+  // pendente ao fechar/reabrir o diálogo ou desmontar, e ignora resoluções
+  // tardias — sem isso, a resposta da comunidade A podia pousar no diálogo da
+  // comunidade B e a substituição revogaria o vínculo errado.
+  const responsibleRequestRef = useRef<AbortController | null>(null);
+
+  const cancelResponsibleRequest = useCallback(() => {
+    responsibleRequestRef.current?.abort();
+    responsibleRequestRef.current = null;
+  }, []);
+
+  useEffect(() => () => cancelResponsibleRequest(), [cancelResponsibleRequest]);
 
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [menuCommunity, setMenuCommunity] = useState<ManagedCommunity | null>(null);
@@ -347,7 +416,7 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
         return;
       }
       setFormOpen(false);
-      setFeedback({ severity: "success", message: "Comunidade salva com sucesso." });
+      setFeedback({ severity: "success", message: withNextSyncHint("Comunidade salva com sucesso.") });
       await loadCommunities();
     } catch {
       setFormError("Não foi possível salvar a comunidade.");
@@ -376,7 +445,7 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
         });
         return;
       }
-      setFeedback({ severity: "success", message: successMessage });
+      setFeedback({ severity: "success", message: withNextSyncHint(successMessage) });
       await loadCommunities();
     } catch {
       setFeedback({ severity: "error", message: errorMessage });
@@ -449,7 +518,7 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
         return;
       }
       setSealTarget(null);
-      setFeedback({ severity: "success", message: "Selo concedido com sucesso." });
+      setFeedback({ severity: "success", message: withNextSyncHint("Selo concedido com sucesso.") });
       await loadCommunities();
     } catch {
       setSealError("Não foi possível conceder o selo.");
@@ -459,13 +528,61 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
   };
 
   const openResponsible = (community: ManagedCommunity) => {
+    cancelResponsibleRequest();
+    const controller = new AbortController();
+    responsibleRequestRef.current = controller;
     setResponsibleTarget(community);
     setMemberId("");
     setMemberIdError("");
     setResponsibleError("");
+    setResponsibleConfirmError("");
+    setResponsibleConfirmOpen(false);
+    setCurrentResponsible(null);
+    setCurrentLoading(true);
+    void authFetch(
+      buildDesignationsQuery(
+        {
+          targetType: "community",
+          targetId: community.id,
+          designation: "responsible",
+          status: "active",
+        },
+        1,
+      ),
+      { signal: controller.signal },
+    )
+      .then(async (response) => {
+        if (controller.signal.aborted) return;
+        const result = await parseAuthJson<PaginatedResponse<AdminDesignation>>(
+          response,
+          (message) => {
+            if (!controller.signal.aborted) setResponsibleError(message);
+          },
+        );
+        if (controller.signal.aborted) return;
+        setCurrentResponsible(
+          result && Array.isArray(result.data) ? (result.data[0] ?? null) : null,
+        );
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setResponsibleError("Não foi possível carregar o responsável atual.");
+      })
+      .finally(() => {
+        if (responsibleRequestRef.current !== controller) return;
+        responsibleRequestRef.current = null;
+        setCurrentLoading(false);
+      });
   };
 
-  const assignResponsible = async (event: React.FormEvent<HTMLFormElement>) => {
+  const closeResponsibleDialog = () => {
+    if (saving) return;
+    cancelResponsibleRequest();
+    setCurrentLoading(false);
+    setResponsibleTarget(null);
+  };
+
+  const submitResponsible = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!responsibleTarget) return;
     if (!memberId.trim()) {
@@ -473,12 +590,34 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
       document.getElementById("responsible-member-id")?.focus();
       return;
     }
-    if (!window.confirm(`Atribuir o responsável de "${responsibleTarget.name}"?`)) return;
+    setResponsibleConfirmError("");
+    setResponsibleConfirmOpen(true);
+  };
 
+  const executeResponsibleChange = async () => {
+    if (!responsibleTarget) return;
     setSaving(true);
-    setResponsibleError("");
+    setResponsibleConfirmError("");
     try {
-      const response = await authFetch("/designations", {
+      // Substituição: revoga o vínculo ativo antes de conceder o novo —
+      // o backend rejeita dois titulares ativos para o mesmo destino (409).
+      // 404 na revogação significa que outro admin já removeu: segue.
+      if (currentResponsible) {
+        const revokeResponse = await authFetch(
+          `/designations/${currentResponsible.id}/revoke`,
+          { method: "POST" },
+        );
+        if (!revokeResponse.ok && revokeResponse.status !== 404) {
+          setResponsibleConfirmError(
+            await extractErrorMessage(
+              revokeResponse,
+              "Não foi possível revogar o responsável atual.",
+            ),
+          );
+          return;
+        }
+      }
+      const grantResponse = await authFetch("/designations", {
         method: "POST",
         body: JSON.stringify({
           memberId: memberId.trim(),
@@ -487,17 +626,23 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
           designation: "responsible",
         }),
       });
-      if (!response.ok) {
-        setResponsibleError(
-          await extractErrorMessage(response, "Não foi possível atribuir o responsável."),
+      if (!grantResponse.ok) {
+        setResponsibleConfirmError(
+          await extractErrorMessage(
+            grantResponse,
+            "Não foi possível conceder a designation.",
+          ),
         );
         return;
       }
       setResponsibleTarget(null);
-      setFeedback({ severity: "success", message: "Responsável atribuído com sucesso." });
-      await Promise.all([refreshDesignations(), loadCommunities()]);
+      setResponsibleConfirmOpen(false);
+      setFeedback({ severity: "success", message: withNextSyncHint("Responsável atualizado com sucesso.") });
+      await Promise.all([refreshDesignations(), loadCommunities(), refreshUser()]);
     } catch {
-      setResponsibleError("Não foi possível atribuir o responsável.");
+      setResponsibleConfirmError(
+        "Falha de rede. Verifique sua conexão e tente novamente.",
+      );
     } finally {
       setSaving(false);
     }
@@ -526,6 +671,7 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
           <Typography variant="body2" color="text.secondary">
             Cadastro, nível, selo e responsáveis das comunidades
           </Typography>
+          <SnapshotStatus path="/communities/index.json" />
         </Box>
         {isAdmin && (
           <Button variant="contained" onClick={openCreate}>
@@ -858,15 +1004,15 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
 
       <Dialog
         open={responsibleTarget !== null}
-        onClose={() => !saving && setResponsibleTarget(null)}
+        onClose={closeResponsibleDialog}
         fullWidth
         maxWidth="sm"
       >
-        <form onSubmit={(event) => void assignResponsible(event)} noValidate>
-          <DialogTitle>Atribuir responsável</DialogTitle>
+        <form onSubmit={(event) => submitResponsible(event)} noValidate>
+          <DialogTitle>Responsável — {responsibleTarget?.name}</DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ pt: 1 }}>
-              <Typography variant="body2" color="text.secondary">{responsibleTarget?.name}</Typography>
+              {renderResponsibleStatus(currentLoading, currentResponsible)}
               {responsibleError && <Alert severity="error">{responsibleError}</Alert>}
               <TextField
                 id="responsible-member-id"
@@ -887,13 +1033,35 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button type="button" disabled={saving} onClick={() => setResponsibleTarget(null)}>Cancelar</Button>
-            <Button type="submit" variant="contained" disabled={saving}>
-              {saving ? "Atribuindo…" : "Confirmar responsável"}
+            <Button type="button" disabled={saving} onClick={closeResponsibleDialog}>Cancelar</Button>
+            <Button type="submit" variant="contained" disabled={saving || currentLoading}>
+              {currentResponsible ? "Substituir responsável" : "Atribuir responsável"}
             </Button>
           </DialogActions>
         </form>
       </Dialog>
+
+      <ModalConfirm
+        open={responsibleConfirmOpen}
+        onClose={() => !saving && setResponsibleConfirmOpen(false)}
+        title={
+          currentResponsible
+            ? `Substituir o responsável de "${responsibleTarget?.name}"?`
+            : `Atribuir responsável de "${responsibleTarget?.name}"?`
+        }
+        description={
+          currentResponsible
+            ? `O vínculo atual de @${currentResponsible.memberHandle ?? currentResponsible.memberId} será revogado e o novo membro assumirá como responsible.`
+            : "O membro informado assumirá como responsible desta comunidade."
+        }
+        variant={currentResponsible ? "warning" : "info"}
+        confirmLabel={
+          currentResponsible ? "Confirmar substituição" : "Confirmar atribuição"
+        }
+        loading={saving}
+        error={responsibleConfirmError}
+        onConfirm={() => void executeResponsibleChange()}
+      />
 
       <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={closeRowMenu}>
         {menuCommunity && (
@@ -913,7 +1081,7 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
                 openResponsible(menuCommunity);
               }}
             >
-              Atribuir responsável
+              Responsável
             </MenuItem>
             <MenuItem
               sx={{

@@ -1,6 +1,6 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, Brackets } from 'typeorm';
+import { Repository, DataSource, Brackets, EntityManager } from 'typeorm';
 import { Account, AccountType } from './entities/account.entity';
 import { Transaction } from './entities/transaction.entity';
 
@@ -66,20 +66,75 @@ export class LedgerService {
     projectKey: string,
     defaultName: string,
     type: AccountType = AccountType.VIRTUAL_WALLET,
+    manager?: EntityManager,
   ): Promise<Account> {
-    const existing = await this.accountRepo.findOneBy({ projectKey });
+    const repo = manager ? manager.getRepository(Account) : this.accountRepo;
+    const existing = await repo.findOneBy({ projectKey });
     if (existing) return existing;
 
+    if (manager) {
+      // Dentro de uma transação, uma violação de UNIQUE aborta a transação
+      // (PostgreSQL 18) — o padrão "catch e releia" abaixo ficaria inválido.
+      // O advisory lock serializa criadores da mesma chave e garante que o
+      // re-read veja a conta commitada pela transação concorrente.
+      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        `community-account:${projectKey}`,
+      ]);
+      const afterLock = await manager
+        .getRepository(Account)
+        .findOneBy({ projectKey });
+      if (afterLock) return afterLock;
+      const created = manager.getRepository(Account).create({
+        name: defaultName,
+        type,
+        projectKey,
+      });
+      return manager.getRepository(Account).save(created);
+    }
+
     try {
-      return await this.createAccount(defaultName, type, projectKey);
+      const account = repo.create({ name: defaultName, type, projectKey });
+      return await repo.save(account);
     } catch (err: unknown) {
       // Violação de UNIQUE constraint — outra instância criou a conta simultaneamente
-      const account = await this.accountRepo.findOneBy({ projectKey });
+      const account = await repo.findOneBy({ projectKey });
       if (account) return account;
       throw err;
     }
   }
 
+  /**
+   * Trava contas com `FOR UPDATE` numa única consulta ordenada (id ASC).
+   *
+   * Todo lançamento de ledger passa por esta trava, o que serializa escritas
+   * por conta e permite que a checagem de saldo da transação chamadora leia
+   * um saldo estável (livre de TOCTOU). O PostgreSQL adquire os locks na
+   * ordem do ORDER BY, e a ordem fixa evita deadlock entre transações que
+   * travam pares de contas em direções opostas.
+   */
+  async lockAccounts(
+    manager: EntityManager,
+    accountIds: string[],
+  ): Promise<void> {
+    const uniqueSorted = [...new Set(accountIds)].sort((a, b) =>
+      a.localeCompare(b),
+    );
+    if (uniqueSorted.length === 0) return;
+    await manager
+      .createQueryBuilder(Account, 'account')
+      .setLock('pessimistic_write')
+      .where('account.id IN (:...ids)', { ids: uniqueSorted })
+      .orderBy('account.id', 'ASC')
+      .getMany();
+  }
+
+  /**
+   * Registra uma transação de dupla partida no ledger.
+   *
+   * Quando `manager` é informado, o lançamento participa da transação do
+   * chamador — um rollback nela reverte o lançamento. Sem `manager`, abre
+   * (e comita) sua própria transação, preservando o comportamento legado.
+   */
   async recordTransaction(
     sourceAccountId: string,
     destinationAccountId: string,
@@ -87,6 +142,7 @@ export class LedgerService {
     description: string,
     referenceId?: string,
     metadata?: Record<string, unknown>,
+    manager?: EntityManager,
   ) {
     if (amount <= 0) {
       throw new BadRequestException('Amount must be strictly positive');
@@ -97,9 +153,11 @@ export class LedgerService {
       );
     }
 
-    return await this.dataSource.transaction(async (manager) => {
-      const source = await manager.findOneBy(Account, { id: sourceAccountId });
-      const dest = await manager.findOneBy(Account, {
+    const run = async (em: EntityManager) => {
+      await this.lockAccounts(em, [sourceAccountId, destinationAccountId]);
+
+      const source = await em.findOneBy(Account, { id: sourceAccountId });
+      const dest = await em.findOneBy(Account, {
         id: destinationAccountId,
       });
 
@@ -107,7 +165,7 @@ export class LedgerService {
         throw new BadRequestException('Invalid account IDs provided');
       }
 
-      const tx = manager.create(Transaction, {
+      const tx = em.create(Transaction, {
         sourceAccount: source,
         destinationAccount: dest,
         amount,
@@ -116,23 +174,34 @@ export class LedgerService {
         metadata: metadata ?? null,
       });
 
-      return manager.save(tx);
-    });
+      return em.save(tx);
+    };
+
+    return manager
+      ? await run(manager)
+      : await this.dataSource.transaction(run);
   }
 
-  async getAccountBalance(accountId: string): Promise<number> {
-    const account = await this.accountRepo.findOneBy({ id: accountId });
+  async getAccountBalance(
+    accountId: string,
+    manager?: EntityManager,
+  ): Promise<number> {
+    const account = manager
+      ? await manager.findOneBy(Account, { id: accountId })
+      : await this.accountRepo.findOneBy({ id: accountId });
     if (!account) {
       throw new BadRequestException('Account not found');
     }
 
-    const { sum: credits } = await this.txRepo
+    const txRepo = manager ? manager.getRepository(Transaction) : this.txRepo;
+
+    const { sum: credits } = await txRepo
       .createQueryBuilder('tx')
       .select('SUM(tx.amount)', 'sum')
       .where('tx.destinationAccountId = :id', { id: accountId })
       .getRawOne();
 
-    const { sum: debits } = await this.txRepo
+    const { sum: debits } = await txRepo
       .createQueryBuilder('tx')
       .select('SUM(tx.amount)', 'sum')
       .where('tx.sourceAccountId = :id', { id: accountId })
@@ -281,7 +350,10 @@ export class LedgerService {
   }
 
   async getAccountByProjectKey(projectKey: string): Promise<Account | null> {
-    return this.accountRepo.findOneBy({ projectKey, type: AccountType.VIRTUAL_WALLET });
+    return this.accountRepo.findOneBy({
+      projectKey,
+      type: AccountType.VIRTUAL_WALLET,
+    });
   }
 
   async getAccounts(): Promise<Account[]> {
@@ -548,8 +620,7 @@ export class LedgerService {
       totalExpenses: Number.parseFloat(totalExpenses) || 0,
       totalTransactions: Number.parseInt(totalTransactions, 10) || 0,
       totalEventTickets: Number.parseInt(totalEventTickets, 10) || 0,
-      totalEventTicketRevenue:
-        Number.parseFloat(totalEventTicketRevenue) || 0,
+      totalEventTicketRevenue: Number.parseFloat(totalEventTicketRevenue) || 0,
       uniqueDonors,
       recentDonors,
       communityStats,

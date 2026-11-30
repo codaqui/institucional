@@ -331,6 +331,30 @@ describe('StripeService', () => {
       expect(ledgerService.recordTransaction).toHaveBeenCalled();
     });
 
+    it('propagates donation ledger failures so Stripe retries instead of acking 200', async () => {
+      txRepo.findOneBy.mockResolvedValue(null); // no duplicate
+      ledgerService.recordTransaction.mockRejectedValue(new Error('db down'));
+
+      stripeInstance.webhooks.constructEvent.mockReturnValue({
+        type: 'checkout.session.completed',
+        data: {
+          object: {
+            id: 'cs_fail_1',
+            metadata: {
+              communityId: 'tesouro-geral',
+              isSubscription: 'false',
+            },
+            amount_total: 5000,
+            payment_intent: 'pi_fail_1',
+          },
+        },
+      });
+
+      await expect(
+        service.handleWebhookEvent('sig', Buffer.from('body')),
+      ).rejects.toThrow('db down');
+    });
+
     it('should skip ledger for subscription checkout (handled by invoice)', async () => {
       stripeInstance.webhooks.constructEvent.mockReturnValue({
         type: 'checkout.session.completed',
@@ -527,6 +551,51 @@ describe('StripeService', () => {
         200,
         'stripe-pi:pi_dahlia',
       );
+    });
+
+    it('propagates renewal ledger failures so Stripe retries', async () => {
+      stripeInstance.subscriptions.retrieve.mockResolvedValue({
+        id: 'sub_dahlia',
+        metadata: { communityId: 'tesouro-geral', memberId: uuid(8) },
+      });
+      txRepo.findOneBy.mockResolvedValue(null);
+      ledgerService.recordTransaction.mockRejectedValue(new Error('db down'));
+
+      stripeInstance.webhooks.constructEvent.mockReturnValue({
+        type: 'invoice.payment_succeeded',
+        data: {
+          object: {
+            id: 'in_dahlia_fail',
+            parent: {
+              type: 'subscription_details',
+              quote_details: null,
+              subscription_details: {
+                subscription: 'sub_dahlia',
+                metadata: null,
+              },
+            },
+            amount_paid: 20000,
+            payments: {
+              object: 'list',
+              data: [
+                {
+                  id: 'inpay_1',
+                  payment: {
+                    type: 'payment_intent',
+                    payment_intent: 'pi_dahlia',
+                  },
+                },
+              ],
+            },
+          },
+        },
+      });
+
+      await expect(
+        service.handleWebhookEvent('sig', Buffer.from('body')),
+      ).rejects.toThrow('db down');
+      const clubService = (service as any).clubService;
+      expect(clubService.creditFromInvoice).not.toHaveBeenCalled();
     });
 
     it('should handle charge.refunded creating reverse transaction', async () => {
@@ -1664,7 +1733,7 @@ describe('StripeService', () => {
       },
     });
 
-    it('full refund: order → refunded, registrations refunded, quota returned, ledger reversal', async () => {
+    it('full refund: order → refunded, registrations refunded, quota returned, ledger reversal with deterministic reference', async () => {
       eventOrderRepo.findOneBy.mockResolvedValue(paidOrder());
       eventRegistrationRepo.findBy.mockResolvedValue([
         { id: uuid(61) },
@@ -1677,8 +1746,9 @@ describe('StripeService', () => {
 
       await service.handleWebhookEvent('sig', Buffer.from('body'));
 
-      expect(eventOrderRepo.save).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'refunded' }),
+      expect(eventOrderRepo.update).toHaveBeenCalledWith(
+        { id: uuid(60), status: 'paid' },
+        { status: 'refunded' },
       );
       expect(eventRegistrationRepo.update).toHaveBeenCalledWith(
         { orderId: uuid(60), status: 'confirmed' },
@@ -1689,13 +1759,13 @@ describe('StripeService', () => {
         expect.stringContaining('GREATEST'),
         [2, uuid(51)],
       );
-      // reversal da diferença (10000 - 0 já lançados)
+      // reversal com referência determinística derivada do refund real
       expect(ledgerService.recordTransaction).toHaveBeenCalledWith(
         uuid(1),
         uuid(1),
         100,
         expect.stringContaining('Estorno de ingressos'),
-        expect.stringMatching(/^event-ticket-refund:/),
+        `event-ticket-refund:${uuid(60)}:re_evt_1`,
         expect.objectContaining({
           eventId: uuid(50),
           ticketTypeId: uuid(51),
@@ -1709,35 +1779,41 @@ describe('StripeService', () => {
     it('does not duplicate ledger when admin refund already recorded the reversal', async () => {
       eventOrderRepo.findOneBy.mockResolvedValue(paidOrder());
       txRepo.find.mockResolvedValue([
-        { id: uuid(71), amount: 50 }, // R$ 50 já estornados via endpoint admin
+        {
+          id: uuid(71),
+          amount: 50,
+          referenceId: `event-ticket-refund:${uuid(60)}:re_evt_1`,
+        },
       ]);
       stripeInstance.webhooks.constructEvent.mockReturnValue(refundEvent(5000));
 
       await service.handleWebhookEvent('sig', Buffer.from('body'));
 
-      // amount_refunded (5000) - já lançado (5000) = 0 → nada a fazer
+      // refund já lançado pelo caminho admin (mesma referência) → nada a fazer
       expect(ledgerService.recordTransaction).not.toHaveBeenCalled();
       // refund parcial: order NÃO vai para refunded
-      expect(eventOrderRepo.save).not.toHaveBeenCalled();
+      expect(eventOrderRepo.update).not.toHaveBeenCalled();
     });
 
     it('records only the gap between amount_refunded and already-recorded reversals', async () => {
       eventOrderRepo.findOneBy.mockResolvedValue(paidOrder());
       eventRegistrationRepo.findBy.mockResolvedValue([{ id: uuid(61) }]);
-      txRepo.find.mockResolvedValue([{ id: uuid(71), amount: 50 }]);
+      txRepo.find.mockResolvedValue([
+        { id: uuid(71), amount: 50, referenceId: null }, // lançamento legado
+      ]);
       stripeInstance.webhooks.constructEvent.mockReturnValue(
         refundEvent(10000), // refund total, mas só R$ 50 lançados
       );
 
       await service.handleWebhookEvent('sig', Buffer.from('body'));
 
-      // gap = 10000 - 5000 = 5000 cents = R$ 50
+      // gap = 10000 - 5000 = 5000 cents = R$ 50, na referência do refund real
       expect(ledgerService.recordTransaction).toHaveBeenCalledWith(
         uuid(1),
         uuid(1),
         50,
         expect.any(String),
-        expect.stringMatching(/^event-ticket-refund:/),
+        `event-ticket-refund:${uuid(60)}:re_evt_1`,
         expect.objectContaining({
           eventId: uuid(50),
           ticketTypeId: uuid(51),
@@ -1747,9 +1823,101 @@ describe('StripeService', () => {
         }),
       );
       // refund total: order → refunded mesmo com parcial prévio
-      expect(eventOrderRepo.save).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'refunded' }),
+      expect(eventOrderRepo.update).toHaveBeenCalledWith(
+        { id: uuid(60), status: 'paid' },
+        { status: 'refunded' },
       );
+    });
+
+    it('webhook-first: skips refunds already recorded under the deterministic reference and records only the remaining ones', async () => {
+      eventOrderRepo.findOneBy.mockResolvedValue(paidOrder());
+      eventRegistrationRepo.findBy.mockResolvedValue([]);
+      txRepo.find.mockResolvedValue([
+        {
+          id: uuid(71),
+          amount: 100,
+          referenceId: `event-ticket-refund:${uuid(60)}:re_evt_1`,
+        },
+      ]);
+      stripeInstance.webhooks.constructEvent.mockReturnValue({
+        type: 'charge.refunded',
+        data: {
+          object: {
+            id: 'ch_evt_123',
+            payment_intent: 'pi_evt_123',
+            amount_refunded: 15000,
+            refunds: {
+              data: [
+                { id: 're_evt_1', amount: 10000 },
+                { id: 're_evt_2', amount: 5000 },
+              ],
+            },
+          },
+        },
+      });
+
+      await service.handleWebhookEvent('sig', Buffer.from('body'));
+
+      expect(ledgerService.recordTransaction).toHaveBeenCalledTimes(1);
+      expect(ledgerService.recordTransaction).toHaveBeenCalledWith(
+        uuid(1),
+        uuid(1),
+        50,
+        expect.any(String),
+        `event-ticket-refund:${uuid(60)}:re_evt_2`,
+        expect.any(Object),
+      );
+    });
+
+    it('records residual gap under the charge identity when the refund object is missing from the payload', async () => {
+      eventOrderRepo.findOneBy.mockResolvedValue(paidOrder());
+      eventRegistrationRepo.findBy.mockResolvedValue([]);
+      txRepo.find.mockResolvedValue([
+        {
+          id: uuid(71),
+          amount: 100,
+          referenceId: `event-ticket-refund:${uuid(60)}:re_evt_1`,
+        },
+      ]);
+      stripeInstance.webhooks.constructEvent.mockReturnValue({
+        type: 'charge.refunded',
+        data: {
+          object: {
+            id: 'ch_evt_123',
+            payment_intent: 'pi_evt_123',
+            amount_refunded: 15000,
+            refunds: { data: [{ id: 're_evt_1', amount: 10000 }] },
+          },
+        },
+      });
+
+      await service.handleWebhookEvent('sig', Buffer.from('body'));
+
+      // residual de R$ 50 sem refund correspondente no payload → identidade
+      // determinística por charge (idempotente entre retries)
+      expect(ledgerService.recordTransaction).toHaveBeenCalledTimes(1);
+      expect(ledgerService.recordTransaction).toHaveBeenCalledWith(
+        uuid(1),
+        uuid(1),
+        50,
+        expect.any(String),
+        `event-ticket-refund:${uuid(60)}:charge:ch_evt_123`,
+        expect.any(Object),
+      );
+    });
+
+    it('propagates ledger failures on event-ticket reversals so Stripe retries', async () => {
+      eventOrderRepo.findOneBy.mockResolvedValue(paidOrder());
+      eventRegistrationRepo.findBy.mockResolvedValue([]);
+      txRepo.find.mockResolvedValue([]);
+      ledgerService.recordTransaction.mockRejectedValue(new Error('db down'));
+      stripeInstance.webhooks.constructEvent.mockReturnValue(
+        refundEvent(10000),
+      );
+
+      await expect(
+        service.handleWebhookEvent('sig', Buffer.from('body')),
+      ).rejects.toThrow('db down');
     });
 
     it('falls through to donation flow when payment intent has no event order', async () => {
@@ -1872,16 +2040,43 @@ describe('StripeService', () => {
     });
 
     it('creates full refund without amount and partial with amount', async () => {
+      stripeInstance.refunds.create.mockResolvedValue({ id: 're_full' });
       await service.createEventTicketRefund('pi_1');
-      expect(stripeInstance.refunds.create).toHaveBeenCalledWith({
-        payment_intent: 'pi_1',
-      });
+      expect(stripeInstance.refunds.create).toHaveBeenCalledWith(
+        {
+          payment_intent: 'pi_1',
+        },
+        undefined,
+      );
 
+      stripeInstance.refunds.create.mockResolvedValue({ id: 're_partial' });
       await service.createEventTicketRefund('pi_1', 2500);
-      expect(stripeInstance.refunds.create).toHaveBeenCalledWith({
-        payment_intent: 'pi_1',
-        amount: 2500,
-      });
+      expect(stripeInstance.refunds.create).toHaveBeenCalledWith(
+        {
+          payment_intent: 'pi_1',
+          amount: 2500,
+        },
+        undefined,
+      );
+    });
+
+    it('forwards a stable idempotency key and returns the created refund', async () => {
+      stripeInstance.refunds.create.mockResolvedValue({ id: 're_keyed' });
+
+      const refund = await service.createEventTicketRefund(
+        'pi_1',
+        2500,
+        'event-refund:order-1:abc123',
+      );
+
+      expect(refund).toEqual({ id: 're_keyed' });
+      expect(stripeInstance.refunds.create).toHaveBeenCalledWith(
+        {
+          payment_intent: 'pi_1',
+          amount: 2500,
+        },
+        { idempotencyKey: 'event-refund:order-1:abc123' },
+      );
     });
 
     it('creates an embedded checkout session returning clientSecret', async () => {
@@ -2537,10 +2732,11 @@ describe('StripeService', () => {
       expect(ledgerService.recordTransaction).not.toHaveBeenCalled();
     });
 
-    it('catches ledger errors per refund (webhook still acked)', async () => {
+    it('propagates ledger errors so Stripe retries the refund later', async () => {
       eventOrderRepo.findOneBy.mockResolvedValue(null);
       txRepo.findOne.mockResolvedValue({
         id: 'tx-original',
+        referenceId: 'pi_ledger_err',
         sourceAccount: { id: 'acc-stripe', name: 'Stripe' },
         destinationAccount: { id: 'acc-community', name: 'Comunidade' },
       });
@@ -2555,12 +2751,9 @@ describe('StripeService', () => {
         }),
       );
 
-      const result = await service.handleWebhookEvent(
-        'sig',
-        Buffer.from('body'),
-      );
-
-      expect(result).toEqual({ received: true });
+      await expect(
+        service.handleWebhookEvent('sig', Buffer.from('body')),
+      ).rejects.toThrow('db down');
     });
   });
 
@@ -2706,7 +2899,7 @@ describe('StripeService', () => {
       expect(ledgerService.recordTransaction).toHaveBeenCalled();
     });
 
-    it('catches ledger errors on event ticket refund reconciliation', async () => {
+    it('propagates ledger errors on event ticket refund reconciliation so Stripe retries', async () => {
       eventOrderRepo.findOneBy.mockResolvedValue({
         id: uuid(60),
         eventId: uuid(50),
@@ -2733,15 +2926,14 @@ describe('StripeService', () => {
         },
       });
 
-      const result = await service.handleWebhookEvent(
-        'sig',
-        Buffer.from('body'),
-      );
-
-      expect(result).toEqual({ received: true });
-      // Order marcada como refunded antes da falha do ledger
-      expect(eventOrderRepo.save).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'refunded' }),
+      await expect(
+        service.handleWebhookEvent('sig', Buffer.from('body')),
+      ).rejects.toThrow('db down');
+      // Order ainda marcada como refunded (efeitos idempotentes do retry);
+      // a transição usa UPDATE condicional, não save de entidade stale
+      expect(eventOrderRepo.update).toHaveBeenCalledWith(
+        { id: uuid(60), status: 'paid' },
+        { status: 'refunded' },
       );
     });
   });

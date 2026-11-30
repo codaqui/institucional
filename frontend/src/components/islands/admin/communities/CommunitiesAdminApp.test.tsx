@@ -1,13 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithMui } from "../../../../test/render-mui";
-import { jsonResponse } from "../../../../test/http-mock";
+import { jsonResponse, useFetchMock } from "../../../../test/http-mock";
 import CommunitiesAdminApp from "./CommunitiesAdminApp";
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
 
 const mocks = vi.hoisted(() => ({
   authFetch: vi.fn(),
   refreshDesignations: vi.fn(),
+  refreshUser: vi.fn(),
   isAdmin: true,
   designations: [] as Array<Record<string, unknown>>,
 }));
@@ -26,17 +35,23 @@ vi.mock("../../../../lib/use-auth", () => ({
       roles: ["admin"],
     },
     authFetch: mocks.authFetch,
+    refreshUser: mocks.refreshUser,
   }),
 }));
 
-vi.mock("../../../../lib/use-designations", () => ({
-  useMyDesignations: () => ({
-    data: mocks.designations,
-    loading: false,
-    error: "",
-    refresh: mocks.refreshDesignations,
-  }),
-}));
+vi.mock("../../../../lib/use-designations", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../../../lib/use-designations")>();
+  return {
+    ...actual,
+    useMyDesignations: () => ({
+      data: mocks.designations,
+      loading: false,
+      error: "",
+      refresh: mocks.refreshDesignations,
+    }),
+  };
+});
 
 const community = {
   id: "a9e2ac1f-0a70-4f1f-a4aa-c9756b2f7901",
@@ -80,18 +95,104 @@ function lastCall(path: string, method = "GET") {
   );
 }
 
+type TestUser = ReturnType<typeof userEvent.setup>;
+
+/** Aviso exibido após mutações que dependem da sincronização do snapshot. */
+async function expectSnapshotSyncNotice() {
+  expect(
+    await screen.findByText(/próxima sincronização do snapshot público/i),
+  ).toBeInTheDocument();
+}
+
+/** Renderiza o app, executa a ação e confere o aviso de sincronização. */
+async function expectSnapshotSyncAfter(
+  action: (user: TestUser) => Promise<void>,
+) {
+  const user = userEvent.setup();
+  renderWithMui(<CommunitiesAdminApp />);
+  await action(user);
+  await expectSnapshotSyncNotice();
+}
+
+/** Fluxo de atribuição quando a comunidade não tem responsável ativo. */
+async function assignResponsible(user: TestUser, memberId: string) {
+  await user.click(await screen.findByRole("button", { name: "Mais ações" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Responsável" }));
+  expect(await screen.findByText(/Nenhum responsável ativo/i)).toBeInTheDocument();
+  await user.type(screen.getByLabelText(/ID do membro/), memberId);
+  await user.click(screen.getByRole("button", { name: "Atribuir responsável" }));
+  await user.click(await screen.findByRole("button", { name: "Confirmar atribuição" }));
+}
+
+/** Vínculo ativo de responsável usado nos cenários de substituição. */
+function currentResponsible() {
+  return {
+    id: "d-current",
+    memberId: "m-old",
+    memberHandle: "old",
+    memberName: "Old Responsible",
+    targetType: "community",
+    targetId: community.id,
+    targetKey: null,
+    designation: "responsible",
+    status: "active",
+    appointedById: "admin-1",
+    confirmedById: "admin-1",
+    confirmedAt: "2026-11-01T12:00:00.000Z",
+    endedAt: null,
+    createdAt: "2026-11-01T12:00:00.000Z",
+  };
+}
+
+/**
+ * Mock dos cenários de substituição de responsável: lista com o vínculo
+ * atual, revogação bem-sucedida e resposta do grant delegada ao teste.
+ */
+function mockResponsibleReplacement(
+  onGrant: (path: string, init?: RequestInit) => Response,
+) {
+  const current = currentResponsible();
+  mocks.authFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path.startsWith("/communities/manage") && !init?.method) {
+      return manageResponse();
+    }
+    if (path.startsWith("/designations?")) {
+      return jsonResponse({ data: [current], total: 1, page: 1, totalPages: 1 });
+    }
+    if (path === "/designations/d-current/revoke" && init?.method === "POST") {
+      return jsonResponse({ ...current, status: "removed" }, { status: 201 });
+    }
+    return onGrant(path, init);
+  });
+}
+
+/** Preenche o novo membro e avança para a confirmação da substituição. */
+async function submitResponsibleReplacement(user: TestUser, memberId: string) {
+  await user.type(screen.getByLabelText(/ID do membro/), memberId);
+  await user.click(screen.getByRole("button", { name: "Substituir responsável" }));
+}
+
 describe("CommunitiesAdminApp", () => {
+  const fetchMock = useFetchMock();
+
   beforeEach(() => {
     mocks.isAdmin = true;
     mocks.designations = [];
     mocks.authFetch.mockReset();
     mocks.refreshDesignations.mockReset().mockResolvedValue(undefined);
+    mocks.refreshUser.mockReset().mockResolvedValue(undefined);
     mocks.authFetch.mockImplementation(async (path: string, init?: RequestInit) => {
       if (path.startsWith("/communities/manage") && !init?.method) {
         return manageResponse();
       }
       return jsonResponse(community, { status: init?.method === "POST" ? 201 : 200 });
     });
+    fetchMock.current.mockResolvedValue(
+      jsonResponse({
+        generatedAt: "2026-11-26T03:07:00.000Z",
+        communities: [],
+      }),
+    );
     vi.spyOn(window, "confirm").mockReturnValue(true);
   });
 
@@ -152,13 +253,13 @@ describe("CommunitiesAdminApp", () => {
     expect(screen.getByRole("button", { name: "Conceder selo" })).toBeInTheDocument();
 
     expect(screen.queryByRole("menuitem", { name: "Tornar integrada" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Atribuir responsável" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Responsável" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Excluir" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Mais ações" }));
 
     expect(await screen.findByRole("menuitem", { name: "Tornar integrada" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Atribuir responsável" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Responsável" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Excluir" })).toBeInTheDocument();
   });
 
@@ -206,7 +307,7 @@ describe("CommunitiesAdminApp", () => {
     expect(screen.getByLabelText(/Slug/)).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Nova comunidade" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Conceder selo" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Atribuir responsável" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Responsável" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Excluir" })).not.toBeInTheDocument();
 
     await user.clear(screen.getByLabelText(/Nome da comunidade/));
@@ -232,9 +333,48 @@ describe("CommunitiesAdminApp", () => {
 
       await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
       expect(mocks.authFetch).not.toHaveBeenCalled();
+      // acesso restrito não busca o status do snapshot público indevidamente
+      expect(fetchMock.current).not.toHaveBeenCalledWith("/communities/index.json");
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("mostra a data do snapshot público de comunidades a partir do generatedAt", async () => {
+    renderWithMui(<CommunitiesAdminApp />);
+
+    expect(await screen.findByText(/Conteúdo público atualizado em/)).toHaveTextContent(
+      "26 de novembro de 2026",
+    );
+    expect(fetchMock.current).toHaveBeenCalledWith("/communities/index.json");
+  });
+
+  it("informa a próxima sincronização ao salvar o perfil da comunidade", async () => {
+    await expectSnapshotSyncAfter(async (user) => {
+      await user.click(await screen.findByRole("button", { name: "Editar" }));
+      await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+    });
+  });
+
+  it("informa a próxima sincronização ao alterar o nível da comunidade", async () => {
+    await expectSnapshotSyncAfter(async (user) => {
+      await user.click(await screen.findByRole("button", { name: "Mais ações" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Tornar integrada" }));
+    });
+  });
+
+  it("informa a próxima sincronização ao conceder o selo", async () => {
+    await expectSnapshotSyncAfter(async (user) => {
+      await user.click(await screen.findByRole("button", { name: "Conceder selo" }));
+      await user.type(screen.getByLabelText(/Notas da avaliação/), "Governança revisada.");
+      await user.click(screen.getByRole("button", { name: "Confirmar concessão" }));
+    });
+  });
+
+  it("informa a próxima sincronização ao atualizar o responsável", async () => {
+    await expectSnapshotSyncAfter(async (user) => {
+      await assignResponsible(user, "f5f7a67c-b0b1-487f-b45d-f189e1dc65cf");
+    });
   });
 
   it("creates a community with validated required fields", async () => {
@@ -323,19 +463,13 @@ describe("CommunitiesAdminApp", () => {
     });
   });
 
-  it("assigns a responsible member through designations", async () => {
+  it("assigns a responsible member when none is active", async () => {
     const user = userEvent.setup();
     renderWithMui(<CommunitiesAdminApp />);
-    await user.click(await screen.findByRole("button", { name: "Mais ações" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Atribuir responsável" }));
-
-    await user.type(
-      screen.getByLabelText(/ID do membro/),
-      "f5f7a67c-b0b1-487f-b45d-f189e1dc65cf",
-    );
-    await user.click(screen.getByRole("button", { name: "Confirmar responsável" }));
+    await assignResponsible(user, "f5f7a67c-b0b1-487f-b45d-f189e1dc65cf");
 
     await waitFor(() => expect(mocks.refreshDesignations).toHaveBeenCalled());
+    expect(mocks.refreshUser).toHaveBeenCalled();
     const call = lastCall("/designations", "POST");
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({
       memberId: "f5f7a67c-b0b1-487f-b45d-f189e1dc65cf",
@@ -343,6 +477,218 @@ describe("CommunitiesAdminApp", () => {
       targetId: community.id,
       designation: "responsible",
     });
+  });
+
+  it("replaces the active responsible revoking the current designation first", async () => {
+    mockResponsibleReplacement((path, init) =>
+      path === "/designations" && init?.method === "POST"
+        ? jsonResponse(
+            { ...currentResponsible(), id: "d-new", memberId: "m-new" },
+            { status: 201 },
+          )
+        : jsonResponse(community),
+    );
+    const user = userEvent.setup();
+    renderWithMui(<CommunitiesAdminApp />);
+    await user.click(await screen.findByRole("button", { name: "Mais ações" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Responsável" }));
+
+    expect(await screen.findByText("@old")).toBeInTheDocument();
+    await submitResponsibleReplacement(user, "44444444-4444-4444-8444-444444444444");
+    expect(
+      await screen.findByText(/O vínculo atual de @old será revogado/i),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Confirmar substituição" }));
+
+    await waitFor(() => expect(lastCall("/designations", "POST")).toBeDefined());
+    expect(lastCall("/designations/d-current/revoke", "POST")).toBeDefined();
+    const order = mocks.authFetch.mock.calls.map(
+      ([url, init]) => `${init?.method ?? "GET"} ${url}`,
+    );
+    expect(order.indexOf("POST /designations/d-current/revoke")).toBeLessThan(
+      order.indexOf("POST /designations"),
+    );
+    expect(mocks.refreshUser).toHaveBeenCalled();
+    expect(
+      await screen.findByText(/Responsável atualizado com sucesso/i),
+    ).toBeInTheDocument();
+  });
+
+  it("surfaces a 409 grant conflict while replacing without losing the form", async () => {
+    mockResponsibleReplacement(() =>
+      jsonResponse(
+        { message: "Já existe uma designação ativa para este destino." },
+        { status: 409 },
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithMui(<CommunitiesAdminApp />);
+    await user.click(await screen.findByRole("button", { name: "Mais ações" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Responsável" }));
+
+    await screen.findByText("@old");
+    await submitResponsibleReplacement(user, "44444444-4444-4444-8444-444444444444");
+    await user.click(await screen.findByRole("button", { name: "Confirmar substituição" }));
+
+    expect(
+      await screen.findByText("Já existe uma designação ativa para este destino."),
+    ).toBeInTheDocument();
+    // O diálogo permanece aberto para retry com o formulário preservado.
+    expect(screen.getByLabelText(/ID do membro/)).toHaveValue(
+      "44444444-4444-4444-8444-444444444444",
+    );
+  });
+
+  it("ignora a resposta antiga de outra comunidade antes de revogar", async () => {
+    const communityB = {
+      ...community,
+      id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      slug: "elasnocodigo",
+      name: "Elas no Código",
+    };
+    const pendingA = deferred<Response>();
+    const responsibleB = {
+      id: "d-b",
+      memberId: "m-b",
+      memberHandle: "old-b",
+      memberName: "Responsible B",
+      targetType: "community",
+      targetId: communityB.id,
+      targetKey: null,
+      designation: "responsible",
+      status: "active",
+      appointedById: "admin-1",
+      confirmedById: "admin-1",
+      confirmedAt: "2026-11-01T12:00:00.000Z",
+      endedAt: null,
+      createdAt: "2026-11-01T12:00:00.000Z",
+    };
+    mocks.authFetch.mockImplementation((path: string, init?: RequestInit) => {
+      if (path.startsWith("/communities/manage") && !init?.method) {
+        return Promise.resolve(
+          jsonResponse({
+            data: [community, communityB],
+            total: 2,
+            page: 1,
+            totalPages: 1,
+          }),
+        );
+      }
+      if (path.startsWith("/designations?")) {
+        if (path.includes(`targetId=${community.id}`)) return pendingA.promise;
+        return Promise.resolve(
+          jsonResponse({ data: [responsibleB], total: 1, page: 1, totalPages: 1 }),
+        );
+      }
+      if (path === "/designations/d-b/revoke" && init?.method === "POST") {
+        return Promise.resolve(jsonResponse({ ...responsibleB, status: "removed" }, { status: 201 }));
+      }
+      if (path === "/designations/d-a/revoke" && init?.method === "POST") {
+        return Promise.resolve(jsonResponse({ message: "revogação indevida" }, { status: 500 }));
+      }
+      if (path === "/designations" && init?.method === "POST") {
+        return Promise.resolve(jsonResponse({ ...responsibleB, id: "d-new" }, { status: 201 }));
+      }
+      return Promise.resolve(jsonResponse(community));
+    });
+    const user = userEvent.setup();
+    renderWithMui(<CommunitiesAdminApp />);
+
+    // Abre o diálogo da comunidade A e deixa a consulta pendente.
+    await user.click((await screen.findAllByRole("button", { name: "Mais ações" }))[0]);
+    await user.click(await screen.findByRole("menuitem", { name: "Responsável" }));
+    expect(await screen.findByText(/Carregando responsável atual/i)).toBeInTheDocument();
+
+    // Fecha A (a consulta deve ser abortada) e abre B, que resolve normalmente.
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+    await user.click((await screen.findAllByRole("button", { name: "Mais ações" }))[1]);
+    await user.click(await screen.findByRole("menuitem", { name: "Responsável" }));
+    expect(await screen.findByText("@old-b")).toBeInTheDocument();
+
+    const callA = mocks.authFetch.mock.calls.find(
+      ([path]) =>
+        String(path).startsWith("/designations?") &&
+        String(path).includes(`targetId=${community.id}`),
+    );
+    expect((callA?.[1] as RequestInit | undefined)?.signal?.aborted).toBe(true);
+
+    // A resolve tarde: não pode contaminar o diálogo de B.
+    await act(async () => {
+      pendingA.resolve(
+        jsonResponse({
+          data: [
+            {
+              id: "d-a",
+              memberId: "m-a",
+              memberHandle: "old-a",
+              memberName: "Responsible A",
+              targetType: "community",
+              targetId: community.id,
+              targetKey: null,
+              designation: "responsible",
+              status: "active",
+              appointedById: "admin-1",
+              confirmedById: null,
+              confirmedAt: null,
+              endedAt: null,
+              createdAt: "2026-11-01T12:00:00.000Z",
+            },
+          ],
+          total: 1,
+          page: 1,
+          totalPages: 1,
+        }),
+      );
+      await pendingA.promise;
+    });
+    await act(async () => {});
+
+    expect(await screen.findByText("@old-b")).toBeInTheDocument();
+    expect(screen.queryByText("@old-a")).not.toBeInTheDocument();
+
+    // Confirmar a substituição revoga o vínculo de B — nunca o de A.
+    await submitResponsibleReplacement(user, "44444444-4444-4444-8444-444444444444");
+    await user.click(await screen.findByRole("button", { name: "Confirmar substituição" }));
+
+    await waitFor(() => expect(lastCall("/designations", "POST")).toBeDefined());
+    expect(lastCall("/designations/d-b/revoke", "POST")).toBeDefined();
+    expect(lastCall("/designations/d-a/revoke", "POST")).toBeUndefined();
+    expect(JSON.parse(String(lastCall("/designations", "POST")?.[1]?.body))).toMatchObject({
+      targetId: communityB.id,
+      designation: "responsible",
+    });
+  });
+
+  it("cancela a consulta pendente ao desmontar sem vazar estado", async () => {
+    const pendingA = deferred<Response>();
+    mocks.authFetch.mockImplementation((path: string, init?: RequestInit) => {
+      if (path.startsWith("/communities/manage") && !init?.method) {
+        return Promise.resolve(manageResponse());
+      }
+      if (path.startsWith("/designations?")) return pendingA.promise;
+      return Promise.resolve(jsonResponse(community));
+    });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const user = userEvent.setup();
+    const { unmount } = renderWithMui(<CommunitiesAdminApp />);
+
+    await user.click(await screen.findByRole("button", { name: "Mais ações" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Responsável" }));
+    expect(await screen.findByText(/Carregando responsável atual/i)).toBeInTheDocument();
+
+    const pendingCall = mocks.authFetch.mock.calls.find(([path]) =>
+      String(path).startsWith("/designations?"),
+    );
+    unmount();
+
+    // O sinal de aborto foi entregue ao fetch; a resposta tardia é ignorada.
+    expect((pendingCall?.[1] as RequestInit | undefined)?.signal?.aborted).toBe(true);
+    await act(async () => {
+      pendingA.resolve(jsonResponse({ data: [], total: 0, page: 1, totalPages: 0 }));
+      await pendingA.promise;
+    });
+    await act(async () => {});
+    expect(consoleError).not.toHaveBeenCalled();
   });
 
   it("clears optional fields explicitly with null when editing", async () => {

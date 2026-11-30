@@ -8,9 +8,9 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, In, IsNull, LessThan, MoreThan, Repository, SelectQueryBuilder } from 'typeorm';
-import { randomUUID } from 'node:crypto';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { DataSource, EntityManager, In, IsNull, LessThan, MoreThan, Repository, SelectQueryBuilder } from 'typeorm';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   ManagedEvent,
   ManagedEventStatus,
@@ -30,7 +30,7 @@ import { Member, MemberRole } from '../members/entities/member.entity';
 import { Institution } from '../entities/entities/institution.entity';
 import { DesignationsService } from '../designations/designations.service';
 import { resolveProfileVisibility } from '../members/profile-visibility';
-import { StripeService } from '../stripe/stripe.service';
+import { StripeService, eventTicketRefundReferenceId } from '../stripe/stripe.service';
 import { LedgerService } from '../ledger/ledger.service';
 import { AccountType } from '../ledger/entities/account.entity';
 import { Transaction } from '../ledger/entities/transaction.entity';
@@ -202,6 +202,7 @@ export class EventsService {
     private readonly eventOverridesService: EventOverridesService,
     private readonly reimbursementsService: ReimbursementsService,
     private readonly hoursService: HoursService,
+    @InjectDataSource() private readonly dataSource: DataSource,
     @Optional()
     @InjectRepository(Institution)
     private readonly institutionRepo?: Repository<Institution>,
@@ -255,8 +256,10 @@ export class EventsService {
     permissionMessage: string,
   ): Promise<void> {
     if (registration.eventId) {
-      const allowed = EventsService.canManageAll(user) || !!user.roles?.includes(MemberRole.EVENT_CHECKER) ||
-        await this.isStaff(registration.eventId, user.sub, [EventStaffRole.HOST, EventStaffRole.CHECKER]);
+      // ROLES.md §4/§5: concessão manual e convites de certificado são
+      // organizer/admin globais ou staff host — nunca checker/finance.
+      const allowed = EventsService.canManageAll(user) ||
+        await this.isStaff(registration.eventId, user.sub, [EventStaffRole.HOST]);
       if (!allowed) throw new ForbiddenException(permissionMessage);
       return;
     }
@@ -329,6 +332,61 @@ export class EventsService {
     if (EventsService.canViewEventGlobally(user)) return;
     if (await this.isStaff(eventId, user.sub)) return;
     throw new ForbiddenException('Sem permissão para este evento.');
+  }
+
+  /** Lista de inscritos (ROLES.md §4): admin/organizer e staff host/checker. */
+  private async assertCanViewRegistrations(
+    user: JwtPayload,
+    eventId: string,
+  ): Promise<void> {
+    if (EventsService.canManageAll(user)) return;
+    if (
+      await this.isStaff(eventId, user.sub, [
+        EventStaffRole.HOST,
+        EventStaffRole.CHECKER,
+      ])
+    )
+      return;
+    throw new ForbiddenException(
+      'Sem permissão para a lista de inscritos deste evento.',
+    );
+  }
+
+  /** Pedidos de ingressos (ROLES.md §4): admin/organizer, event_finance global
+   * e staff host/finance do evento. */
+  private async assertCanViewOrders(
+    user: JwtPayload,
+    eventId: string,
+  ): Promise<void> {
+    if (EventsService.canViewEventGlobally(user)) return;
+    if (
+      await this.isStaff(eventId, user.sub, [
+        EventStaffRole.HOST,
+        EventStaffRole.FINANCE,
+      ])
+    )
+      return;
+    throw new ForbiddenException('Sem permissão para os pedidos deste evento.');
+  }
+
+  /** Transparência completa do evento (ROLES.md §4): admin/organizer e
+   * event_finance global — staff nenhum. */
+  private static assertCanViewEventLedger(user: JwtPayload): void {
+    if (EventsService.canViewEventGlobally(user)) return;
+    throw new ForbiddenException('Sem permissão para o caixa deste evento.');
+  }
+
+  /** Despesa/reembolso do evento (CODE_MANUAL 1.1/2.5): admin/organizer e
+   * staff host. */
+  private async assertCanManageEventExpenses(
+    user: JwtPayload,
+    eventId: string,
+  ): Promise<void> {
+    if (EventsService.canManageAll(user)) return;
+    if (await this.isStaff(eventId, user.sub, [EventStaffRole.HOST])) return;
+    throw new ForbiddenException(
+      'Sem permissão para lançar despesas deste evento.',
+    );
   }
 
   private async assertCanEditEvent(
@@ -749,7 +807,11 @@ export class EventsService {
    *
    * A flag `canUseList` indica se o usuário pode ver a lista de inscritos e
    * buscar manualmente (admin/organizer/staff host/checker/owner/ativador);
-   * caso contrário, fica restrito ao scanner de QR Code.
+   * caso contrário, fica restrito ao scanner de QR Code. A flag
+   * `canCheckin` indica quem opera o scanner (manager/checker global/staff
+   * host/checker) — staff finance não faz check-in. A flag
+   * `canManageCertificates` indica quem concede certificado/convida
+   * (admin/organizer/staff host/owner/ativador), conforme ROLES.md §4/§5.
    */
   async getCheckinScope(user: JwtPayload): Promise<{
     managed: Array<{
@@ -758,12 +820,16 @@ export class EventsService {
       startAt: string;
       status: string;
       canUseList: boolean;
+      canManageCertificates: boolean;
+      /** Scanner de check-in (ROLES.md §4): manager/checker global/staff host/checker. */
+      canCheckin: boolean;
     }>;
     external: Array<{
       eventKey: string;
       title: string | null;
       features: string[];
       canUseList: boolean;
+      canManageCertificates: boolean;
     }>;
   }> {
     const isManager = EventsService.canManageAll(user);
@@ -795,12 +861,25 @@ export class EventsService {
         isManager ||
         staffRole === EventStaffRole.HOST ||
         staffRole === EventStaffRole.CHECKER;
+      // Certificados manuais/convites (ROLES.md §4/§5): organizer/admin e
+      // staff host — checker global/staff seguem apenas com o scanner/lista.
+      const canManageCertificates =
+        isManager || staffRole === EventStaffRole.HOST;
+      // Scanner (ROLES.md §4): manager, checker global e staff host/checker.
+      // Staff finance fica fora do check-in (só relatório financeiro).
+      const canCheckin =
+        isManager ||
+        isGlobalChecker ||
+        staffRole === EventStaffRole.HOST ||
+        staffRole === EventStaffRole.CHECKER;
       return {
         id: e.id,
         title: e.title,
         startAt: new Date(e.startAt).toISOString(),
         status: e.status,
         canUseList,
+        canManageCertificates,
+        canCheckin,
       };
     });
 
@@ -829,6 +908,8 @@ export class EventsService {
           title: a.title ?? null,
           features: a.features,
           canUseList,
+          // Externo: mesmo escopo do manager (owner/ativador/admin).
+          canManageCertificates: canUseList,
         };
       })
       .filter(
@@ -1731,25 +1812,6 @@ export class EventsService {
 
   // ── Refund (admin | event_finance) ────────────────────────────────────────
 
-  private async findRefundableOrder(
-    orderId: string,
-  ): Promise<EventOrder & { stripePaymentIntentId: string }> {
-    const order = await this.orderRepo.findOneBy({ id: orderId });
-    if (!order) throw new NotFoundException('Pedido não encontrado.');
-    if (order.status !== OrderStatus.PAID) {
-      throw new BadRequestException(
-        'Somente pedidos pagos podem ser estornados.',
-      );
-    }
-    if (!order.stripePaymentIntentId) {
-      throw new BadRequestException('Pedido sem payment intent vinculado.');
-    }
-    if (!order.eventId && !order.externalActivationId) {
-      throw new BadRequestException('Pedido sem evento vinculado.');
-    }
-    return order as EventOrder & { stripePaymentIntentId: string };
-  }
-
   private resolveRefundUnitCents(
     order: EventOrder,
     ticketType: TicketType | null,
@@ -1776,11 +1838,22 @@ export class EventsService {
     return targets;
   }
 
+  /**
+   * Reversal no ledger (comunidade → conta externa Stripe) com referência
+   * determinística derivada do refund Stripe real
+   * (`event-ticket-refund:<orderId>:<refundId>`) — a MESMA referência usada
+   * pelo webhook `charge.refunded`, garantindo convergência exactly-once
+   * entre os caminhos admin-first e webhook-first.
+   *
+   * Idempotência: pré-checa a referência e trata 23505 como "já registrado"
+   * (o webhook pode ter vencido a corrida), sem lançar duplicata.
+   */
   private async recordEventTicketRefund(
     order: EventOrder,
     amountCents: number,
+    refundId: string,
+    manager: EntityManager,
   ) {
-    // Reversal no ledger (comunidade → conta externa Stripe)
     const event = order.eventId
       ? await this.eventRepo.findOneBy({ id: order.eventId })
       : null;
@@ -1791,31 +1864,66 @@ export class EventsService {
       event?.communityProjectKey ??
       activation?.communityProjectKey ??
       'tesouro-geral';
+    const referenceId = eventTicketRefundReferenceId(order.id, refundId);
+    const existing = await manager
+      .getRepository(Transaction)
+      .findOneBy({ referenceId });
+    if (existing) {
+      this.logger.debug(
+        `Estorno ${referenceId} já registrado por outro caminho — ignorando.`,
+      );
+      return { event, activation };
+    }
     const stripeIncomeAccount =
       await this.ledgerService.getOrCreateCommunityAccount(
         'stripe_income',
         'Stripe Income (External)',
         AccountType.EXTERNAL,
+        manager,
       );
     const communityAccount =
       await this.ledgerService.getOrCreateCommunityAccount(
         communityProjectKey,
         `Comunidade: ${communityProjectKey}`,
+        AccountType.VIRTUAL_WALLET,
+        manager,
       );
-    await this.ledgerService.recordTransaction(
-      communityAccount.id,
-      stripeIncomeAccount.id,
-      amountCents / 100,
-      `Estorno de ingressos — ${event?.title ?? activation?.title ?? order.eventId ?? order.externalActivationId}`,
-      `event-ticket-refund:${order.id}:${Date.now()}`,
-      {
-        eventId: order.eventId ?? undefined,
-        ticketTypeId: order.ticketTypeId,
-        orderId: order.id,
-        communityProjectKey,
-        externalActivationId: order.externalActivationId ?? undefined,
-      },
-    );
+    try {
+      await this.ledgerService.recordTransaction(
+        communityAccount.id,
+        stripeIncomeAccount.id,
+        amountCents / 100,
+        `Estorno de ingressos — ${event?.title ?? activation?.title ?? order.eventId ?? order.externalActivationId} (refund ${refundId})`,
+        referenceId,
+        {
+          eventId: order.eventId ?? undefined,
+          ticketTypeId: order.ticketTypeId,
+          orderId: order.id,
+          communityProjectKey,
+          externalActivationId: order.externalActivationId ?? undefined,
+        },
+        manager,
+      );
+    } catch (error: unknown) {
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        (error as { code?: string }).code === '23505'
+      ) {
+        // Outro caminho (webhook) commitou o mesmo refund entre o pré-check e
+        // o INSERT. NÃO podemos "engolir": no PostgreSQL a violação unique
+        // ABORTA a transação inteira — o commit vira rollback e os efeitos
+        // locais (registrations/quota/order) desapareceriam silenciosamente
+        // com um 200. Propagar para o endpoint falhar e o retry com a mesma
+        // idempotency key converger (pré-check passa, efeitos re-aplicam).
+        this.logger.warn(
+          `Conflito de estorno ${referenceId}: refund registrado concorrentemente — ` +
+            'transação abortada; o retry com a mesma idempotency key converge.',
+        );
+      }
+      throw error;
+    }
     return { event, activation };
   }
 
@@ -1830,88 +1938,158 @@ export class EventsService {
   }
 
   /**
+   * Chave de idempotência estável da Stripe: mesma requisição lógica (mesma
+   * order + mesmo conjunto de registrations + mesmo valor) → mesma chave.
+   * Retry após falha e entregas concorrentes convergem para UM refund na
+   * Stripe, que devolve o mesmo `re_…` — base da identidade do ledger.
+   */
+  private static buildRefundIdempotencyKey(
+    orderId: string,
+    registrationIds: string[],
+    amountCents: number,
+  ): string {
+    const scope = registrationIds.length
+      ? [...registrationIds].sort((a, b) => a.localeCompare(b)).join(',')
+      : 'ALL';
+    const digest = createHash('sha256')
+      .update(`${scope}|${amountCents}`)
+      .digest('hex')
+      .slice(0, 24);
+    return `event-refund:${orderId}:${digest}`;
+  }
+
+  /**
    * POST /events/orders/:id/refund
    *
    * - Sem `registrationIds`: estorno TOTAL (Stripe sem `amount` devolve toda a
    *   quantia restante do charge), order → refunded.
    * - Com `registrationIds`: estorno PARCIAL (soma unitária dos ingressos
    *   selecionados). As registrations são marcadas refunded IMEDIATAMENTE e a
-   *   quota é devolvida; o webhook `charge.refunded` reconcilia o restante
-   *   (status final da order e diferença de ledger, se houver).
-   * - O reversal no ledger usa `event-ticket-refund:<orderId>:<ts>`; o webhook
-   *   deduz o que já foi lançado aqui para não duplicar.
+   *   quota é devolvida; o webhook `charge.refunded` reconcilia o restante.
+   * - Execução em transação com lock pessimista da order (FOR UPDATE): dois
+   *   estornos concorrentes serializam — o segundo re-lê e falha no estado
+   *   (400) em vez de criar um segundo refund.
+   * - A chamada Stripe usa idempotency key estável; o refund criado (`re_…`)
+   *   vira a referência do reversal no ledger
+   *   (`event-ticket-refund:<orderId>:<refundId>`), compartilhada com o
+   *   webhook — falha após a chamada Stripe deixa estado local intacto e o
+   *   retry converge para o mesmo refund, sem duplicar lançamentos.
    */
-  async refundOrder(orderId: string, dto: RefundOrderDto, user: JwtPayload) {
-    const order = await this.findRefundableOrder(orderId);
-    const ticketType = await this.ticketTypeRepo.findOneBy({
-      id: order.ticketTypeId,
-    });
-    // Unitário derivado do valor pago na order; preço atual do lote é só fallback
-    const unitCents = this.resolveRefundUnitCents(order, ticketType);
+  refundOrder(orderId: string, dto: RefundOrderDto, user: JwtPayload) {
+    return this.dataSource.transaction(async (em) => {
+      const orderRepo = em.getRepository(EventOrder);
+      const registrationRepoTx = em.getRepository(EventRegistration);
 
-    const confirmedRegs = await this.registrationRepo.findBy({
-      orderId: order.id,
-      status: RegistrationStatus.CONFIRMED,
-    });
-    if (confirmedRegs.length === 0) {
-      throw new BadRequestException(
-        'Nenhuma inscrição confirmada para estornar.',
-      );
-    }
+      // Lock pessimista: serializa estornos concorrentes da MESMA order.
+      const order = await orderRepo.findOne({
+        where: { id: orderId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!order) throw new NotFoundException('Pedido não encontrado.');
+      if (order.status !== OrderStatus.PAID) {
+        throw new BadRequestException(
+          'Somente pedidos pagos podem ser estornados.',
+        );
+      }
+      if (!order.stripePaymentIntentId) {
+        throw new BadRequestException('Pedido sem payment intent vinculado.');
+      }
+      if (!order.eventId && !order.externalActivationId) {
+        throw new BadRequestException('Pedido sem evento vinculado.');
+      }
 
-    const targets = this.selectRefundTargets(
-      confirmedRegs,
-      dto.registrationIds,
-    );
-    const refundingAllRemaining = targets.length === confirmedRegs.length;
-    const amountCents = targets.length * unitCents;
+      const ticketType = await em
+        .getRepository(TicketType)
+        .findOneBy({ id: order.ticketTypeId });
+      // Unitário derivado do valor pago na order; preço atual do lote é só fallback
+      const unitCents = this.resolveRefundUnitCents(order, ticketType);
 
-    // Sem amount → Stripe devolve toda a quantia restante do charge
-    await this.stripeService.createEventTicketRefund(
-      order.stripePaymentIntentId,
-      refundingAllRemaining ? undefined : amountCents,
-    );
-
-    // Marca registrations + devolve quota imediatamente
-    await this.registrationRepo.update(
-      { id: In(targets.map((t) => t.id)) },
-      { status: RegistrationStatus.REFUNDED },
-    );
-    await this.releaseQuota(order.ticketTypeId, targets.length);
-
-    const remainingConfirmed = confirmedRegs.length - targets.length;
-    if (remainingConfirmed === 0) {
-      order.status = OrderStatus.REFUNDED;
-      await this.orderRepo.save(order);
-    }
-
-    const { event, activation } = await this.recordEventTicketRefund(
-      order,
-      amountCents,
-    );
-
-    void this.auditService.log({
-      action: AuditAction.EVENT_ORDER_REFUNDED,
-      actorId: user.sub,
-      actorHandle: user.handle,
-      targetType: 'event-order',
-      details: {
+      const confirmedRegs = await registrationRepoTx.findBy({
         orderId: order.id,
-        eventId: order.eventId,
-        registrationIds: targets.map((t) => t.id),
+        status: RegistrationStatus.CONFIRMED,
+      });
+      if (confirmedRegs.length === 0) {
+        throw new BadRequestException(
+          'Nenhuma inscrição confirmada para estornar.',
+        );
+      }
+
+      const targets = this.selectRefundTargets(
+        confirmedRegs,
+        dto.registrationIds,
+      );
+      const refundingAllRemaining = targets.length === confirmedRegs.length;
+      const amountCents = targets.length * unitCents;
+      const targetIds = targets.map((t) => t.id);
+
+      // Sem amount → Stripe devolve toda a quantia restante do charge. A
+      // idempotency key estável impede duplo refund em retry/concorrência.
+      const refund = await this.stripeService.createEventTicketRefund(
+        order.stripePaymentIntentId,
+        refundingAllRemaining ? undefined : amountCents,
+        EventsService.buildRefundIdempotencyKey(
+          order.id,
+          targetIds,
+          amountCents,
+        ),
+      );
+
+      // Marca registrations (condicional ao status) + devolve quota apenas
+      // pelas linhas que efetivamente transicionaram — efeitos exactly-once
+      // mesmo se o caminho for reexecutado sobre o mesmo refund.
+      const transition = await registrationRepoTx.update(
+        { id: In(targetIds), status: RegistrationStatus.CONFIRMED },
+        { status: RegistrationStatus.REFUNDED },
+      );
+      await this.releaseQuota(
+        order.ticketTypeId,
+        transition.affected ?? targets.length,
+        em,
+      );
+
+      const remainingConfirmed = await registrationRepoTx.countBy({
+        orderId: order.id,
+        status: RegistrationStatus.CONFIRMED,
+      });
+      if (remainingConfirmed === 0) {
+        await orderRepo.update(
+          { id: order.id, status: OrderStatus.PAID },
+          { status: OrderStatus.REFUNDED },
+        );
+        order.status = OrderStatus.REFUNDED;
+      }
+
+      const { event, activation } = await this.recordEventTicketRefund(
+        order,
+        amountCents,
+        refund.id,
+        em,
+      );
+
+      void this.auditService.log({
+        action: AuditAction.EVENT_ORDER_REFUNDED,
+        actorId: user.sub,
+        actorHandle: user.handle,
+        targetType: 'event-order',
+        details: {
+          orderId: order.id,
+          eventId: order.eventId,
+          registrationIds: targetIds,
+          amountCents,
+          full: refundingAllRemaining,
+          stripeRefundId: refund.id,
+        },
+      });
+
+      this.notifyRefundCancellations(targets, event ?? activation);
+
+      return {
+        refundedRegistrations: targets.length,
         amountCents,
         full: refundingAllRemaining,
-      },
+        orderStatus: order.status,
+      };
     });
-
-    this.notifyRefundCancellations(targets, event ?? activation);
-
-    return {
-      refundedRegistrations: targets.length,
-      amountCents,
-      full: refundingAllRemaining,
-      orderStatus: order.status,
-    };
   }
 
   // ── Comprovante ───────────────────────────────────────────────────────────
@@ -1987,9 +2165,9 @@ export class EventsService {
     };
   }
 
-  /** GET /events/:id/orders — admin/organizer/finance/staff do evento */
+  /** GET /events/:id/orders — admin/organizer/finance/staff host|finance */
   async listOrders(eventId: string, user: JwtPayload) {
-    await this.assertCanViewEvent(user, eventId);
+    await this.assertCanViewOrders(user, eventId);
 
     const orders = await this.orderRepo.find({
       where: { eventId },
@@ -2167,7 +2345,7 @@ export class EventsService {
     user: JwtPayload,
   ) {
     const event = await this.findEventOrFail(eventId);
-    await this.assertCanViewEvent(user, eventId);
+    EventsService.assertCanViewEventLedger(user);
 
     const account = await this.ledgerService.getAccountByProjectKey(
       event.communityProjectKey ?? 'tesouro-geral',
@@ -2248,7 +2426,7 @@ export class EventsService {
     dto: CreateReimbursementDto,
     user: JwtPayload,
   ): Promise<{ id: string; status: string }> {
-    await this.assertCanViewEvent(user, eventId);
+    await this.assertCanManageEventExpenses(user, eventId);
     const event = await this.findEventOrFail(eventId);
 
     const request = await this.reimbursementsService.createEventReimbursement(
@@ -2805,7 +2983,7 @@ export class EventsService {
     user: JwtPayload,
   ) {
     await this.findEventOrFail(eventId);
-    await this.assertCanViewEvent(user, eventId);
+    await this.assertCanViewRegistrations(user, eventId);
     const qb = this.registrationRepo
       .createQueryBuilder('r')
       .where('r."eventId" = :eventId', { eventId })

@@ -12,6 +12,7 @@ import AddIcon from "@mui/icons-material/Add";
 import MuiIslandProvider from "../../MuiIslandProvider";
 import PageContainer from "../ui/PageContainer";
 import ModalConfirm from "../ui/ModalConfirm";
+import SnapshotStatus from "../ui/SnapshotStatus";
 import PaginationControls from "../../ui/PaginationControls";
 import { useAuth } from "../../../../lib/use-auth";
 import { extractErrorMessage, parseAuthJson } from "../../../../lib/auth-fetch-helpers";
@@ -53,7 +54,12 @@ function AnnouncementsAdminInner() {
   }, [authFetch, page]);
 
   useEffect(() => {
-    if (ready && isLoggedIn && isAdmin) void load();
+    if (!ready) return;
+    if (!isLoggedIn) {
+      window.location.replace("/");
+      return;
+    }
+    if (isAdmin) void load();
   }, [ready, isLoggedIn, isAdmin, load]);
 
   const save = async (input: AnnouncementInput) => {
@@ -77,7 +83,12 @@ function AnnouncementsAdminInner() {
         return;
       }
       setEditorOpen(false);
-      setFeedback({ severity: "success", message: editing ? "Anúncio atualizado." : "Anúncio criado." });
+      setFeedback({
+        severity: "success",
+        message: editing
+          ? "Anúncio atualizado. A publicação no portal ocorre na próxima sincronização do snapshot (manual ou diária)."
+          : "Anúncio criado. A publicação no portal ocorre na próxima sincronização do snapshot (manual ou diária).",
+      });
       await load();
     } finally {
       setSaving(false);
@@ -100,6 +111,27 @@ function AnnouncementsAdminInner() {
     }
   };
 
+  if (!ready) {
+    return (
+      <PageContainer>
+        <CircularProgress aria-label="Carregando autenticação" />
+      </PageContainer>
+    );
+  }
+
+  if (!isLoggedIn) return null;
+
+  if (!isAdmin) {
+    return (
+      <PageContainer>
+        <Typography component="h1" variant="h4" sx={{ fontWeight: 800 }} gutterBottom>
+          Anúncios
+        </Typography>
+        <Alert severity="warning">Acesso restrito a administradores.</Alert>
+      </PageContainer>
+    );
+  }
+
   return (
     <PageContainer>
       <Box sx={{ display: "flex", justifyContent: "space-between", gap: 2, flexWrap: "wrap", mb: 3 }}>
@@ -108,6 +140,7 @@ function AnnouncementsAdminInner() {
           <Typography color="text.secondary">
             Crie avisos institucionais exibidos no portal por snapshot público.
           </Typography>
+          <SnapshotStatus path="/announcements/index.json" />
         </Box>
         <Button
           variant="contained"
@@ -125,7 +158,7 @@ function AnnouncementsAdminInner() {
       {loadError && <Alert severity="error" sx={{ mb: 2 }}>{loadError}</Alert>}
       {feedback && <Alert severity={feedback.severity} sx={{ mb: 2 }}>{feedback.message}</Alert>}
       {loading ? <CircularProgress aria-label="Carregando anúncios" /> : null}
-      {!loading && items.length === 0 ? (
+      {!loading && !loadError && items.length === 0 ? (
         <Alert severity="info">Nenhum anúncio cadastrado. Crie o primeiro para orientar os visitantes.</Alert>
       ) : null}
       <Stack spacing={2}>

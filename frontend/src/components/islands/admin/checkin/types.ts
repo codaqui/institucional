@@ -9,6 +9,14 @@ export interface ManagedEvent {
   startAt: string;
   status: string;
   canUseList: boolean;
+  /** Conceder certificado/convidar — organizer/admin/staff host (ROLES.md). */
+  canManageCertificates: boolean;
+  /**
+   * Scanner de check-in (ROLES.md §4) — manager/checker global/staff
+   * host/checker. Ausente (= payload antigo) preserva o scanner; staff
+   * finance recebe `false` e fica fora do check-in.
+   */
+  canCheckin?: boolean;
 }
 
 /** Ativação de features em evento externo (GET /events/checkin-scope). */
@@ -18,6 +26,8 @@ export interface ExternalActivationItem {
   features: string[];
   title?: string;
   canUseList: boolean;
+  /** Owner/ativador/admin — mesmo escopo de canUseList para externos. */
+  canManageCertificates: boolean;
 }
 
 export interface EventRegistration {

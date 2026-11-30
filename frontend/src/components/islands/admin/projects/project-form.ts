@@ -1,4 +1,4 @@
-import type { Project } from "../../../../data/projects";
+export type ProjectCategory = "extension" | "program" | "campaign" | "open_source";
 
 export interface ProjectMemberOption {
   id: string;
@@ -39,10 +39,21 @@ export function createFormRowId(): string {
   return `row-${nextRowId}`;
 }
 
+/** Kind inicial derivado da categoria — campanhas não têm kind. */
+export function defaultKindForCategory(
+  category: ProjectCategory,
+): ProjectFormValues["kind"] {
+  if (category === "campaign") return null;
+  if (category === "program") return "programa";
+  return "projeto";
+}
+
 export interface ProjectFormValues {
   name: string;
   entityId: string;
-  kind: "programa" | "projeto" | "oficina" | "evento" | "prestacao_servicos";
+  category: ProjectCategory;
+  canonicalUrl: string | null;
+  kind: "programa" | "projeto" | "oficina" | "evento" | "prestacao_servicos" | null;
   summary: string;
   isPublic: boolean;
   startsAt: string;
@@ -87,11 +98,15 @@ export const ODS_OPTIONS = [
   { value: 17, label: "Parcerias e meios de implementação" },
 ] as const;
 
-export function createEmptyProjectForm(): ProjectFormValues {
+export function createEmptyProjectForm(
+  category: ProjectCategory = "extension",
+): ProjectFormValues {
   return {
     name: "",
     entityId: "",
-    kind: "projeto",
+    category,
+    canonicalUrl: null,
+    kind: defaultKindForCategory(category),
     summary: "",
     isPublic: true,
     startsAt: "",
@@ -279,7 +294,26 @@ function validateResources(values: ProjectFormValues): string[] {
   ];
 }
 
+function validateCatalogProject(values: ProjectFormValues): string[] {
+  const errors: string[] = [];
+  if (!hasText(values.name)) errors.push("Informe o nome do projeto.");
+  if (!hasText(values.entityId)) errors.push("Selecione a entidade.");
+  if (!hasText(values.summary)) errors.push("Informe o resumo.");
+  if (hasText(values.canonicalUrl ?? "")) {
+    const value = (values.canonicalUrl ?? "").trim();
+    try {
+      if (!(value.startsWith("/") && !value.startsWith("//")) && new URL(value).protocol !== "https:") {
+        errors.push("A URL canônica deve ser um caminho interno ou HTTPS.");
+      }
+    } catch {
+      errors.push("A URL canônica deve ser um caminho interno ou HTTPS.");
+    }
+  }
+  return errors;
+}
+
 export function validateProjectForm(values: ProjectFormValues): string[] {
+  if (values.category !== "extension") return validateCatalogProject(values);
   return [
     ...validateRequiredFields(values),
     ...validateOds(values),
@@ -289,36 +323,82 @@ export function validateProjectForm(values: ProjectFormValues): string[] {
   ];
 }
 
+function optionalText(value: string): string | undefined {
+  return hasText(value) ? value.trim() : undefined;
+}
+
+function optionalNumber(value: string): number | undefined {
+  return hasText(value) ? Number(value) : undefined;
+}
+
+function definedValues(
+  values: Record<string, string | number | undefined>,
+): Record<string, string | number> {
+  return Object.fromEntries(
+    Object.entries(values).filter(([, value]) => value !== undefined),
+  ) as Record<string, string | number>;
+}
+
 export function buildProjectPayload(
   values: ProjectFormValues,
   status: "draft" | "proposed",
 ): Record<string, unknown> {
-  const base = {
+  if (values.category !== "extension") {
+    return {
+      name: values.name.trim(),
+      entityId: values.entityId,
+      status,
+      category: values.category,
+      kind: values.kind,
+      summary: values.summary.trim(),
+      isPublic: values.isPublic,
+      canonicalUrl: optionalText(values.canonicalUrl ?? "") ?? null,
+    };
+  }
+
+  const schedule = values.schedule
+    .filter((item) => hasText(item.descricao) || hasText(item.carga))
+    .map((item, index) => ({
+      numero: Number(item.numero) || index + 1,
+      ...definedValues({
+        descricao: optionalText(item.descricao),
+        carga: optionalNumber(item.carga),
+      }),
+    }));
+  const budgetItems = values.budgetItems
+    .filter((item) =>
+      [item.descricao, item.quantidade, item.unidadeMedida, item.valorUnitario]
+        .some(hasText),
+    )
+    .map((item) => ({
+      ...definedValues({
+        descricao: optionalText(item.descricao),
+        quantidade: optionalNumber(item.quantidade),
+        unidadeMedida: optionalText(item.unidadeMedida),
+        valorUnitario: optionalNumber(item.valorUnitario),
+      }),
+      ...(hasText(item.quantidade) && hasText(item.valorUnitario)
+        ? {
+            valorTotalItem:
+              cents(Number(item.quantidade) * Number(item.valorUnitario)) / 100,
+          }
+        : {}),
+    }));
+  return {
     name: values.name.trim(),
     entityId: values.entityId,
     status,
-  };
-  if (status === "draft" || !values.mentor) return base;
-
-  const budgetItems = values.budgetItems
-    .filter((item) => hasText(item.descricao))
-    .map((item) => ({
-      descricao: item.descricao.trim(),
-      quantidade: Number(item.quantidade),
-      unidadeMedida: item.unidadeMedida.trim(),
-      valorUnitario: Number(item.valorUnitario),
-      valorTotalItem:
-        cents(Number(item.quantidade) * Number(item.valorUnitario)) / 100,
-    }));
-  return {
-    ...base,
+    category: values.category,
     kind: values.kind,
     summary: values.summary.trim(),
     isPublic: values.isPublic,
-    startsAt: values.startsAt,
-    endsAt: values.endsAt,
-    registrationStartsAt: values.registrationStartsAt,
-    registrationEndsAt: values.registrationEndsAt,
+    ...definedValues({
+      canonicalUrl: optionalText(values.canonicalUrl ?? ""),
+      startsAt: optionalText(values.startsAt),
+      endsAt: optionalText(values.endsAt),
+      registrationStartsAt: optionalText(values.registrationStartsAt),
+      registrationEndsAt: optionalText(values.registrationEndsAt),
+    }),
     odsPrimary: values.odsPrimary,
     odsSecondary: values.odsSecondary,
     targetCommunity: values.targetCommunity.trim(),
@@ -326,22 +406,20 @@ export function buildProjectPayload(
     objective: values.objective.trim(),
     skillsDeveloped: values.skillsDeveloped.trim(),
     methodology: values.methodology.trim(),
-    totalHours: Number(values.totalHours),
-    schedule: values.schedule.map((item) => ({
-      numero: Number(item.numero),
-      descricao: item.descricao.trim(),
-      carga: Number(item.carga),
-    })),
-    maxParticipants: Number(values.maxParticipants),
-    mentorMemberId: values.mentor.id,
+    ...definedValues({
+      totalHours: optionalNumber(values.totalHours),
+      maxParticipants: optionalNumber(values.maxParticipants),
+    }),
+    ...(schedule.length > 0 ? { schedule } : {}),
+    ...(values.mentor ? { mentorMemberId: values.mentor.id } : {}),
     coMentors: values.coMentors
       .map((member) => member.id)
       .filter((id) => id !== values.mentor?.id),
     supportPartners: values.supportPartners
-      .filter((partner) => hasText(partner.nome))
-      .map((partner) => ({
-        nome: partner.nome.trim(),
-        ...(hasText(partner.cnpj) ? { cnpj: partner.cnpj.trim() } : {}),
+      .filter((partner) => hasText(partner.nome) || hasText(partner.cnpj))
+      .map((partner) => definedValues({
+        nome: optionalText(partner.nome),
+        cnpj: optionalText(partner.cnpj),
       })),
     ...(budgetItems.length > 0
       ? {
@@ -349,7 +427,7 @@ export function buildProjectPayload(
             itens: budgetItems,
             totalGeral:
               budgetItems.reduce(
-                (sum, item) => sum + cents(item.valorTotalItem),
+                (sum, item) => sum + cents(Number(item.valorTotalItem ?? 0)),
                 0,
               ) / 100,
           },
@@ -364,22 +442,10 @@ export function buildProjectPayload(
   };
 }
 
-export function createProjectFormFromOpenSource(
-  source: Project | null,
-  defaultEntityId = "",
-): ProjectFormValues {
-  const form = createEmptyProjectForm();
-  form.entityId = defaultEntityId;
-  if (!source) return form;
-  return {
-    ...form,
-    name: source.title.trim(),
-    summary: source.description.trim(),
-  };
-}
-
 export interface ManagedProject {
   id: string;
+  category: ProjectCategory;
+  canonicalUrl: string | null;
   kind: ProjectFormValues["kind"] | null;
   name: string;
   entityId: string;
@@ -428,7 +494,9 @@ export function createProjectFormFromProject(
   return {
     name: project.name,
     entityId: project.entityId,
-    kind: project.kind ?? "projeto",
+    category: project.category ?? "extension",
+    canonicalUrl: project.canonicalUrl,
+    kind: project.kind ?? defaultKindForCategory(project.category ?? "extension"),
     summary: project.summary ?? "",
     isPublic: project.isPublic,
     startsAt: project.startsAt ?? "",
@@ -447,25 +515,25 @@ export function createProjectFormFromProject(
     schedule: project.schedule?.map((item) => ({
       id: createFormRowId(),
       numero: String(item.numero),
-      descricao: item.descricao,
-      carga: String(item.carga),
+      descricao: item.descricao ?? "",
+      carga: item.carga == null ? "" : String(item.carga),
     })) ?? [{ id: createFormRowId(), numero: "1", descricao: "", carga: "" }],
     mentor: project.mentor,
-    coMentors: project.coMentors,
-    supportPartners: project.supportPartners.map((partner) => ({
+    coMentors: project.coMentors ?? [],
+    supportPartners: (project.supportPartners ?? []).map((partner) => ({
       id: createFormRowId(),
-      nome: partner.nome,
+      nome: partner.nome ?? "",
       cnpj: partner.cnpj ?? "",
     })),
     budgetItems:
       project.budget?.itens.map((item) => ({
         id: createFormRowId(),
-        descricao: item.descricao,
-        quantidade: String(item.quantidade),
-        unidadeMedida: item.unidadeMedida,
-        valorUnitario: String(item.valorUnitario),
+        descricao: item.descricao ?? "",
+        quantidade: item.quantidade == null ? "" : String(item.quantidade),
+        unidadeMedida: item.unidadeMedida ?? "",
+        valorUnitario: item.valorUnitario == null ? "" : String(item.valorUnitario),
       })) ?? [],
-    attachments: project.attachments.map((url) => ({
+    attachments: (project.attachments ?? []).map((url) => ({
       id: createFormRowId(),
       url,
     })),

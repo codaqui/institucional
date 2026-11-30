@@ -5,17 +5,32 @@ import AnnouncementsAdminApp from "./AnnouncementsAdminApp";
 import { renderWithMui } from "../../../../test/render-mui";
 import { jsonResponse } from "../../../../test/http-mock";
 
-const mocks = vi.hoisted(() => ({ authFetch: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  authFetch: vi.fn(),
+  state: {
+    ready: true,
+    isLoggedIn: true,
+    roles: ["admin"] as string[],
+  },
+}));
 
 vi.mock("../../../../lib/use-auth", () => ({
   useAuth: () => ({
-    ready: true,
-    isLoggedIn: true,
-    isAdmin: true,
-    user: { sub: "admin-1", handle: "admin", roles: ["admin"] },
+    ready: mocks.state.ready,
+    isLoggedIn: mocks.state.isLoggedIn,
+    isAdmin: mocks.state.roles.includes("admin"),
+    user: mocks.state.isLoggedIn
+      ? { sub: "user-1", handle: "user", roles: mocks.state.roles }
+      : null,
     authFetch: mocks.authFetch,
   }),
 }));
+
+function stubLocation() {
+  const replace = vi.fn();
+  vi.stubGlobal("location", { replace });
+  return replace;
+}
 
 const announcement = {
   id: "announcement-1",
@@ -45,6 +60,10 @@ function adminResponse(overrides: Record<string, unknown> = {}) {
 
 describe("AnnouncementsAdminApp", () => {
   beforeEach(() => {
+    vi.unstubAllGlobals();
+    mocks.state.ready = true;
+    mocks.state.isLoggedIn = true;
+    mocks.state.roles = ["admin"];
     mocks.authFetch.mockReset();
     mocks.authFetch.mockImplementation(async (path: string, init?: RequestInit) => {
       if (path.startsWith("/announcements/admin?") && !init?.method) return adminResponse();
@@ -52,6 +71,44 @@ describe("AnnouncementsAdminApp", () => {
         return jsonResponse(announcement, { status: 201 });
       }
       return jsonResponse({ ...announcement, active: false });
+    });
+  });
+
+  describe("guard de acesso", () => {
+    it("membro logado não-admin vê acesso restrito sem botão e sem consultar /announcements/admin", async () => {
+      mocks.state.roles = ["membro"];
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+
+      renderWithMui(<AnnouncementsAdminApp />);
+
+      expect(await screen.findByText(/Acesso restrito a administradores/i)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Novo anúncio" })).not.toBeInTheDocument();
+      expect(mocks.authFetch).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("desautenticado redireciona para home após ready", async () => {
+      const replace = stubLocation();
+      mocks.state.isLoggedIn = false;
+
+      renderWithMui(<AnnouncementsAdminApp />);
+
+      await waitFor(() => {
+        expect(replace).toHaveBeenCalledWith("/");
+      });
+      expect(mocks.authFetch).not.toHaveBeenCalled();
+    });
+
+    it("ready=false não redireciona nem carrega dados", async () => {
+      const replace = stubLocation();
+      mocks.state.ready = false;
+
+      renderWithMui(<AnnouncementsAdminApp />);
+
+      expect(await screen.findByRole("progressbar")).toBeInTheDocument();
+      expect(replace).not.toHaveBeenCalled();
+      expect(mocks.authFetch).not.toHaveBeenCalled();
     });
   });
 
@@ -88,6 +145,42 @@ describe("AnnouncementsAdminApp", () => {
       expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ text: "Aviso atualizado" });
       expect(JSON.parse(String(call?.[1]?.body))).not.toHaveProperty("createdById");
     });
+    expect(await screen.findByText(/Anúncio atualizado\./)).toHaveTextContent(
+      /próxima sincronização do snapshot \(manual ou diária\)/,
+    );
+  });
+
+  it("exibe a data do conteúdo público a partir do snapshot de anúncios", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({
+        generatedAt: "2026-11-13T06:42:00.113Z",
+        announcements: [],
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderWithMui(<AnnouncementsAdminApp />);
+
+    expect(
+      await screen.findByText(/Conteúdo público atualizado em/),
+    ).toHaveTextContent("13 de novembro de 2026");
+    expect(fetchMock).toHaveBeenCalledWith("/announcements/index.json");
+  });
+
+  it("não exibe o empty state enquanto o erro de carga está ativo", async () => {
+    mocks.authFetch.mockImplementation(async (path: string) => {
+      if (path.startsWith("/announcements/admin?")) {
+        return jsonResponse({ message: "Falha temporária" }, { status: 500 });
+      }
+      return jsonResponse(announcement);
+    });
+    renderWithMui(<AnnouncementsAdminApp />);
+
+    expect(
+      await screen.findByText("Erro ao carregar dados (HTTP 500)."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Nenhum anúncio cadastrado/),
+    ).not.toBeInTheDocument();
   });
 
   it("preserves the instant and offset when editing a display window", async () => {

@@ -11,9 +11,11 @@ import {
   ManagedEventStatus,
   VenueType,
 } from './entities/managed-event.entity';
+import { EventOrder, OrderStatus } from './entities/event-order.entity';
+import { TicketType } from './entities/ticket-type.entity';
+import { EventRegistration } from './entities/event-registration.entity';
 import { AuditAction } from '../audit/entities/audit-log.entity';
 import { auditCategory } from '../audit/audit-category';
-import { OrderStatus } from './entities/event-order.entity';
 import { RegistrationStatus } from './entities/event-registration.entity';
 import { EventStaffRole } from './entities/event-staff.entity';
 import type { JwtPayload } from '../auth/jwt.strategy';
@@ -99,6 +101,8 @@ describe('EventsService', () => {
   let eventOverridesService: Record<string, jest.Mock>;
   let reimbursementsService: Record<string, jest.Mock>;
   let hoursService: Record<string, jest.Mock>;
+  let emailLogRepo: Record<string, jest.Mock>;
+  let dataSource: { transaction: jest.Mock };
 
   beforeEach(() => {
     eventRepo = {
@@ -117,11 +121,13 @@ describe('EventsService', () => {
       query: jest.fn(),
     };
     orderRepo = {
+      find: jest.fn().mockResolvedValue([]),
       findOneBy: jest.fn(),
       findBy: jest.fn().mockResolvedValue([]),
       countBy: jest.fn().mockResolvedValue(0),
       create: jest.fn((d) => ({ ...d })),
       save: jest.fn((o) => Promise.resolve({ id: uuid(30), ...o })),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
     };
     registrationRepo = {
       find: jest.fn().mockResolvedValue([]),
@@ -162,18 +168,21 @@ describe('EventsService', () => {
       findOneBy: jest.fn().mockResolvedValue(makeMember()),
       findBy: jest.fn().mockResolvedValue([]),
     };
-    txRepo = { find: jest.fn().mockResolvedValue([]) };
+    txRepo = { find: jest.fn().mockResolvedValue([]), findOneBy: jest.fn() };
     stripeService = {
       createEventTicketCheckoutSession: jest
         .fn()
         .mockResolvedValue({ sessionId: 'cs_1', url: 'https://checkout/x' }),
-      createEventTicketRefund: jest.fn().mockResolvedValue(undefined),
+      createEventTicketRefund: jest
+        .fn()
+        .mockResolvedValue({ id: 're_admin_1' }),
     };
     ledgerService = {
       getOrCreateCommunityAccount: jest
         .fn()
         .mockResolvedValue({ id: uuid(60) }),
       recordTransaction: jest.fn().mockResolvedValue({}),
+      getAccountByProjectKey: jest.fn().mockResolvedValue(null),
     };
     auditService = { log: jest.fn().mockResolvedValue(undefined) };
     activationRepo = {
@@ -185,6 +194,9 @@ describe('EventsService', () => {
     emailService = {
       sendRegistrationConfirmation: jest.fn().mockResolvedValue(undefined),
       sendRegistrationCancellation: jest.fn().mockResolvedValue(undefined),
+      sendCertificatePendingRegistration: jest
+        .fn()
+        .mockResolvedValue({ status: 'sent', error: null }),
     };
     eventOrganizerService = {
       assertCanManage: jest.fn().mockResolvedValue(undefined),
@@ -202,9 +214,50 @@ describe('EventsService', () => {
     };
     reimbursementsService = {
       createFromEvent: jest.fn().mockResolvedValue({}),
+      createEventReimbursement: jest
+        .fn()
+        .mockResolvedValue({ id: uuid(80), status: 'pending' }),
     };
     hoursService = {
       recordEventCheckin: jest.fn().mockResolvedValue(undefined),
+    };
+
+    emailLogRepo = { findOne: jest.fn().mockResolvedValue(null) };
+
+    // EntityManager transacional: delega para os mesmos mocks dos
+    // repositórios, assim as asserções existentes continuam valendo dentro de
+    // dataSource.transaction.
+    const makeTxRepo = (base: Record<string, jest.Mock>) => ({
+      findOne: jest.fn((opts: { where: unknown }) => base.findOneBy(opts.where)),
+      findOneBy: jest.fn((where: unknown) =>
+        base.findOneBy ? base.findOneBy(where) : Promise.resolve(null),
+      ),
+      findBy: jest.fn((where: unknown) =>
+        base.findBy ? base.findBy(where) : Promise.resolve([]),
+      ),
+      countBy: jest.fn((where: unknown) =>
+        base.countBy ? base.countBy(where) : Promise.resolve(0),
+      ),
+      update: jest.fn((where: unknown, values: unknown) =>
+        base.update
+          ? base.update(where, values)
+          : Promise.resolve({ affected: 0 }),
+      ),
+      query: jest.fn((...args: unknown[]) => base.query(...args)),
+      save: jest.fn((e: unknown) => Promise.resolve(e)),
+      create: jest.fn((d: unknown) => d),
+    });
+    const em = {
+      getRepository: jest.fn((cls: unknown) => {
+        if (cls === EventOrder) return makeTxRepo(orderRepo);
+        if (cls === TicketType) return makeTxRepo(ticketTypeRepo);
+        if (cls === EventRegistration) return makeTxRepo(registrationRepo);
+        return makeTxRepo(txRepo);
+      }),
+      query: jest.fn((...args: unknown[]) => ticketTypeRepo.query(...args)),
+    };
+    dataSource = {
+      transaction: jest.fn((cb: (m: unknown) => unknown) => cb(em)),
     };
 
     service = createEventsService({
@@ -215,7 +268,7 @@ describe('EventsService', () => {
       staffRepo,
       memberRepo,
       activationRepo,
-      emailLogRepo: { findOne: jest.fn().mockResolvedValue(null) },
+      emailLogRepo,
       txRepo,
       stripeService,
       ledgerService,
@@ -226,6 +279,7 @@ describe('EventsService', () => {
       eventOverridesService,
       reimbursementsService,
       hoursService,
+      dataSource,
     } as any);
   });
 
@@ -953,6 +1007,8 @@ describe('EventsService', () => {
         { id: uuid(42) },
         { id: uuid(43) },
       ]);
+      registrationRepo.update.mockResolvedValue({ affected: 3 });
+      registrationRepo.countBy.mockResolvedValue(0);
     });
 
     it('400 quando a order não está paga', async () => {
@@ -966,18 +1022,20 @@ describe('EventsService', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
-    it('refund total: Stripe sem amount, order → refunded, quota devolvida, reversal no ledger', async () => {
+    it('refund total: Stripe com idempotency key, order → refunded, quota devolvida, reversal com referência do refund', async () => {
       const result = await service.refundOrder(uuid(30), {}, adminUser);
 
       expect(stripeService.createEventTicketRefund).toHaveBeenCalledWith(
         'pi_123',
         undefined,
+        expect.stringMatching(/^event-refund:/),
       );
-      expect(orderRepo.save).toHaveBeenCalledWith(
-        expect.objectContaining({ status: OrderStatus.REFUNDED }),
+      expect(orderRepo.update).toHaveBeenCalledWith(
+        { id: uuid(30), status: OrderStatus.PAID },
+        { status: OrderStatus.REFUNDED },
       );
       expect(registrationRepo.update).toHaveBeenCalledWith(
-        { id: expect.anything() },
+        { id: expect.anything(), status: RegistrationStatus.CONFIRMED },
         { status: RegistrationStatus.REFUNDED },
       );
       expect(ticketTypeRepo.query).toHaveBeenCalledWith(
@@ -989,7 +1047,7 @@ describe('EventsService', () => {
         uuid(60),
         150, // R$ 150,00
         expect.stringContaining('Estorno de ingressos'),
-        expect.stringMatching(/^event-ticket-refund:/),
+        `event-ticket-refund:${uuid(30)}:re_admin_1`,
         expect.objectContaining({
           eventId: uuid(10),
           ticketTypeId: uuid(21),
@@ -997,8 +1055,49 @@ describe('EventsService', () => {
           communityProjectKey: 'devparana',
           externalActivationId: undefined,
         }),
+        expect.anything(), // EntityManager compartilhado da transação
       );
       expect(result.full).toBe(true);
+    });
+
+    it('reutiliza a mesma idempotency key no retry após falha transitória do Stripe', async () => {
+      stripeService.createEventTicketRefund
+        .mockRejectedValueOnce(new Error('stripe timeout'))
+        .mockResolvedValueOnce({ id: 're_admin_1' });
+
+      await expect(
+        service.refundOrder(uuid(30), {}, adminUser),
+      ).rejects.toThrow('stripe timeout');
+      const result = await service.refundOrder(uuid(30), {}, adminUser);
+
+      expect(result.full).toBe(true);
+      expect(stripeService.createEventTicketRefund).toHaveBeenCalledTimes(2);
+      const [, , firstKey] = stripeService.createEventTicketRefund.mock.calls[0];
+      const [, , secondKey] = stripeService.createEventTicketRefund.mock.calls[1];
+      expect(firstKey).toMatch(/^event-refund:/);
+      expect(secondKey).toBe(firstKey);
+      // efeitos aplicados uma única vez (na tentativa bem-sucedida)
+      expect(ledgerService.recordTransaction).toHaveBeenCalledTimes(1);
+      expect(ticketTypeRepo.query).toHaveBeenCalledTimes(1);
+    });
+
+    it('propaga conflito de unique (23505) do ledger em vez de fingir sucesso', async () => {
+      // Violação unique ABORTA a transação PostgreSQL: engolir o erro faria o
+      // commit virar rollback dos efeitos locais com resposta de sucesso.
+      // O endpoint deve falhar e o retry (mesma idempotency key) convergir.
+      ledgerService.recordTransaction.mockRejectedValue(
+        Object.assign(
+          new Error('duplicate key value violates unique constraint'),
+          { code: '23505' },
+        ),
+      );
+
+      await expect(
+        service.refundOrder(uuid(30), {}, adminUser),
+      ).rejects.toThrow('duplicate key value violates unique constraint');
+      // notificações NÃO podem "claimar" sucesso de uma transação abortada
+      // (o rollback real dos efeitos locais é provado no teste de integração)
+      expect(emailService.sendRegistrationCancellation).not.toHaveBeenCalled();
     });
 
     it('notifica cada estorno sem reverter os efeitos financeiros quando o e-mail falha', async () => {
@@ -1015,13 +1114,16 @@ describe('EventsService', () => {
       });
       expect(ledgerService.recordTransaction).toHaveBeenCalledTimes(1);
       expect(registrationRepo.update).toHaveBeenCalledWith(
-        { id: expect.anything() },
+        { id: expect.anything(), status: RegistrationStatus.CONFIRMED },
         { status: RegistrationStatus.REFUNDED },
       );
       expect(emailService.sendRegistrationCancellation).toHaveBeenCalledTimes(3);
     });
 
     it('refund parcial: amount = N × unitário, order permanece paid, quota das selecionadas devolvida', async () => {
+      registrationRepo.update.mockResolvedValue({ affected: 2 });
+      registrationRepo.countBy.mockResolvedValue(1);
+
       const result = await service.refundOrder(
         uuid(30),
         { registrationIds: [uuid(41), uuid(42)] },
@@ -1031,10 +1133,12 @@ describe('EventsService', () => {
       expect(stripeService.createEventTicketRefund).toHaveBeenCalledWith(
         'pi_123',
         10000, // 2 × R$ 50
+        expect.stringMatching(/^event-refund:/),
       );
       // order NÃO vai para refunded (resta 1 confirmada)
-      expect(orderRepo.save).not.toHaveBeenCalledWith(
-        expect.objectContaining({ status: OrderStatus.REFUNDED }),
+      expect(orderRepo.update).not.toHaveBeenCalledWith(
+        { id: uuid(30), status: OrderStatus.PAID },
+        { status: OrderStatus.REFUNDED },
       );
       expect(ticketTypeRepo.query).toHaveBeenCalledWith(
         expect.stringContaining('GREATEST'),
@@ -1081,18 +1185,20 @@ describe('EventsService', () => {
       expect(stripeService.createEventTicketRefund).toHaveBeenCalledWith(
         'pi_123',
         undefined,
+        expect.stringMatching(/^event-refund:/),
       );
       expect(ledgerService.recordTransaction).toHaveBeenCalledWith(
         uuid(60),
         uuid(60),
         150,
         expect.stringContaining('Meetup Elas'),
-        expect.stringMatching(/^event-ticket-refund:/),
+        `event-ticket-refund:${uuid(30)}:re_admin_1`,
         expect.objectContaining({
           eventId: undefined,
           communityProjectKey: 'elasnocodigo',
           externalActivationId: uuid(70),
         }),
+        expect.anything(), // EntityManager compartilhado da transação
       );
       expect(emailService.sendRegistrationCancellation).toHaveBeenCalledTimes(3);
       expect(emailService.sendRegistrationCancellation).toHaveBeenCalledWith(
@@ -1118,6 +1224,8 @@ describe('EventsService', () => {
       ticketTypeRepo.findOneBy.mockResolvedValue(
         makeTicket({ id: uuid(21), kind: 'paid', priceCents: 7000 }),
       );
+      registrationRepo.update.mockResolvedValue({ affected: 2 });
+      registrationRepo.countBy.mockResolvedValue(1);
 
       const result = await service.refundOrder(
         uuid(30),
@@ -1128,6 +1236,7 @@ describe('EventsService', () => {
       expect(stripeService.createEventTicketRefund).toHaveBeenCalledWith(
         'pi_123',
         10000, // 2 × R$ 50 (valor pago), NÃO 2 × R$ 70
+        expect.stringMatching(/^event-refund:/),
       );
       expect(result.amountCents).toBe(10000);
     });
@@ -2234,6 +2343,414 @@ describe('EventsService', () => {
         certificateFilter: 'granted',
       }, adminUser);
       expect(qb.andWhere).toHaveBeenCalledWith('r."certificateGrantedAt" IS NOT NULL');
+    });
+  });
+
+  // Matriz de ROLES.md — §4. registrations/orders/ledger/reimbursements e
+  // certificados manuais/convites seguem a matriz; check-in fica intacto.
+  describe('permissões por papel (ROLES.md §4)', () => {
+    const organizerUser = user({
+      sub: uuid(91),
+      handle: 'orga',
+      roles: ['event_organizer'],
+    });
+    const financeGlobalUser = user({
+      sub: uuid(92),
+      handle: 'fina',
+      roles: ['event_finance'],
+    });
+    const checkerGlobalUser = user({
+      sub: uuid(93),
+      handle: 'chec',
+      roles: ['event_checker'],
+    });
+    const plainUser = user({ sub: uuid(94), handle: 'memb' });
+
+    const asStaff = (staffRole: EventStaffRole, actor: JwtPayload) => {
+      staffRepo.findBy.mockResolvedValue([
+        { eventId: uuid(10), memberId: actor.sub, staffRole },
+      ]);
+    };
+
+    const mockListQuery = () => {
+      const qb = {
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([]),
+      };
+      registrationRepo.createQueryBuilder.mockReturnValue(qb);
+      return qb;
+    };
+
+    const makeRegistration = (overrides: Record<string, unknown> = {}) => ({
+      id: uuid(40),
+      eventId: uuid(10),
+      externalActivationId: null,
+      memberId: uuid(2),
+      status: RegistrationStatus.CONFIRMED,
+      certificateGrantedAt: null,
+      certificateInvitedAt: null,
+      checkedInAt: null,
+      ...overrides,
+    });
+
+    beforeEach(() => {
+      eventRepo.findOneBy.mockResolvedValue(makeEvent());
+    });
+
+    describe('GET /events/:id/registrations — ver lista de inscritos', () => {
+      it.each([
+        ['admin', adminUser, undefined],
+        ['event_organizer', organizerUser, undefined],
+        ['staff host', plainUser, EventStaffRole.HOST],
+        ['staff checker', plainUser, EventStaffRole.CHECKER],
+      ] as const)('✅ %s', async (_label, actor, staffRole) => {
+        if (staffRole) asStaff(staffRole, actor);
+        mockListQuery();
+        await expect(
+          service.listRegistrations(uuid(10), {}, actor),
+        ).resolves.toEqual([]);
+      });
+
+      it.each([
+        ['event_finance global', financeGlobalUser],
+        ['event_checker global', checkerGlobalUser],
+        ['membro comum', plainUser],
+      ] as const)('❌ %s', async (_label, actor) => {
+        await expect(
+          service.listRegistrations(uuid(10), {}, actor),
+        ).rejects.toThrow(ForbiddenException);
+      });
+
+      it('❌ staff finance', async () => {
+        asStaff(EventStaffRole.FINANCE, plainUser);
+        await expect(
+          service.listRegistrations(uuid(10), {}, plainUser),
+        ).rejects.toThrow(ForbiddenException);
+      });
+    });
+
+    describe('GET /events/:id/orders — ver pedidos de ingressos', () => {
+      it.each([
+        ['admin', adminUser, undefined],
+        ['event_organizer', organizerUser, undefined],
+        ['event_finance global', financeGlobalUser, undefined],
+        ['staff host', plainUser, EventStaffRole.HOST],
+        ['staff finance', plainUser, EventStaffRole.FINANCE],
+      ] as const)('✅ %s', async (_label, actor, staffRole) => {
+        if (staffRole) asStaff(staffRole, actor);
+        await expect(service.listOrders(uuid(10), actor)).resolves.toEqual([]);
+      });
+
+      it.each([
+        ['event_checker global', checkerGlobalUser],
+        ['membro comum', plainUser],
+      ] as const)('❌ %s', async (_label, actor) => {
+        await expect(service.listOrders(uuid(10), actor)).rejects.toThrow(
+          ForbiddenException,
+        );
+      });
+
+      it('❌ staff checker', async () => {
+        asStaff(EventStaffRole.CHECKER, plainUser);
+        await expect(service.listOrders(uuid(10), plainUser)).rejects.toThrow(
+          ForbiddenException,
+        );
+      });
+    });
+
+    describe('GET /events/:id/ledger — transparência completa do evento', () => {
+      it.each([
+        ['admin', adminUser, undefined],
+        ['event_organizer', organizerUser, undefined],
+        ['event_finance global', financeGlobalUser, undefined],
+      ] as const)('✅ %s', async (_label, actor, staffRole) => {
+        if (staffRole) asStaff(staffRole, actor);
+        await expect(
+          service.getEventLedger(uuid(10), {}, actor),
+        ).resolves.toMatchObject({ data: [], total: 0 });
+      });
+
+      it.each([
+        ['event_checker global', checkerGlobalUser],
+        ['membro comum', plainUser],
+      ] as const)('❌ %s', async (_label, actor) => {
+        await expect(
+          service.getEventLedger(uuid(10), {}, actor),
+        ).rejects.toThrow(ForbiddenException);
+      });
+
+      it.each([
+        ['staff host', EventStaffRole.HOST],
+        ['staff checker', EventStaffRole.CHECKER],
+        ['staff finance', EventStaffRole.FINANCE],
+      ] as const)('❌ %s', async (_label, staffRole) => {
+        asStaff(staffRole, plainUser);
+        await expect(
+          service.getEventLedger(uuid(10), {}, plainUser),
+        ).rejects.toThrow(ForbiddenException);
+      });
+    });
+
+    describe('POST /events/:id/reimbursements — lançar despesa do evento', () => {
+      const dto = { amountCents: 15000, description: 'Coffee' } as never;
+
+      it.each([
+        ['admin', adminUser, undefined],
+        ['event_organizer', organizerUser, undefined],
+        ['staff host', plainUser, EventStaffRole.HOST],
+      ] as const)('✅ %s', async (_label, actor, staffRole) => {
+        if (staffRole) asStaff(staffRole, actor);
+        await expect(
+          service.createEventReimbursement(uuid(10), dto, actor),
+        ).resolves.toEqual({ id: uuid(80), status: 'pending' });
+      });
+
+      it.each([
+        ['event_finance global', financeGlobalUser],
+        ['event_checker global', checkerGlobalUser],
+        ['membro comum', plainUser],
+      ] as const)('❌ %s', async (_label, actor) => {
+        await expect(
+          service.createEventReimbursement(uuid(10), dto, actor),
+        ).rejects.toThrow(ForbiddenException);
+        expect(
+          reimbursementsService.createEventReimbursement,
+        ).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['staff checker', EventStaffRole.CHECKER],
+        ['staff finance', EventStaffRole.FINANCE],
+      ] as const)('❌ %s', async (_label, staffRole) => {
+        asStaff(staffRole, plainUser);
+        await expect(
+          service.createEventReimbursement(uuid(10), dto, plainUser),
+        ).rejects.toThrow(ForbiddenException);
+        expect(
+          reimbursementsService.createEventReimbursement,
+        ).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('certificados manuais e convites — organizer/admin/host', () => {
+      beforeEach(() => {
+        registrationRepo.findOneBy.mockResolvedValue(
+          makeRegistration(),
+        );
+      });
+
+      it.each([
+        ['admin', adminUser, undefined],
+        ['event_organizer', organizerUser, undefined],
+        ['staff host', plainUser, EventStaffRole.HOST],
+      ] as const)('✅ grantCertificate — %s', async (_label, actor, staffRole) => {
+        if (staffRole) asStaff(staffRole, actor);
+        await expect(
+          service.grantCertificate(uuid(40), actor),
+        ).resolves.toMatchObject({ id: uuid(40) });
+      });
+
+      it.each([
+        ['event_checker global', checkerGlobalUser],
+        ['event_finance global', financeGlobalUser],
+        ['membro comum', plainUser],
+      ] as const)('❌ grantCertificate — %s', async (_label, actor) => {
+        await expect(
+          service.grantCertificate(uuid(40), actor),
+        ).rejects.toThrow(ForbiddenException);
+        expect(registrationRepo.update).not.toHaveBeenCalled();
+      });
+
+      it('❌ grantCertificate — staff checker', async () => {
+        asStaff(EventStaffRole.CHECKER, plainUser);
+        await expect(
+          service.grantCertificate(uuid(40), plainUser),
+        ).rejects.toThrow(ForbiddenException);
+        expect(registrationRepo.update).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['admin', adminUser, undefined],
+        ['event_organizer', organizerUser, undefined],
+        ['staff host', plainUser, EventStaffRole.HOST],
+      ] as const)('✅ inviteCertificates — %s', async (_label, actor, staffRole) => {
+        if (staffRole) asStaff(staffRole, actor);
+        registrationRepo.findOneBy.mockResolvedValue(
+          makeRegistration({ status: RegistrationStatus.PENDING_MATCH }),
+        );
+        const [result] = await service.inviteCertificates([uuid(40)], actor);
+        expect(result).toMatchObject({ registrationId: uuid(40), status: 'sent' });
+      });
+
+      it.each([
+        ['event_checker global', checkerGlobalUser],
+        ['event_finance global', financeGlobalUser],
+        ['membro comum', plainUser],
+      ] as const)('❌ inviteCertificates — %s', async (_label, actor) => {
+        registrationRepo.findOneBy.mockResolvedValue(
+          makeRegistration({ status: RegistrationStatus.PENDING_MATCH }),
+        );
+        await expect(
+          service.inviteCertificates([uuid(40)], actor),
+        ).rejects.toThrow(ForbiddenException);
+        expect(registrationRepo.save).not.toHaveBeenCalled();
+      });
+
+      it('❌ inviteCertificates — staff checker', async () => {
+        asStaff(EventStaffRole.CHECKER, plainUser);
+        registrationRepo.findOneBy.mockResolvedValue(
+          makeRegistration({ status: RegistrationStatus.PENDING_MATCH }),
+        );
+        await expect(
+          service.inviteCertificates([uuid(40)], plainUser),
+        ).rejects.toThrow(ForbiddenException);
+        expect(registrationRepo.save).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('GET /events/checkin-scope — canManageCertificates', () => {
+      const managedEvent = makeEvent({
+        id: uuid(10),
+        title: 'Evento Próprio',
+        status: ManagedEventStatus.PUBLISHED,
+      });
+
+      it('admin e organizer gerenciam certificados de qualquer evento', async () => {
+        eventRepo.find.mockResolvedValue([managedEvent]);
+        staffRepo.findBy.mockResolvedValue([]);
+
+        const byAdmin = await service.getCheckinScope(adminUser);
+        expect(byAdmin.managed[0]).toMatchObject({
+          canUseList: true,
+          canManageCertificates: true,
+        });
+
+        const byOrganizer = await service.getCheckinScope(organizerUser);
+        expect(byOrganizer.managed[0].canManageCertificates).toBe(true);
+      });
+
+      it('staff host gerencia certificados; staff checker faz check-in sem gerenciar certificados', async () => {
+        eventRepo.find.mockResolvedValue([managedEvent]);
+        eventRepo.findBy.mockResolvedValue([managedEvent]);
+
+        staffRepo.findBy.mockResolvedValue([
+          { eventId: uuid(10), memberId: plainUser.sub, staffRole: EventStaffRole.HOST },
+        ]);
+        const byHost = await service.getCheckinScope(plainUser);
+        expect(byHost.managed[0]).toMatchObject({
+          canUseList: true,
+          canManageCertificates: true,
+        });
+
+        staffRepo.findBy.mockResolvedValue([
+          { eventId: uuid(10), memberId: plainUser.sub, staffRole: EventStaffRole.CHECKER },
+        ]);
+        const byChecker = await service.getCheckinScope(plainUser);
+        expect(byChecker.managed[0]).toMatchObject({
+          canUseList: true,
+          canManageCertificates: false,
+        });
+      });
+
+      it('event_checker global fica no scanner, sem lista e sem certificados', async () => {
+        eventRepo.find.mockResolvedValue([managedEvent]);
+        staffRepo.findBy.mockResolvedValue([]);
+
+        const scope = await service.getCheckinScope(checkerGlobalUser);
+        expect(scope.managed[0]).toMatchObject({
+          canUseList: false,
+          canManageCertificates: false,
+        });
+      });
+
+      it('owner/ativador externo gerencia certificados da ativação', async () => {
+        activationRepo.find.mockResolvedValue([
+          {
+            id: uuid(70),
+            eventKey: 'meetup:devparana:abc123',
+            title: 'Meetup',
+            features: ['certificates'],
+            enabledByMemberId: plainUser.sub,
+          },
+        ]);
+        const scope = await service.getCheckinScope(plainUser);
+        expect(scope.external[0]).toMatchObject({
+          canUseList: true,
+          canManageCertificates: true,
+        });
+      });
+    });
+
+    describe('GET /events/checkin-scope — canCheckin (scanner)', () => {
+      const managedEvent = makeEvent({
+        id: uuid(10),
+        title: 'Evento Próprio',
+        status: ManagedEventStatus.PUBLISHED,
+      });
+
+      beforeEach(() => {
+        eventRepo.find.mockResolvedValue([managedEvent]);
+        eventRepo.findBy.mockResolvedValue([managedEvent]);
+        activationRepo.find.mockResolvedValue([]);
+      });
+
+      it.each([
+        ['admin', adminUser, undefined],
+        ['event_organizer', organizerUser, undefined],
+        ['event_checker global', checkerGlobalUser, undefined],
+        ['staff host', plainUser, EventStaffRole.HOST],
+        ['staff checker', plainUser, EventStaffRole.CHECKER],
+      ] as const)('✅ %s usa o scanner (canCheckin=true)', async (_label, actor, staffRole) => {
+        if (staffRole) asStaff(staffRole, actor);
+        else staffRepo.findBy.mockResolvedValue([]);
+
+        const scope = await service.getCheckinScope(actor);
+        expect(scope.managed[0].canCheckin).toBe(true);
+      });
+
+      it('❌ staff finance não recebe scanner (só relatório financeiro, fora do check-in)', async () => {
+        asStaff(EventStaffRole.FINANCE, plainUser);
+
+        const scope = await service.getCheckinScope(plainUser);
+        expect(scope.managed[0]).toMatchObject({
+          canCheckin: false,
+          canUseList: false,
+          canManageCertificates: false,
+        });
+      });
+
+      it('❌ event_finance global não entra no escopo de check-in (sem scanner, sem lista)', async () => {
+        staffRepo.findBy.mockResolvedValue([]);
+
+        const scope = await service.getCheckinScope(financeGlobalUser);
+        expect(scope.managed).toHaveLength(0);
+        expect(scope.external).toHaveLength(0);
+      });
+    });
+
+    describe('check-in permanece intacto (ROLES.md — scanner e lista manual)', () => {
+      it('event_checker global faz check-in por scanner', async () => {
+        registrationRepo.findOneBy.mockResolvedValue(
+          makeRegistration({ checkinToken: 'tok-1' }),
+        );
+        hoursService.recordEventCheckin.mockResolvedValue(undefined);
+        const result = await service.checkin(
+          uuid(10),
+          'tok-1',
+          checkerGlobalUser,
+        );
+        expect(result.status).toBe('checked_in');
+      });
+
+      it('staff checker faz check-in pela lista manual', async () => {
+        asStaff(EventStaffRole.CHECKER, plainUser);
+        mockListQuery();
+        await expect(
+          service.listRegistrations(uuid(10), {}, plainUser),
+        ).resolves.toEqual([]);
+      });
     });
   });
 });

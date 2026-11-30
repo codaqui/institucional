@@ -124,14 +124,19 @@ export class MentorshipController {
     return this.sessions.noShow(id, req.user);
   }
 
-  @Post('sessions/:token/cancel')
-  @UseGuards(OptionalJwtAuthGuard)
-  cancel(
-    @Param('token') token: string,
+  @Post('sessions/:id/cancel')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('jwt')
+  cancelById(
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CancelSessionDto,
-    @Req() req: { user: JwtPayload | null },
+    @Req() req: { user: JwtPayload },
   ) {
-    if (req.user) return this.sessions.cancel(token, dto.reason, req.user);
+    return this.sessions.cancel(id, dto.reason, req.user);
+  }
+
+  @Post('sessions/by-token/:token/cancel')
+  cancelByToken(@Param('token') token: string, @Body() dto: CancelSessionDto) {
     return this.sessions.cancelByToken(token, dto.reason);
   }
 

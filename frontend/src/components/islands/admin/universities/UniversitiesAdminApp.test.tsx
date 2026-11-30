@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithMui } from "../../../../test/render-mui";
 import { jsonResponse } from "../../../../test/http-mock";
@@ -99,6 +99,48 @@ describe("UniversitiesAdminApp", () => {
       expect.objectContaining({ method: "POST", body: JSON.stringify({}) }),
     );
     await waitFor(() => expect(screen.queryByRole("button", { name: "Confirmar posse de Ana" })).not.toBeInTheDocument());
+  });
+
+  it("rejects an application only after modal confirmation: cancel skips the API, confirm posts once", async () => {
+    asManager();
+    const user = userEvent.setup();
+    renderWithMui(<UniversitiesAdminApp />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Rejeitar candidatura de Ana" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Rejeitar candidatura de Ana?");
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(mocks.authFetch).not.toHaveBeenCalledWith(
+      "/universities/ambassador-applications/pending-1/reject",
+      expect.objectContaining({ method: "POST" }),
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Rejeitar candidatura de Ana" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Rejeitar candidatura" }),
+    );
+
+    await waitFor(() =>
+      expect(mocks.authFetch).toHaveBeenCalledWith(
+        "/universities/ambassador-applications/pending-1/reject",
+        expect.objectContaining({ method: "POST", body: JSON.stringify({}) }),
+      ),
+    );
+    const rejectCalls = mocks.authFetch.mock.calls.filter(
+      ([url, init]) =>
+        url === "/universities/ambassador-applications/pending-1/reject" &&
+        init?.method === "POST",
+    );
+    expect(rejectCalls).toHaveLength(1);
+    expect(await screen.findByText("Candidatura rejeitada.")).toBeInTheDocument();
   });
 
   it("lets a manager reject but not confirm an application", async () => {

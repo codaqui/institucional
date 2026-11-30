@@ -5,9 +5,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, IsNull, QueryRunner, Raw, Repository } from 'typeorm';
+import { DataSource, In, IsNull, QueryRunner, Raw, Repository } from 'typeorm';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '../audit/entities/audit-log.entity';
+import { PaginatedResultDto } from '../ledger/dto/paginated-result.dto';
 import { Member, MemberRole } from '../members/entities/member.entity';
 import { MentorProfile } from '../mentorship/entities/mentor-profile.entity';
 import { designationTargetError } from './designation-target';
@@ -59,6 +60,35 @@ export interface DesignationQuery {
   targetId?: string;
   targetKey?: string;
   designation: Designation;
+}
+
+export interface ListDesignationsAdminQuery {
+  memberId?: string;
+  targetType?: TargetType;
+  targetId?: string;
+  targetKey?: string;
+  designation?: Designation;
+  status?: DesignationStatus;
+  page?: number;
+  limit?: number;
+}
+
+/** Linha da consulta administrativa — inclui identidade do membro para a UI. */
+export interface AdminDesignationListItem {
+  id: string;
+  memberId: string;
+  memberHandle: string | null;
+  memberName: string | null;
+  targetType: TargetType;
+  targetId: string | null;
+  targetKey: string | null;
+  designation: Designation;
+  status: DesignationStatus;
+  appointedById: string;
+  confirmedById: string | null;
+  confirmedAt: Date | null;
+  endedAt: Date | null;
+  createdAt: Date;
 }
 
 type DerivedRole = keyof typeof DERIVED_ROLE_RULES;
@@ -226,7 +256,11 @@ export class DesignationsService {
         designation.confirmedAt = new Date();
         designation.confirmedById = actor.actorId;
         const confirmed = await repo.save(designation);
-        await this.syncMemberWithRunner(queryRunner, designation.memberId, actor);
+        await this.syncMemberWithRunner(
+          queryRunner,
+          designation.memberId,
+          actor,
+        );
         return { designation: confirmed, transitioned: true };
       },
     );
@@ -263,7 +297,11 @@ export class DesignationsService {
         designation.status = 'removed';
         designation.endedAt = new Date();
         const revoked = await repo.save(designation);
-        await this.syncMemberWithRunner(queryRunner, designation.memberId, actor);
+        await this.syncMemberWithRunner(
+          queryRunner,
+          designation.memberId,
+          actor,
+        );
         return { designation: revoked, transitioned: true };
       },
     );
@@ -287,6 +325,64 @@ export class DesignationsService {
       where: { memberId, status: 'active' },
       order: { createdAt: 'ASC' },
     });
+  }
+
+  /**
+   * Consulta administrativa paginada — autorizada com o mesmo escopo da
+   * revogação (admin). Enriquece as linhas com handle/nome do membro para a
+   * UI sem expor campos internos (tokens, e-mails secundários, opt-ins).
+   */
+  async listAdmin(
+    query: ListDesignationsAdminQuery,
+  ): Promise<PaginatedResultDto<AdminDesignationListItem>> {
+    const page = Math.max(1, Math.floor(query.page ?? 1));
+    const limit = Math.min(Math.max(1, Math.floor(query.limit ?? 50)), 100);
+    const where: Record<string, unknown> = {};
+    if (query.memberId) where.memberId = query.memberId;
+    if (query.targetType) where.targetType = query.targetType;
+    if (query.targetId) where.targetId = query.targetId;
+    if (query.targetKey) where.targetKey = query.targetKey;
+    if (query.designation) where.designation = query.designation;
+    if (query.status) where.status = query.status;
+
+    const [rows, total] = await this.repo.findAndCount({
+      where,
+      order: { createdAt: 'DESC' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+
+    const memberIds = [...new Set(rows.map((row) => row.memberId))];
+    const members = memberIds.length
+      ? await this.membersRepo.find({
+          where: { id: In(memberIds) },
+          select: ['id', 'githubHandle', 'name'],
+        })
+      : [];
+    const memberById = new Map(members.map((m) => [m.id, m]));
+
+    return {
+      data: rows.map((row) => ({
+        id: row.id,
+        memberId: row.memberId,
+        memberHandle: memberById.get(row.memberId)?.githubHandle ?? null,
+        memberName: memberById.get(row.memberId)?.name ?? null,
+        targetType: row.targetType,
+        targetId: row.targetId,
+        targetKey: row.targetKey,
+        designation: row.designation,
+        status: row.status,
+        appointedById: row.appointedById,
+        confirmedById: row.confirmedById,
+        confirmedAt: row.confirmedAt,
+        endedAt: row.endedAt,
+        createdAt: row.createdAt,
+      })),
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    };
   }
 
   async syncMember(memberId: string): Promise<void> {

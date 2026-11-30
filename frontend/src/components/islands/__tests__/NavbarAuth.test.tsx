@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   isEventFinance: false,
   isEventHost: false,
   isEventChecker: false,
+  checkinScopePayload: { managed: [] as unknown[], external: [] as unknown[] },
   login: vi.fn(),
   logout: vi.fn(),
   authFetch: vi.fn(),
@@ -66,16 +67,48 @@ function mockLoggedIn(roles: string[] = ["membro"]) {
   state.isEventChecker = roles.includes("event_checker");
 }
 
-/** Sem empresa: /companies/me 404 e colaborações vazia. */
+/** Sem empresa: /companies/me 404 e colaborações vazia; escopo de check-in vazio. */
 function stubNoCompany() {
   state.authFetch.mockImplementation((url: string) =>
     Promise.resolve(
-      url.includes("/companies/me")
-        ? jsonResponse({ message: "not found" }, { status: 404 })
-        : jsonResponse([]),
+      url.includes("/events/checkin-scope")
+        ? jsonResponse(state.checkinScopePayload)
+        : url.includes("/companies/me")
+          ? jsonResponse({ message: "not found" }, { status: 404 })
+          : jsonResponse([]),
     ),
   );
 }
+
+const staffHostScopePayload = {
+  managed: [
+    {
+      id: "evt-staff",
+      title: "Encontro DevParaná",
+      startAt: "2026-12-07T22:00:00.000Z",
+      status: "scheduled",
+      canUseList: true,
+      canManageCertificates: false,
+      canCheckin: true,
+    },
+  ],
+  external: [],
+};
+
+const staffFinanceScopePayload = {
+  managed: [
+    {
+      id: "evt-finance",
+      title: "Encontro DevParaná",
+      startAt: "2026-12-07T22:00:00.000Z",
+      status: "scheduled",
+      canUseList: false,
+      canManageCertificates: false,
+      canCheckin: false,
+    },
+  ],
+  external: [],
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -88,6 +121,7 @@ beforeEach(() => {
   state.isEventFinance = false;
   state.isEventHost = false;
   state.isEventChecker = false;
+  state.checkinScopePayload = { managed: [], external: [] };
   stubNoCompany();
 });
 
@@ -160,6 +194,59 @@ describe("NavbarAuth — dropdown desktop", () => {
     expect(await screen.findByRole("menuitem", { name: /painel admin/i })).toHaveAttribute(
       "href",
       href,
+    );
+  });
+
+  it("staff host/checker sem role global vê Painel Admin apontando para o Check-in", async () => {
+    mockLoggedIn(["membro"]);
+    state.checkinScopePayload = staffHostScopePayload;
+    renderWithMui(<NavbarAuth />);
+    fireEvent.click(screen.getByRole("button", { name: /menu da conta/i }));
+
+    expect(await screen.findByRole("menuitem", { name: /painel admin/i })).toHaveAttribute(
+      "href",
+      "/admin/eventos-checkin",
+    );
+  });
+
+  it("membro com escopo de check-in vazio não vê Painel Admin (não cai no hub /admin)", async () => {
+    mockLoggedIn(["membro"]);
+    renderWithMui(<NavbarAuth />);
+    fireEvent.click(screen.getByRole("button", { name: /menu da conta/i }));
+
+    await screen.findByText("@octocat");
+    expect(screen.queryByRole("menuitem", { name: /painel admin/i })).not.toBeInTheDocument();
+  });
+
+  it("staff finance puro (payload real com todas as flags false) não vê Painel Admin", async () => {
+    mockLoggedIn(["membro"]);
+    state.checkinScopePayload = staffFinanceScopePayload;
+    renderWithMui(<NavbarAuth />);
+    fireEvent.click(screen.getByRole("button", { name: /menu da conta/i }));
+
+    // o escopo chega, mas sem capacidade operacional não vira link para a página vazia
+    await screen.findByText("@octocat");
+    expect(state.authFetch).toHaveBeenCalledWith("/events/checkin-scope");
+    expect(screen.queryByRole("menuitem", { name: /painel admin/i })).not.toBeInTheDocument();
+  });
+
+  it("event_finance global não vê Painel Admin (sem destino operacional no hub admin-only)", async () => {
+    mockLoggedIn(["membro", "event_finance"]);
+    renderWithMui(<NavbarAuth />);
+    fireEvent.click(screen.getByRole("button", { name: /menu da conta/i }));
+
+    await screen.findByText("@octocat");
+    expect(screen.queryByRole("menuitem", { name: /painel admin/i })).not.toBeInTheDocument();
+  });
+
+  it("inline: staff sem role global navega direto para o Check-in", async () => {
+    mockLoggedIn(["membro"]);
+    state.checkinScopePayload = staffHostScopePayload;
+    renderWithMui(<NavbarAuth variant="inline" />);
+
+    expect(await screen.findByRole("link", { name: /painel admin/i })).toHaveAttribute(
+      "href",
+      "/admin/eventos-checkin",
     );
   });
 

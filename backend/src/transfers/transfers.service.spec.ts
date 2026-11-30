@@ -1,6 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  NotFoundException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { TransfersService } from './transfers.service';
 import {
@@ -28,6 +32,13 @@ const mockRequest = (overrides = {}): Partial<AccountTransferRequest> => ({
   ...overrides,
 });
 
+/** Executa o callback do dataSource.transaction com o manager informado. */
+const mockTx = <T>(ds: { transaction: jest.Mock }, manager: T) => {
+  ds.transaction.mockImplementation(async (cb: (m: T) => Promise<unknown>) =>
+    cb(manager),
+  );
+};
+
 describe('TransfersService', () => {
   let service: TransfersService;
   let repo: Record<string, jest.Mock>;
@@ -44,6 +55,8 @@ describe('TransfersService', () => {
 
     ledgerService = {
       recordTransaction: jest.fn().mockResolvedValue({}),
+      getAccountBalance: jest.fn().mockResolvedValue(1000),
+      lockAccounts: jest.fn().mockResolvedValue(undefined),
     };
 
     dataSource = {
@@ -149,19 +162,28 @@ describe('TransfersService', () => {
   // ─── approveRequest ───────────────────────────────────────────────────────
 
   describe('approveRequest', () => {
+    const mockAccounts = () => {
+      const source = { id: uuid(10), name: 'Tesouro' };
+      const dest = { id: uuid(11), name: 'Carteira' };
+      return { source, dest };
+    };
+
     it('should approve pending request with ledger transaction', async () => {
       const request = mockRequest();
+      const { source, dest } = mockAccounts();
       const mockManager = {
-        findOne: jest.fn().mockResolvedValue(request),
+        findOne: jest
+          .fn()
+          .mockResolvedValueOnce(request)
+          .mockResolvedValueOnce(source)
+          .mockResolvedValueOnce(dest),
         save: jest.fn().mockResolvedValue({
           ...request,
           status: TransferRequestStatus.APPROVED,
         }),
       };
 
-      dataSource.transaction.mockImplementation(async (cb: Function) =>
-        cb(mockManager),
-      );
+      mockTx(dataSource, mockManager);
 
       const result = await service.approveRequest(uuid(1), uuid(9), {
         reviewNote: 'OK',
@@ -173,15 +195,15 @@ describe('TransfersService', () => {
         500,
         expect.stringContaining('Transferência interna aprovada'),
         `transfer:${uuid(1)}`,
+        undefined,
+        mockManager,
       );
       expect(result.status).toBe(TransferRequestStatus.APPROVED);
     });
 
     it('should throw when request not found', async () => {
       const mockManager = { findOne: jest.fn().mockResolvedValue(null) };
-      dataSource.transaction.mockImplementation(async (cb: Function) =>
-        cb(mockManager),
-      );
+      mockTx(dataSource, mockManager);
 
       await expect(
         service.approveRequest(uuid(1), uuid(9), {}),
@@ -191,28 +213,124 @@ describe('TransfersService', () => {
     it('should throw when request is not pending', async () => {
       const request = mockRequest({ status: TransferRequestStatus.APPROVED });
       const mockManager = { findOne: jest.fn().mockResolvedValue(request) };
-      dataSource.transaction.mockImplementation(async (cb: Function) =>
-        cb(mockManager),
-      );
+      mockTx(dataSource, mockManager);
 
       await expect(
         service.approveRequest(uuid(1), uuid(9), {}),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should check balance with the caller manager and block overdraft', async () => {
+      const request = mockRequest();
+      const { source, dest } = mockAccounts();
+      const mockManager = {
+        findOne: jest
+          .fn()
+          .mockResolvedValueOnce(request)
+          .mockResolvedValueOnce(source)
+          .mockResolvedValueOnce(dest),
+        save: jest.fn(),
+      };
+      mockTx(dataSource, mockManager);
+      ledgerService.getAccountBalance.mockResolvedValue(100); // < 500
+
+      await expect(
+        service.approveRequest(uuid(1), uuid(9), {}),
+      ).rejects.toThrow(ForbiddenException);
+
+      expect(ledgerService.lockAccounts).toHaveBeenCalledWith(mockManager, [
+        uuid(10),
+        uuid(11),
+      ]);
+      expect(ledgerService.getAccountBalance).toHaveBeenCalledWith(
+        uuid(10),
+        mockManager,
+      );
+      expect(ledgerService.recordTransaction).not.toHaveBeenCalled();
+      expect(mockManager.save).not.toHaveBeenCalled();
+    });
+
+    it('should keep comparisons working when amount arrives as numeric string', async () => {
+      const request = mockRequest({ amount: '500.10' });
+      const { source, dest } = mockAccounts();
+      const mockManager = {
+        findOne: jest
+          .fn()
+          .mockResolvedValueOnce(request)
+          .mockResolvedValueOnce(source)
+          .mockResolvedValueOnce(dest),
+        save: jest.fn(),
+      };
+      mockTx(dataSource, mockManager);
+      ledgerService.getAccountBalance.mockResolvedValue(100);
+
+      const error: unknown = await service
+        .approveRequest(uuid(1), uuid(9), {})
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ForbiddenException);
+      expect(String((error as ForbiddenException)?.message ?? '')).toMatch(
+        /R\$ 100\.00.*R\$ 500\.10/,
+      );
+    });
+
+    it('should propagate save failure with ledger inside the same transaction', async () => {
+      const request = mockRequest();
+      const { source, dest } = mockAccounts();
+      const mockManager = {
+        findOne: jest
+          .fn()
+          .mockResolvedValueOnce(request)
+          .mockResolvedValueOnce(source)
+          .mockResolvedValueOnce(dest),
+        save: jest.fn().mockRejectedValue(new Error('save failed')),
+      };
+      mockTx(dataSource, mockManager);
+
+      await expect(
+        service.approveRequest(uuid(1), uuid(9), {}),
+      ).rejects.toThrow('save failed');
+      // o ledger precisa ter recebido o MESMO manager para o rollback
+      // da transação chamadora reverter o lançamento
+      expect(ledgerService.recordTransaction).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+        undefined,
+        mockManager,
+      );
     });
   });
 
   // ─── rejectRequest ────────────────────────────────────────────────────────
 
   describe('rejectRequest', () => {
-    it('should reject pending request with review note', async () => {
+    it('should reject pending request with review note inside a transaction', async () => {
       const request = mockRequest();
-      repo.findOne.mockResolvedValue(request);
+      const mockManager = {
+        findOne: jest.fn().mockResolvedValue(request),
+        save: jest.fn().mockResolvedValue({
+          ...request,
+          status: TransferRequestStatus.REJECTED,
+        }),
+      };
+      mockTx(dataSource, mockManager);
 
       await service.rejectRequest(uuid(1), uuid(9), {
         reviewNote: 'Insufficient justification',
       });
 
-      expect(repo.save).toHaveBeenCalledWith(
+      expect(dataSource.transaction).toHaveBeenCalled();
+      expect(mockManager.findOne).toHaveBeenCalledWith(
+        AccountTransferRequest,
+        expect.objectContaining({
+          where: { id: uuid(1) },
+          lock: { mode: 'pessimistic_write' },
+        }),
+      );
+      expect(mockManager.save).toHaveBeenCalledWith(
         expect.objectContaining({
           status: TransferRequestStatus.REJECTED,
           reviewedById: uuid(9),
@@ -222,7 +340,8 @@ describe('TransfersService', () => {
     });
 
     it('should throw when request not found', async () => {
-      repo.findOne.mockResolvedValue(null);
+      const mockManager = { findOne: jest.fn().mockResolvedValue(null) };
+      mockTx(dataSource, mockManager);
 
       await expect(
         service.rejectRequest(uuid(1), uuid(9), { reviewNote: 'No' }),
@@ -230,9 +349,14 @@ describe('TransfersService', () => {
     });
 
     it('should throw when request is not pending', async () => {
-      repo.findOne.mockResolvedValue(
-        mockRequest({ status: TransferRequestStatus.APPROVED }),
-      );
+      const mockManager = {
+        findOne: jest
+          .fn()
+          .mockResolvedValue(
+            mockRequest({ status: TransferRequestStatus.APPROVED }),
+          ),
+      };
+      mockTx(dataSource, mockManager);
 
       await expect(
         service.rejectRequest(uuid(1), uuid(9), { reviewNote: 'No' }),
@@ -240,7 +364,10 @@ describe('TransfersService', () => {
     });
 
     it('should throw when reviewNote is empty', async () => {
-      repo.findOne.mockResolvedValue(mockRequest());
+      const mockManager = {
+        findOne: jest.fn().mockResolvedValue(mockRequest()),
+      };
+      mockTx(dataSource, mockManager);
 
       await expect(
         service.rejectRequest(uuid(1), uuid(9), { reviewNote: '  ' }),

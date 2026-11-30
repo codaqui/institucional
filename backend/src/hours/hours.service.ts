@@ -311,14 +311,18 @@ export class HoursService {
     }
   }
 
-  async recordMentorshipSession(session: import('../mentorship/entities/mentorship-session.entity').MentorshipSession): Promise<HourEntry> {
-    const existing = await this.repo.findOneBy({
+  async recordMentorshipSession(
+    session: import('../mentorship/entities/mentorship-session.entity').MentorshipSession,
+    manager?: EntityManager,
+  ): Promise<HourEntry> {
+    const repo = manager ? manager.getRepository(HourEntry) : this.repo;
+    const existing = await repo.findOneBy({
       memberId: session.mentorId,
       sourceType: HourEntrySource.MENTORSHIP_SESSION,
       sourceId: session.id,
     });
     if (existing) return existing;
-    const entry = await this.repo.save(this.repo.create({
+    const entry = await repo.save(repo.create({
       memberId: session.mentorId,
       sourceType: HourEntrySource.MENTORSHIP_SESSION,
       sourceId: session.id,

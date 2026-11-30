@@ -40,6 +40,13 @@ const mockReimbursement = (overrides = {}): Partial<ReimbursementRequest> => ({
   ...overrides,
 });
 
+/** Executa o callback do dataSource.transaction com o manager informado. */
+const mockTx = <T>(ds: { transaction: jest.Mock }, manager: T) => {
+  ds.transaction.mockImplementation(async (cb: (m: T) => Promise<unknown>) =>
+    cb(manager),
+  );
+};
+
 describe('ReimbursementsService', () => {
   let service: ReimbursementsService;
   let repo: Record<string, jest.Mock>;
@@ -64,6 +71,7 @@ describe('ReimbursementsService', () => {
         type: AccountType.EXPENSE,
       }),
       getAccountBalance: jest.fn().mockResolvedValue(1000),
+      lockAccounts: jest.fn().mockResolvedValue(undefined),
     };
 
     dataSource = {
@@ -198,9 +206,7 @@ describe('ReimbursementsService', () => {
         }),
       };
 
-      dataSource.transaction.mockImplementation(async (cb: Function) =>
-        cb(mockManager),
-      );
+      mockTx(dataSource, mockManager);
 
       const result = await service.approveRequest(
         uuid(1),
@@ -218,8 +224,40 @@ describe('ReimbursementsService', () => {
         expect.stringContaining('Reembolso aprovado'),
         expect.stringContaining('reimbursement:'),
         undefined,
+        mockManager,
+      );
+      expect(ledgerService.getAccountBalance).toHaveBeenCalledWith(
+        uuid(10),
+        mockManager,
       );
       expect(result.status).toBe(ReimbursementStatus.APPROVED);
+    });
+
+    it('should keep ledger inside the caller transaction when save fails', async () => {
+      const request = mockReimbursement();
+      const mockManager = {
+        findOne: jest
+          .fn()
+          .mockResolvedValueOnce(request) // ReimbursementRequest
+          .mockResolvedValueOnce(request.account), // Account
+        save: jest.fn().mockRejectedValue(new Error('save failed')),
+      };
+      mockTx(dataSource, mockManager);
+
+      await expect(
+        service.approveRequest(uuid(1), uuid(9), {
+          internalReceiptUrl: 'https://drive.google.com/file/123',
+        }),
+      ).rejects.toThrow('save failed');
+      expect(ledgerService.recordTransaction).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+        undefined,
+        mockManager,
+      );
     });
 
     it('should throw when internalReceiptUrl is empty', async () => {
@@ -234,9 +272,7 @@ describe('ReimbursementsService', () => {
       const mockManager = {
         findOne: jest.fn().mockResolvedValue(null),
       };
-      dataSource.transaction.mockImplementation(async (cb: Function) =>
-        cb(mockManager),
-      );
+      mockTx(dataSource, mockManager);
 
       await expect(
         service.approveRequest(uuid(1), uuid(9), {
@@ -255,9 +291,7 @@ describe('ReimbursementsService', () => {
           .mockResolvedValueOnce(request)
           .mockResolvedValueOnce(request.account),
       };
-      dataSource.transaction.mockImplementation(async (cb: Function) =>
-        cb(mockManager),
-      );
+      mockTx(dataSource, mockManager);
 
       await expect(
         service.approveRequest(uuid(1), uuid(9), {
@@ -274,9 +308,7 @@ describe('ReimbursementsService', () => {
           .mockResolvedValueOnce(request)
           .mockResolvedValueOnce(request.account),
       };
-      dataSource.transaction.mockImplementation(async (cb: Function) =>
-        cb(mockManager),
-      );
+      mockTx(dataSource, mockManager);
 
       await expect(
         service.approveRequest(uuid(1), uuid(9), {
@@ -293,9 +325,7 @@ describe('ReimbursementsService', () => {
           .mockResolvedValueOnce(request)
           .mockResolvedValueOnce(request.account),
       };
-      dataSource.transaction.mockImplementation(async (cb: Function) =>
-        cb(mockManager),
-      );
+      mockTx(dataSource, mockManager);
       ledgerService.getAccountBalance.mockResolvedValue(100); // less than 2000
 
       await expect(
@@ -309,15 +339,30 @@ describe('ReimbursementsService', () => {
   // ─── rejectRequest ────────────────────────────────────────────────────────
 
   describe('rejectRequest', () => {
-    it('should reject with review note', async () => {
+    it('should reject with review note inside a transaction', async () => {
       const request = mockReimbursement();
-      repo.findOne.mockResolvedValue(request);
+      const mockManager = {
+        findOne: jest.fn().mockResolvedValue(request),
+        save: jest.fn().mockResolvedValue({
+          ...request,
+          status: ReimbursementStatus.REJECTED,
+        }),
+      };
+      mockTx(dataSource, mockManager);
 
       await service.rejectRequest(uuid(1), uuid(9), {
         reviewNote: 'Receipt is blurry',
       });
 
-      expect(repo.save).toHaveBeenCalledWith(
+      expect(dataSource.transaction).toHaveBeenCalled();
+      expect(mockManager.findOne).toHaveBeenCalledWith(
+        ReimbursementRequest,
+        expect.objectContaining({
+          where: { id: uuid(1) },
+          lock: { mode: 'pessimistic_write' },
+        }),
+      );
+      expect(mockManager.save).toHaveBeenCalledWith(
         expect.objectContaining({
           status: ReimbursementStatus.REJECTED,
           reviewedById: uuid(9),
@@ -326,9 +371,14 @@ describe('ReimbursementsService', () => {
     });
 
     it('should throw when not pending', async () => {
-      repo.findOne.mockResolvedValue(
-        mockReimbursement({ status: ReimbursementStatus.APPROVED }),
-      );
+      const mockManager = {
+        findOne: jest
+          .fn()
+          .mockResolvedValue(
+            mockReimbursement({ status: ReimbursementStatus.APPROVED }),
+          ),
+      };
+      mockTx(dataSource, mockManager);
 
       await expect(
         service.rejectRequest(uuid(1), uuid(9), { reviewNote: 'No' }),
@@ -336,7 +386,10 @@ describe('ReimbursementsService', () => {
     });
 
     it('should throw when reviewNote is empty', async () => {
-      repo.findOne.mockResolvedValue(mockReimbursement());
+      const mockManager = {
+        findOne: jest.fn().mockResolvedValue(mockReimbursement()),
+      };
+      mockTx(dataSource, mockManager);
 
       await expect(
         service.rejectRequest(uuid(1), uuid(9), { reviewNote: '   ' }),
@@ -344,7 +397,8 @@ describe('ReimbursementsService', () => {
     });
 
     it('should throw when not found', async () => {
-      repo.findOne.mockResolvedValue(null);
+      const mockManager = { findOne: jest.fn().mockResolvedValue(null) };
+      mockTx(dataSource, mockManager);
 
       await expect(
         service.rejectRequest(uuid(1), uuid(9), { reviewNote: 'No' }),
@@ -369,9 +423,7 @@ describe('ReimbursementsService', () => {
         }),
       };
 
-      dataSource.transaction.mockImplementation(async (cb: Function) =>
-        cb(mockManager),
-      );
+      mockTx(dataSource, mockManager);
 
       const result = await service.revertApproval(uuid(1));
 
@@ -381,15 +433,15 @@ describe('ReimbursementsService', () => {
         75,
         expect.stringContaining('Estorno'),
         expect.stringContaining('reimbursement-reversal:'),
+        undefined,
+        mockManager,
       );
       expect(result.status).toBe(ReimbursementStatus.PENDING);
     });
 
     it('should throw when not found', async () => {
       const mockManager = { findOne: jest.fn().mockResolvedValue(null) };
-      dataSource.transaction.mockImplementation(async (cb: Function) =>
-        cb(mockManager),
-      );
+      mockTx(dataSource, mockManager);
 
       await expect(service.revertApproval(uuid(1))).rejects.toThrow(
         NotFoundException,
@@ -401,9 +453,7 @@ describe('ReimbursementsService', () => {
         status: ReimbursementStatus.PENDING,
       });
       const mockManager = { findOne: jest.fn().mockResolvedValue(request) };
-      dataSource.transaction.mockImplementation(async (cb: Function) =>
-        cb(mockManager),
-      );
+      mockTx(dataSource, mockManager);
 
       await expect(service.revertApproval(uuid(1))).rejects.toThrow(
         BadRequestException,
@@ -415,9 +465,7 @@ describe('ReimbursementsService', () => {
         status: ReimbursementStatus.APPROVED,
       });
       const mockManager = { findOne: jest.fn().mockResolvedValue(request) };
-      dataSource.transaction.mockImplementation(async (cb: Function) =>
-        cb(mockManager),
-      );
+      mockTx(dataSource, mockManager);
       ledgerService.recordTransaction.mockRejectedValue(
         new Error('Ledger fail'),
       );
@@ -431,19 +479,40 @@ describe('ReimbursementsService', () => {
   // ─── deleteRequest ────────────────────────────────────────────────────────
 
   describe('deleteRequest', () => {
-    it('should delete pending request without ledger reversal', async () => {
-      repo.findOne.mockResolvedValue(mockReimbursement());
+    it('should delete pending request without ledger reversal in one transaction', async () => {
+      const mockManager = {
+        findOne: jest.fn().mockResolvedValue(mockReimbursement()),
+        delete: jest.fn().mockResolvedValue({ affected: 1 }),
+      };
+      mockTx(dataSource, mockManager);
 
       await service.deleteRequest(uuid(1));
 
+      expect(dataSource.transaction).toHaveBeenCalled();
+      expect(mockManager.findOne).toHaveBeenCalledWith(
+        ReimbursementRequest,
+        expect.objectContaining({
+          where: { id: uuid(1) },
+          lock: { mode: 'pessimistic_write' },
+        }),
+      );
       expect(ledgerService.recordTransaction).not.toHaveBeenCalled();
-      expect(repo.delete).toHaveBeenCalledWith(uuid(1));
+      expect(mockManager.delete).toHaveBeenCalledWith(
+        ReimbursementRequest,
+        uuid(1),
+      );
     });
 
-    it('should create reversal before deleting approved request', async () => {
-      repo.findOne.mockResolvedValue(
-        mockReimbursement({ status: ReimbursementStatus.APPROVED }),
-      );
+    it('should create reversal and delete atomically for approved request', async () => {
+      const mockManager = {
+        findOne: jest
+          .fn()
+          .mockResolvedValue(
+            mockReimbursement({ status: ReimbursementStatus.APPROVED }),
+          ),
+        delete: jest.fn().mockResolvedValue({ affected: 1 }),
+      };
+      mockTx(dataSource, mockManager);
 
       await service.deleteRequest(uuid(1));
 
@@ -453,21 +522,38 @@ describe('ReimbursementsService', () => {
         75,
         expect.stringContaining('Estorno'),
         expect.stringContaining('reimbursement-deletion:'),
+        undefined,
+        mockManager,
       );
-      expect(repo.delete).toHaveBeenCalledWith(uuid(1));
+      expect(mockManager.delete).toHaveBeenCalledWith(
+        ReimbursementRequest,
+        uuid(1),
+      );
     });
 
     it('should throw when not found', async () => {
-      repo.findOne.mockResolvedValue(null);
+      const mockManager = {
+        findOne: jest.fn().mockResolvedValue(null),
+        delete: jest.fn(),
+      };
+      mockTx(dataSource, mockManager);
+
       await expect(service.deleteRequest(uuid(1))).rejects.toThrow(
         NotFoundException,
       );
+      expect(mockManager.delete).not.toHaveBeenCalled();
     });
 
     it('should not delete if ledger reversal fails', async () => {
-      repo.findOne.mockResolvedValue(
-        mockReimbursement({ status: ReimbursementStatus.APPROVED }),
-      );
+      const mockManager = {
+        findOne: jest
+          .fn()
+          .mockResolvedValue(
+            mockReimbursement({ status: ReimbursementStatus.APPROVED }),
+          ),
+        delete: jest.fn().mockResolvedValue({ affected: 1 }),
+      };
+      mockTx(dataSource, mockManager);
       ledgerService.recordTransaction.mockRejectedValue(
         new Error('Ledger fail'),
       );
@@ -475,7 +561,7 @@ describe('ReimbursementsService', () => {
       await expect(service.deleteRequest(uuid(1))).rejects.toThrow(
         'Ledger fail',
       );
-      expect(repo.delete).not.toHaveBeenCalled();
+      expect(mockManager.delete).not.toHaveBeenCalled();
     });
   });
 

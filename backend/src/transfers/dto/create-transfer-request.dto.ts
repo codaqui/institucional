@@ -6,6 +6,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { MaxTwoDecimals } from '../../common/money';
 
 export class CreateTransferRequestDto {
   @IsUUID()
@@ -16,6 +17,7 @@ export class CreateTransferRequestDto {
 
   @IsNumber()
   @Min(0.01)
+  @MaxTwoDecimals()
   amount: number;
 
   @IsString()

@@ -55,9 +55,10 @@ A migration 027 cria `directorates` com `id`, `slug`, `name`, `description`, `is
 | Endpoint | Acesso e comportamento |
 |---|---|
 | `GET /designations/me` | Membro autenticado; lista somente suas designations ativas. |
+| `GET /designations` | Admin — mesmo escopo da revogação; consulta paginada e filtrada por membro, alvo, função e status. É o caminho de descoberta do vínculo ativo antes de revogar ou substituir um titular. |
 | `POST /designations` | Admin; concede vínculo, por padrão já ativo, e sincroniza roles derivadas. |
 | `POST /designations/:id/confirm` | Admin; confirma `pending → active` e sincroniza roles. |
-| `POST /designations/:id/revoke` | Admin; marca como removida, encerra o vínculo e recalcula roles. |
+| `POST /designations/:id/revoke` | Admin; marca como removida, encerra o vínculo e recalcula roles. Idempotente: revogar novamente não duplica auditoria. |
 | `GET /directorates/public` | Público; lista somente diretorias ativas. |
 | `GET /directorates/manage` | Admin ou `diretor`; busca server-side e paginação padrão (`limit=50`, cap 100). |
 | `POST /directorates` | Admin; cria diretoria. |
@@ -69,6 +70,8 @@ O frontend consome `GET /designations/me` por `useMyDesignations`, atualiza o es
 
 - Uma única representação atende vínculos atuais e futuros, com auditoria e revogação sem edição manual de roles.
 - Autorização por designation precisa ser verificada no backend; esconder navegação no frontend não é controle de acesso.
+- `GET /designations` abre a descoberta administrativa com o mesmo escopo da revogação (admin): a UI de membros, Diretorias e Comunidades lista o vínculo ativo, confirma a revogação e trata 404 (já removido por outro admin) e 409 (conflito de titular ativo); a substituição de `responsible` revoga o vínculo atual antes de conceder o novo.
+- `/auth/me` projeta os dados atuais do membro (roles frescas após grant/revoke/desativação) no mesmo shape público do JWT — sem exigir novo login; o `use-auth` ainda revalida no foco da janela e após mutations de role/designation. O backend continua rejeitando na primeira request (JwtStrategy + `findMe` ativo).
 - Roles manuais continuam coexistindo com as derivadas. A sincronização preserva as manuais e altera somente `diretor`, `voluntario`, `mentor` e `gestor_universitario`.
 - Não existe `hour_ledger`, lançamento/aprovação de horas ou certificado de horas nesta fase. Eventos e check-in não alimentam nenhuma ledger de horas.
 - Não houve migração de `event_organizer_ownership` para designations; o modelo de ownership de eventos permanece inalterado.

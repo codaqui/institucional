@@ -7,6 +7,7 @@ import {
   Min,
   MaxLength,
 } from 'class-validator';
+import { MaxTwoDecimals } from '../../common/money';
 
 export class CreateReimbursementDto {
   @IsUUID()
@@ -14,6 +15,7 @@ export class CreateReimbursementDto {
 
   @IsNumber()
   @Min(0.01)
+  @MaxTwoDecimals()
   amount: number;
 
   @IsString()

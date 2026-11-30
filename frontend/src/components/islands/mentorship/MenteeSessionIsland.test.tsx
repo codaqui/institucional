@@ -66,7 +66,7 @@ describe("MenteeSessionIsland", () => {
     await user.click(screen.getByRole("button", { name: "Cancelar sessão" }));
 
     await waitFor(() => expect(fetchMock.current).toHaveBeenCalledWith(
-      expect.stringContaining("/mentorship/sessions/token-1/cancel"),
+      expect.stringContaining("/mentorship/sessions/by-token/token-1/cancel"),
       expect.objectContaining({ method: "POST" }),
     ));
     expect(await screen.findByText(/sessão cancelada/i)).toBeInTheDocument();

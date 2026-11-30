@@ -5,7 +5,10 @@ import { Between, In, IsNull, LessThan, Like, Not, Repository } from 'typeorm';
 import type { JwtPayload } from '../auth/jwt.strategy';
 import { HoursService } from '../hours/hours.service';
 import { EmailService } from '../notifications/email.service';
-import { EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_MENTOR } from '../notifications/default-templates';
+import {
+  EMAIL_TEMPLATE_MENTORSHIP_CANCELLED_MENTOR,
+  EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_MENTOR,
+} from '../notifications/default-templates';
 import { Member, MemberRole } from '../members/entities/member.entity';
 import { buildMentorshipCalendar } from './calendar';
 import { MentorProfile } from './entities/mentor-profile.entity';
@@ -136,17 +139,25 @@ export class SessionsService {
     }
   }
 
-  async complete(id: string, actor: JwtPayload) {
-    const session = await this.requireSession(id);
-    const profile = await this.assertMentor(session, actor);
-    if (session.status !== MentorshipSessionStatus.CONFIRMED) {
-      throw new ConflictException('Somente sessões confirmadas podem ser concluídas.');
-    }
-    if (session.scheduledAt > new Date()) throw new ConflictException('A sessão ainda não ocorreu.');
-    await this.hours.recordMentorshipSession({ ...session, mentorId: profile.memberId });
-    session.status = MentorshipSessionStatus.COMPLETED;
-    session.completedAt = new Date();
-    return this.sessionRepo.save(session);
+  complete(id: string, actor: JwtPayload) {
+    return this.sessionRepo.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(MentorshipSession);
+      const session = await repo.findOne({
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!session) throw new NotFoundException('Sessão não encontrada.');
+      const profile = await this.assertMentor(session, actor);
+      if (session.status !== MentorshipSessionStatus.CONFIRMED) {
+        throw new ConflictException('Somente sessões confirmadas podem ser concluídas.');
+      }
+      if (session.scheduledAt > new Date()) throw new ConflictException('A sessão ainda não ocorreu.');
+      session.status = MentorshipSessionStatus.COMPLETED;
+      session.completedAt = new Date();
+      const saved = await repo.save(session);
+      await this.hours.recordMentorshipSession({ ...saved, mentorId: profile.memberId }, manager);
+      return saved;
+    });
   }
 
   async noShow(id: string, actor: JwtPayload) {
@@ -164,14 +175,36 @@ export class SessionsService {
     if (reason.trim().length < 3 || reason.trim().length > 500) {
       throw new BadRequestException('Informe um motivo de 3 a 500 caracteres.');
     }
-    const session = await this.requireSession(id);
-    if (actor) await this.assertMentor(session, actor);
-    if (![MentorshipSessionStatus.REQUESTED, MentorshipSessionStatus.CONFIRMED].includes(session.status)) {
-      throw new ConflictException('Esta sessão não pode mais ser cancelada.');
-    }
-    session.status = MentorshipSessionStatus.CANCELED;
-    session.cancelReason = reason.trim();
-    const saved = await this.sessionRepo.save(session);
+    // Transição serializada (mesmo padrão do complete): o lock da linha
+    // garante que retry/concorrência enxergue o status CANCELED e não
+    // duplique notificações.
+    const saved = await this.sessionRepo.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(MentorshipSession);
+      const session = await repo.findOne({
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!session) throw new NotFoundException('Sessão não encontrada.');
+      if (actor) await this.assertMentor(session, actor);
+      if (![MentorshipSessionStatus.REQUESTED, MentorshipSessionStatus.CONFIRMED].includes(session.status)) {
+        throw new ConflictException('Esta sessão não pode mais ser cancelada.');
+      }
+      session.status = MentorshipSessionStatus.CANCELED;
+      session.cancelReason = reason.trim();
+      return repo.save(session);
+    });
+    // Pós-commit: falha de notificação não desfaz o cancelamento.
+    await this.notifyCancelled(saved);
+    return saved;
+  }
+
+  /**
+   * Avisa mentorado e mentor do cancelamento; falha de um não bloqueia o
+   * outro. Todo o caminho pós-commit é log-and-continue: uma rejeição aqui
+   * não pode desfazer o cancelamento persistido nem virar 500 para o cliente.
+   */
+  private async notifyCancelled(session: MentorshipSession): Promise<void> {
+    const refs = { eventId: null, registrationId: session.id };
     try {
       await this.emailService.sendTemplate(
         'mentorship-cancelled',
@@ -183,12 +216,33 @@ export class SessionsService {
           eventTimeZone: session.timeZone,
           cancelReason: session.cancelReason,
         },
-        { eventId: null, registrationId: session.id },
+        refs,
       );
     } catch (error) {
-      Logger.warn(`Sessão ${session.id} cancelada, mas a notificação falhou: ${String(error)}`, SessionsService.name);
+      Logger.warn(`Sessão ${session.id} cancelada, mas a notificação ao mentorado falhou: ${String(error)}`, SessionsService.name);
     }
-    return saved;
+    try {
+      const profile = await this.profileRepo.findOneBy({ id: session.mentorId });
+      const mentor = profile
+        ? await this.memberRepo.findOneBy({ id: profile.memberId })
+        : null;
+      if (!mentor?.email) return;
+      await this.emailService.sendTemplate(
+        EMAIL_TEMPLATE_MENTORSHIP_CANCELLED_MENTOR,
+        mentor.email,
+        {
+          attendeeName: mentor.name,
+          menteeName: session.menteeName,
+          eventTitle: 'Mentoria Codaqui',
+          eventStartAt: session.scheduledAt,
+          eventTimeZone: session.timeZone,
+          cancelReason: session.cancelReason,
+        },
+        refs,
+      );
+    } catch (error) {
+      Logger.warn(`Sessão ${session.id} cancelada, mas a notificação ao mentor falhou: ${String(error)}`, SessionsService.name);
+    }
   }
 
   async rate(token: string, rating: number, feedback?: string) {

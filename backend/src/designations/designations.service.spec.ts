@@ -38,6 +38,7 @@ describe('DesignationsService', () => {
     repo = {
       findOne: jest.fn().mockResolvedValue(null),
       find: jest.fn().mockResolvedValue([]),
+      findAndCount: jest.fn().mockResolvedValue([[], 0]),
       create: jest.fn().mockImplementation((value) => ({ ...value })),
       save: jest.fn().mockImplementation(async (value) => ({
         ...value,
@@ -46,6 +47,7 @@ describe('DesignationsService', () => {
     };
     membersRepo = {
       findOne: jest.fn().mockResolvedValue(member),
+      find: jest.fn().mockResolvedValue([]),
       save: jest.fn().mockImplementation(async (value) => value),
     };
     mentorProfileRepo = {
@@ -91,6 +93,83 @@ describe('DesignationsService', () => {
 
     expect(repo.findOne).toHaveBeenCalledWith({
       where: expect.objectContaining({ validUntil: expect.anything() }),
+    });
+  });
+
+  describe('listAdmin', () => {
+    it('paginates with defaults, orders by most recent and joins the member handle', async () => {
+      repo.findAndCount.mockResolvedValue([
+        [{ id: 'designation-1', memberId: 'member-1' }],
+        1,
+      ]);
+      membersRepo.find.mockResolvedValue([
+        { id: 'member-1', githubHandle: 'octo', name: 'Octo' },
+      ]);
+
+      const result = await service.listAdmin({});
+
+      expect(repo.findAndCount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {},
+          order: { createdAt: 'DESC' },
+          skip: 0,
+          take: 50,
+        }),
+      );
+      expect(result).toEqual({
+        data: [
+          expect.objectContaining({
+            id: 'designation-1',
+            memberId: 'member-1',
+            memberHandle: 'octo',
+            memberName: 'Octo',
+          }),
+        ],
+        total: 1,
+        page: 1,
+        limit: 50,
+        totalPages: 1,
+      });
+    });
+
+    it('applies member, target, designation and status filters', async () => {
+      await service.listAdmin({
+        memberId: 'member-1',
+        targetType: 'community',
+        targetId: 'community-1',
+        designation: 'responsible',
+        status: 'active',
+      });
+
+      expect(repo.findAndCount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            memberId: 'member-1',
+            targetType: 'community',
+            targetId: 'community-1',
+            designation: 'responsible',
+            status: 'active',
+          },
+        }),
+      );
+    });
+
+    it('clamps pagination to sane ranges', async () => {
+      await service.listAdmin({ page: 0, limit: 500 });
+
+      expect(repo.findAndCount).toHaveBeenCalledWith(
+        expect.objectContaining({ skip: 0, take: 100 }),
+      );
+    });
+
+    it('skips the member lookup when the page is empty', async () => {
+      repo.findAndCount.mockResolvedValue([[], 0]);
+
+      const result = await service.listAdmin({});
+
+      expect(membersRepo.find).not.toHaveBeenCalled();
+      expect(result.data).toEqual([]);
+      expect(result.totalPages).toBe(0);
     });
   });
 

@@ -19,6 +19,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import MuiIslandProvider from "../../MuiIslandProvider";
 import PageContainer from "../ui/PageContainer";
+import ModalConfirm from "../ui/ModalConfirm";
 import PaginationControls from "../../ui/PaginationControls";
 import { useAuth } from "../../../../lib/use-auth";
 import { useMyDesignations } from "../../../../lib/use-designations";
@@ -90,6 +91,8 @@ function UniversitiesAdminInner() {
   const [feedback, setFeedback] = useState("");
   const [actionError, setActionError] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [rejectTarget, setRejectTarget] =
+    useState<AmbassadorApplication | null>(null);
   const [page, setPage] = useState(1);
   const [cityDialog, setCityDialog] = useState(false);
   const [editingCity, setEditingCity] = useState<ManageCity | null>(null);
@@ -223,7 +226,6 @@ function UniversitiesAdminInner() {
   };
 
   const decideApplication = async (application: AmbassadorApplication, decision: "confirm" | "reject") => {
-    if (decision === "reject" && !window.confirm(`Rejeitar candidatura de ${application.member?.name ?? "membro"}?`)) return;
     setBusyId(application.id);
     setActionError("");
     setFeedback("");
@@ -243,6 +245,7 @@ function UniversitiesAdminInner() {
       setActionError("Não foi possível avaliar a candidatura.");
     } finally {
       setBusyId(null);
+      setRejectTarget(null);
     }
   };
 
@@ -343,7 +346,7 @@ function UniversitiesAdminInner() {
                     <Typography variant="body2" sx={{ my: 2, whiteSpace: "pre-wrap" }}>{application.applicationNotes}</Typography>
                     <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
                       {isAdmin && <Button variant="contained" disabled={busyId === application.id} onClick={() => void decideApplication(application, "confirm")}>Confirmar posse de {application.member?.name ?? "membro"}</Button>}
-                      <Button color="error" disabled={busyId === application.id} onClick={() => void decideApplication(application, "reject")}>Rejeitar candidatura de {application.member?.name ?? "membro"}</Button>
+                      <Button color="error" disabled={busyId === application.id} onClick={() => setRejectTarget(application)}>Rejeitar candidatura de {application.member?.name ?? "membro"}</Button>
                     </Stack>
                   </CardContent></Card></Grid>
                 ))}
@@ -386,6 +389,18 @@ function UniversitiesAdminInner() {
         </Stack></DialogContent>
         <DialogActions><Button onClick={() => setInstitutionDialog(false)}>Voltar</Button><Button variant="contained" disabled={saving} onClick={() => void saveInstitution()}>Salvar IES</Button></DialogActions>
       </Dialog>
+
+      <ModalConfirm
+        open={rejectTarget !== null}
+        onClose={() => setRejectTarget(null)}
+        title={`Rejeitar candidatura de ${rejectTarget?.member?.name ?? "membro"}?`}
+        variant="error"
+        confirmLabel="Rejeitar candidatura"
+        loading={rejectTarget !== null && busyId === rejectTarget.id}
+        onConfirm={() => {
+          if (rejectTarget) void decideApplication(rejectTarget, "reject");
+        }}
+      />
     </PageContainer>
   );
 }

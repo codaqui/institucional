@@ -26,6 +26,7 @@ const user = (overrides: Partial<JwtPayload> = {}): JwtPayload =>
   }) as JwtPayload;
 
 const checkerUser = user({ sub: uuid(2), roles: ['membro', 'event_checker'] });
+const adminUser = user({ sub: uuid(90), roles: ['membro', 'admin'] });
 
 const makeEvent = () => ({
   id: uuid(10),
@@ -669,7 +670,7 @@ describe('EventsService — 2c/2d (check-in, certificados, externos)', () => {
         getOne: jest.fn().mockResolvedValue(registration),
       });
 
-      const granted = await service.grantCertificate(registration.id, checkerUser);
+      const granted = await service.grantCertificate(registration.id, adminUser);
       expect(granted.certificateGrantedAt).toBeInstanceOf(Date);
       expect(granted.checkedInAt).toBeNull();
       const verified = await service.verifyCertificate('CRT-aaaaaaaa-bb');
@@ -688,7 +689,7 @@ describe('EventsService — 2c/2d (check-in, certificados, externos)', () => {
         .mockResolvedValueOnce(current);
       registrationRepo.update.mockResolvedValue({ affected: 0 });
 
-      const result = await service.grantCertificate(stale.id, checkerUser);
+      const result = await service.grantCertificate(stale.id, adminUser);
 
       expect(result.certificateGrantedAt).toBe(grantedAt);
       expect(result.certificateGrantedByMemberId).toBe(uuid(99));

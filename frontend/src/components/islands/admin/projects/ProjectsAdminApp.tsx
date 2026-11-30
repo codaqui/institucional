@@ -13,17 +13,20 @@ import Stack from "@mui/material/Stack";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
-import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
+import Tabs from "@mui/material/Tabs";
+import Tab from "@mui/material/Tab";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import MuiIslandProvider from "../../MuiIslandProvider";
 import PageContainer from "../ui/PageContainer";
-import PaginationControls from "../../ui/PaginationControls";
+import AdminLoadFeedback from "../ui/AdminLoadFeedback";
+import DataTable from "../ui/DataTable";
+import ModalConfirm from "../ui/ModalConfirm";
+import SnapshotStatus from "../ui/SnapshotStatus";
 import ProjectFormDialog from "./ProjectFormDialog";
-import OpenSourceProjectPicker from "./OpenSourceProjectPicker";
-import type { Project } from "../../../../data/projects";
+import { formatProjectPeriod } from "../../../../lib/project-period";
 import { useAuth } from "../../../../lib/use-auth";
 import {
   extractErrorMessage,
@@ -34,9 +37,18 @@ import {
   rangeLabel,
   type PaginatedResponse,
 } from "../../../../lib/pagination";
-import type { ManagedProject } from "./project-form";
+import type { ManagedProject, ProjectCategory } from "./project-form";
 
 type ProjectStatus = ManagedProject["status"];
+type CategoryFilter = ProjectCategory | "all";
+
+const CATEGORY_LABELS: Record<ProjectCategory, string> = {
+  extension: "Projetos de extensão",
+  program: "Programas",
+  campaign: "Campanhas comunitárias",
+  open_source: "Open Source",
+};
+
 interface EntityOption {
   id: string;
   name: string;
@@ -58,6 +70,7 @@ function ProjectsAdminInner() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
+  const [category, setCategory] = useState<CategoryFilter>("all");
   const [status, setStatus] = useState<ProjectStatus | "">("");
   const [entityId, setEntityId] = useState("");
   const [loading, setLoading] = useState(true);
@@ -68,10 +81,12 @@ function ProjectsAdminInner() {
   } | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<ManagedProject | null>(null);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [sourceProject, setSourceProject] = useState<Project | null>(null);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [transitionTarget, setTransitionTarget] = useState<{
+    project: ManagedProject;
+    nextStatus: "active" | "canceled";
+  } | null>(null);
   const [finishTarget, setFinishTarget] = useState<ManagedProject | null>(null);
   const [reportUrl, setReportUrl] = useState("");
 
@@ -81,6 +96,7 @@ function ProjectsAdminInner() {
     const params = new URLSearchParams({
       page: String(page),
       limit: String(DEFAULT_PAGE_SIZE),
+      category,
     });
     if (status) params.set("status", status);
     if (entityId) params.set("entityId", entityId);
@@ -99,7 +115,7 @@ function ProjectsAdminInner() {
     } finally {
       setLoading(false);
     }
-  }, [authFetch, page, status, entityId]);
+  }, [authFetch, page, category, status, entityId]);
 
   useEffect(() => {
     if (!ready) return;
@@ -112,49 +128,47 @@ function ProjectsAdminInner() {
 
   useEffect(() => {
     if (!ready || !isLoggedIn || !canAccess) return;
-    void authFetch(`/entities?page=1&limit=${DEFAULT_PAGE_SIZE}`)
-      .then(async (response) => {
+    const loadEntities = async () => {
+      const allEntities: EntityOption[] = [];
+      let currentPage = 1;
+      let pages = 1;
+      do {
+        const response = await authFetch(`/entities?page=${currentPage}&limit=${DEFAULT_PAGE_SIZE}`);
         const result = await parseAuthJson<PaginatedResponse<EntityOption>>(
           response,
           setLoadError,
         );
-        if (result) setEntities(Array.isArray(result.data) ? result.data : []);
-      })
-      .catch(() => setLoadError("Não foi possível carregar as entidades."));
+        if (!result) return;
+        allEntities.push(...(Array.isArray(result.data) ? result.data : []));
+        pages = result.totalPages;
+        currentPage += 1;
+      } while (currentPage <= pages);
+      setEntities(allEntities);
+    };
+    void loadEntities().catch(() => setLoadError("Não foi possível carregar as entidades."));
   }, [ready, isLoggedIn, canAccess, authFetch]);
 
   const openProject = (project: ManagedProject | null) => {
-    setSourceProject(null);
     setEditing(project);
-    setFormOpen(true);
-  };
-
-  const selectSourceProject = (source: Project) => {
-    setPickerOpen(false);
-    setEditing(null);
-    setSourceProject(source);
     setFormOpen(true);
   };
 
   const handleSaved = async (nextStatus: "draft" | "proposed") => {
     setFormOpen(false);
-    setSourceProject(null);
     setFeedback({
       severity: "success",
       message:
         nextStatus === "draft"
-          ? "Rascunho salvo."
-          : "Projeto completo salvo como proposta.",
+          ? "Rascunho salvo. A publicação no portal ocorre na próxima sincronização do snapshot (manual ou diária)."
+          : "Projeto completo salvo como proposta. A publicação no portal ocorre na próxima sincronização do snapshot (manual ou diária).",
     });
     await loadProjects();
   };
 
-  const transition = async (
-    project: ManagedProject,
-    nextStatus: "active" | "canceled",
-  ) => {
+  const transition = async () => {
+    if (!transitionTarget) return;
+    const { project, nextStatus } = transitionTarget;
     const action = nextStatus === "active" ? "Ativar" : "Cancelar";
-    if (!window.confirm(`${action} "${project.name}"?`)) return;
     setBusyId(project.id);
     setFeedback(null);
     try {
@@ -184,6 +198,7 @@ function ProjectsAdminInner() {
       });
     } finally {
       setBusyId(null);
+      setTransitionTarget(null);
     }
   };
 
@@ -244,26 +259,22 @@ function ProjectsAdminInner() {
       >
         <Box>
           <Typography variant="h4" component="h2" sx={{ fontWeight: 800 }}>
-            Projetos de extensão
+            Projetos
           </Typography>
           <Typography variant="body2" color="text.secondary">
             Rascunhos, propostas, ativação e acompanhamento
           </Typography>
+          <SnapshotStatus path="/projects/index.json" />
         </Box>
-        <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
-          <Button variant="outlined" onClick={() => setPickerOpen(true)}>
-            Importar da vitrine
-          </Button>
-          <Button variant="contained" onClick={() => openProject(null)}>
-            Novo projeto
-          </Button>
-        </Stack>
+        <Button variant="contained" onClick={() => openProject(null)}>
+          Novo projeto
+        </Button>
       </Stack>
-      {loadError && (
-        <Alert severity="error" sx={{ mb: 2 }}>
-          {loadError}
-        </Alert>
-      )}
+      <AdminLoadFeedback
+        error={loadError}
+        onRetry={() => void loadProjects()}
+        itemLabel="projetos"
+      />
       {feedback && (
         <Alert
           severity={feedback.severity}
@@ -273,6 +284,24 @@ function ProjectsAdminInner() {
           {feedback.message}
         </Alert>
       )}
+
+      <Tabs
+        value={category}
+        onChange={(_event, nextCategory: CategoryFilter) => {
+          setPage(1);
+          setCategory(nextCategory);
+        }}
+        variant="scrollable"
+        scrollButtons="auto"
+        allowScrollButtonsMobile
+        aria-label="Filtrar projetos por categoria"
+        sx={{ mb: 3 }}
+      >
+        <Tab value="all" label="Todas as categorias" />
+        {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
+          <Tab key={value} value={value} label={label} />
+        ))}
+      </Tabs>
 
       <Stack direction={{ xs: "column", sm: "row" }} spacing={2} sx={{ mb: 3 }}>
         <TextField
@@ -315,35 +344,59 @@ function ProjectsAdminInner() {
 
       {(() => {
         if (loading) {
-          return (
-            <Box sx={{ display: "flex", justifyContent: "center", py: 6 }}>
-              <CircularProgress aria-label="Carregando projetos" />
-            </Box>
-          );
+          return <AdminLoadFeedback loading itemLabel="projetos" />;
         }
         if (items.length === 0) {
+          if (loadError) return null;
           return (
-            <Typography
-              color="text.secondary"
-              sx={{ textAlign: "center", py: 6 }}
-            >
-              Nenhum projeto encontrado.
-            </Typography>
+            <Alert severity="info" sx={{ mb: 2 }}>
+              Nenhum projeto encontrado. Crie o primeiro projeto para começar.
+            </Alert>
           );
         }
         return (
           <>
-            <TableContainer
-              component={Box}
-              tabIndex={0}
-              role="region"
-              aria-label="Projetos cadastrados"
-              sx={{ overflowX: "auto" }}
-            >
-              <Table size="small">
+            <DataTable
+              page={page}
+              totalPages={totalPages}
+              onPageChange={setPage}
+              itemLabel="projetos"
+              tableContainerSx={{ overflowX: "auto" }}
+              table={
+              <Table
+                size="small"
+                sx={{
+                  "@media (max-width: 600px)": {
+                    display: "block",
+                    "& thead": { display: "none" },
+                    "& tbody, & tr, & td": { display: "block" },
+                    "& tr": {
+                      mb: 2,
+                      border: 1,
+                      borderColor: "divider",
+                      borderRadius: 1,
+                      p: 1.5,
+                    },
+                    "& td": {
+                      display: "flex",
+                      gap: 1,
+                      borderBottom: 0,
+                      px: 0,
+                      py: 0.5,
+                    },
+                    "& td::before": {
+                      content: 'attr(data-label) ": "',
+                      flexShrink: 0,
+                      fontWeight: 700,
+                    },
+                    "& td:last-child": { display: "block" },
+                  },
+                }}
+              >
                 <TableHead>
                   <TableRow>
                     <TableCell>Projeto</TableCell>
+                    <TableCell>Categoria</TableCell>
                     <TableCell>Status</TableCell>
                     <TableCell>Período</TableCell>
                     <TableCell align="right">Ações</TableCell>
@@ -352,7 +405,7 @@ function ProjectsAdminInner() {
                 <TableBody>
                   {items.map((project) => (
                     <TableRow key={project.id}>
-                      <TableCell>
+                      <TableCell data-label="Projeto">
                         <Typography variant="body2" sx={{ fontWeight: 700 }}>
                           {project.name}
                         </Typography>
@@ -362,24 +415,39 @@ function ProjectsAdminInner() {
                           )?.name ?? "Entidade"}
                         </Typography>
                       </TableCell>
-                      <TableCell>
+                      <TableCell data-label="Categoria">
+                        <Chip
+                          size="small"
+                          variant="outlined"
+                          label={CATEGORY_LABELS[project.category ?? "extension"]}
+                        />
+                      </TableCell>
+                      <TableCell data-label="Status">
                         <Chip
                           size="small"
                           variant="outlined"
                           label={STATUS_LABELS[project.status]}
                         />
                       </TableCell>
-                      <TableCell>
-                        {project.startsAt
-                          ? `${project.startsAt} — ${project.endsAt}`
-                          : "Não definido"}
+                      <TableCell data-label="Período">
+                        {formatProjectPeriod(project.startsAt, project.endsAt)}
                       </TableCell>
-                      <TableCell align="right">
+                      <TableCell align="right" data-label="Ações">
                         <Stack
                           direction="row"
                           spacing={1}
                           sx={{ justifyContent: "flex-end", flexWrap: "wrap" }}
                         >
+                          {project.canonicalUrl && (
+                            <Button
+                              size="small"
+                              href={project.canonicalUrl}
+                              target={project.canonicalUrl.startsWith("https://") ? "_blank" : undefined}
+                              rel={project.canonicalUrl.startsWith("https://") ? "noopener noreferrer" : undefined}
+                            >
+                              Abrir destino
+                            </Button>
+                          )}
                           {["draft", "proposed"].includes(project.status) && (
                             <Button
                               size="small"
@@ -393,7 +461,12 @@ function ProjectsAdminInner() {
                               size="small"
                               variant="contained"
                               disabled={busyId === project.id}
-                              onClick={() => void transition(project, "active")}
+                              onClick={() =>
+                                setTransitionTarget({
+                                  project,
+                                  nextStatus: "active",
+                                })
+                              }
                             >
                               Ativar
                             </Button>
@@ -418,7 +491,10 @@ function ProjectsAdminInner() {
                               color="error"
                               disabled={busyId === project.id}
                               onClick={() =>
-                                void transition(project, "canceled")
+                                setTransitionTarget({
+                                  project,
+                                  nextStatus: "canceled",
+                                })
                               }
                             >
                               Cancelar
@@ -430,7 +506,8 @@ function ProjectsAdminInner() {
                   ))}
                 </TableBody>
               </Table>
-            </TableContainer>
+            }
+            />
             <Typography
               variant="body2"
               color="text.secondary"
@@ -438,28 +515,32 @@ function ProjectsAdminInner() {
             >
               {rangeLabel(page, DEFAULT_PAGE_SIZE, total)}
             </Typography>
-            <PaginationControls
-              page={page}
-              totalPages={totalPages}
-              onChange={setPage}
-              itemLabel="projetos"
-            />
           </>
         );
       })()}
 
-      <OpenSourceProjectPicker
-        open={pickerOpen}
-        onClose={() => setPickerOpen(false)}
-        onSelect={selectSourceProject}
-      />
       <ProjectFormDialog
         open={formOpen}
         project={editing}
-        sourceProject={sourceProject}
         entities={entities}
         onClose={() => setFormOpen(false)}
         onSaved={handleSaved}
+      />
+
+      <ModalConfirm
+        open={transitionTarget !== null}
+        onClose={() => setTransitionTarget(null)}
+        title={`${transitionTarget?.nextStatus === "active" ? "Ativar" : "Cancelar"} "${transitionTarget?.project.name ?? ""}"?`}
+        variant={transitionTarget?.nextStatus === "active" ? "success" : "error"}
+        confirmLabel={
+          transitionTarget?.nextStatus === "active"
+            ? "Ativar projeto"
+            : "Cancelar projeto"
+        }
+        loading={
+          transitionTarget !== null && busyId === transitionTarget.project.id
+        }
+        onConfirm={() => void transition()}
       />
 
       <Dialog

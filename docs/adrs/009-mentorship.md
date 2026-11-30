@@ -8,6 +8,7 @@ sections:
   - Disponibilidade e concorrência
   - Sessões, notificações e horas
   - APIs, frontend e snapshot
+  - Integridade de transições e disponibilidade (R4)
   - Privacidade e retenção
   - Verificação e rollout
 related-docs:
@@ -72,10 +73,10 @@ Os estados são `requested`, `confirmed`, `completed`, `canceled` e `no_show`.
 
 - Confirmação exige mentor/admin e link HTTPS.
 - Conclusão e no-show exigem sessão confirmada e horário já ocorrido.
-- Cancelamento exige motivo de 3–500 caracteres e vale para mentor/admin ou convidado por token.
+- Cancelamento exige motivo de 3–500 caracteres: mentor/admin cancelam por ID autenticado (`POST /mentorship/sessions/:id/cancel`, guard JWT) e mentorado/convidado por token na rota explícita (`POST /mentorship/sessions/by-token/:token/cancel`, pública — o token é a credencial de posse). A transição roda em transação com lock pessimista: após o commit, mentorado e mentor são notificados em tentativas independentes (falha de um não bloqueia o outro nem desfaz o cancelamento) e retry/concorrência encontra o status `canceled` (409) sem duplicar e-mails.
 - Avaliação 1–5 e feedback opcional só são aceitos após `completed`.
 
-Os templates `mentorship-requested`, `mentorship-confirmed`, `mentorship-reminder-d1` e `mentorship-cancelled` usam o registry existente. O cron de lembrete seleciona sessões confirmadas na janela D-1. Persistência ocorre antes da notificação; falha de render/SMTP não desfaz a transição. O envio reutiliza logs e a serialização SMTP existente.
+Os templates `mentorship-requested`/`mentorship-requested-mentor`, `mentorship-confirmed`/`mentorship-confirmed-mentor`, `mentorship-reminder-d1` e `mentorship-cancelled`/`mentorship-cancelled-mentor` usam o registry existente. O cron de lembrete seleciona sessões confirmadas na janela D-1. Persistência ocorre antes da notificação; falha de render/SMTP não desfaz a transição. O envio reutiliza logs e a serialização SMTP existente.
 
 `HoursService.recordMentorshipSession()` cria uma entrada `mentorship_session` pendente com `hours = durationMin / 60`, deduplicada por membro/tipo/sessão. Repetir conclusão não duplica horas; cancelamento e no-show não geram crédito. A aprovação continua em `/admin/horas`.
 
@@ -83,7 +84,7 @@ Os templates `mentorship-requested`, `mentorship-confirmed`, `mentorship-reminde
 
 As rotas de gestão ficam fora de `/admin/`: candidaturas, perfil, disponibilidade, sessões e insights. A listagem admin usa `{data,total,page,totalPages,limit}` e `PaginationControls`.
 
-O convidado agenda com consentimento e acompanha por token. No login posterior, somente e-mails verificados pelo GitHub vinculam `menteeMemberId`. Com JWT opcional, o cancelamento autenticado usa ID e escopo; sem JWT, usa token.
+O convidado agenda com consentimento e acompanha por token. O cancelamento usa rotas explícitas e disjuntas: por ID com JWT de mentor/admin ou por token público; a rota ambígua que interpretava o token como ID foi removida. No login posterior, somente e-mails verificados pelo GitHub vinculam `menteeMemberId`.
 
 O frontend entrega `/participe/mentoria`, `/membro/mentoria`, `/admin/mentoria` e `/mentoria/sessao/<token>`. Como o build é estático, a última rota usa rewrite 200 para `/mentoria/sessao/index.html`; o token é lido no cliente e a página é noindex/fora do sitemap. Formulários usam labels nativos, validação server-side, erros visíveis e controles de teclado.
 
@@ -92,6 +93,10 @@ O frontend entrega `/participe/mentoria`, `/membro/mentoria`, `/admin/mentoria` 
 ### Diagnóstico de disponibilidade (Fase 8b.2)
 
 A página pública distingue `availability=[]` (regra semanal ainda não cadastrada) de regras existentes sem slots livres nas quatro semanas. A área do mentor orienta que ao menos um horário semanal é necessário para oferecer sessões. O código não cria disponibilidade automaticamente: configurar a agenda real permanece ação operacional do mentor. Uma jornada isolada com fixtures sintéticas validou regra → slot → solicitação `requested` → slot ocupado.
+
+### Integridade de transições e disponibilidade (R4)
+
+A confirmação de candidatura valida target/perfil antes de qualquer confirmação de designation, sync de roles ou auditoria: a busca é escopada a `mentor @ program('mentoria')` (designation de outro target retorna 404 sem mutação) e o perfil de mentor precisa existir previamente. A substituição de disponibilidade executa delete+save em uma única transação, com lock `pessimistic_write` na linha do perfil do mentor — falha no save restaura as regras anteriores e substituições concorrentes do mesmo mentor serializam sem misturar regras. A conclusão serializa `CONFIRMED→COMPLETED` com lock da sessão e grava as horas na mesma transação: duas chamadas concorrentes produzem uma conclusão e uma entrada de horas (a segunda recebe 409), e retry sequencial permanece idempotente. As defesas em profundidade (unique `(mentorId,scheduledAt)` do slot e unique parcial `(memberId,sourceType,sourceId)` do ledger) continuam valendo.
 
 ### Perfil, deep link e admin+mentor (1.8.0)
 

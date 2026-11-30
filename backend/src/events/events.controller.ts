@@ -392,7 +392,7 @@ export class EventsController {
   @ApiBearerAuth('jwt')
   @ApiOperation({
     summary:
-      'Lista de inscritos do evento (staff/organizer/admin; filtro search)',
+      'Lista de inscritos do evento (organizer/admin/staff host|checker; filtro search)',
   })
   listRegistrations(
     @Param('id', ParseUUIDPipe) id: string,
@@ -421,7 +421,7 @@ export class EventsController {
   @ApiBearerAuth('jwt')
   @ApiOperation({
     summary:
-      '🔒 Pedidos de ingressos do evento [organizer/admin/finance/staff]',
+      '🔒 Pedidos de ingressos do evento [organizer/admin/event_finance/staff host|finance]',
   })
   listOrders(
     @Param('id', ParseUUIDPipe) id: string,
@@ -435,7 +435,7 @@ export class EventsController {
   @ApiBearerAuth('jwt')
   @ApiOperation({
     summary:
-      '🔒 Transações do ledger deste evento (caixa) [organizer/admin/finance/staff]',
+      '🔒 Transações do ledger deste evento (transparência completa) [organizer/admin/event_finance]',
   })
   getEventLedger(
     @Param('id', ParseUUIDPipe) id: string,
@@ -450,7 +450,7 @@ export class EventsController {
   @ApiBearerAuth('jwt')
   @ApiOperation({
     summary:
-      'Lançar reembolso/despesa vinculada ao evento [organizer/admin/staff]',
+      'Lançar reembolso/despesa vinculada ao evento [organizer/admin/staff host]',
   })
   createEventReimbursement(
     @Param('id', ParseUUIDPipe) id: string,

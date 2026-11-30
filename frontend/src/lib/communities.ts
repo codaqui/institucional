@@ -32,9 +32,7 @@ export interface CommunityIndexEntry {
   sealStatus: CommunitySealStatus;
   sealEffective?: boolean;
   sealGrantedAt: string | null;
-  sealGrantedById: string | null;
   sealValidUntil: string | null;
-  sealNotes: string | null;
   siteEnabled: boolean;
   siteDomain: string | null;
   responsible: CommunityResponsible | null;

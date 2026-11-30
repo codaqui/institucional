@@ -27,6 +27,19 @@ export function useAuth() {
     refreshUser().finally(() => setReady(true));
   }, [refreshUser]);
 
+  // Revalida a sessão quando a janela recupera o foco: revogação de roles e
+  // designations (por outro admin ou em outra aba) passa a refletir no UI
+  // sem novo login. O backend continua sendo a autoridade — isso só mantém
+  // o estado local fresco.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleFocus = () => {
+      void refreshUser();
+    };
+    window.addEventListener("focus", handleFocus);
+    return () => window.removeEventListener("focus", handleFocus);
+  }, [refreshUser]);
+
   const login = useCallback(
     (options?: { returnTo?: string; switchAccount?: boolean }) =>
       startLogin(apiUrl, options),

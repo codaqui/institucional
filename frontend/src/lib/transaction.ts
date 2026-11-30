@@ -74,7 +74,8 @@ export const formatDate = (iso: string) =>
   });
 
 // Aceita formatos pt-BR ("1.234,56") e US ("1234.56") e retorna o valor em
-// reais com no máximo 2 casas. Retorna null para vazio/inválido/negativo.
+// reais com no máximo 2 casas. Retorna null para vazio/inválido/negativo ou
+// mais de duas casas decimais (nunca arredonda silenciosamente).
 export function parseBrlInput(raw: string): number | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -82,7 +83,9 @@ export function parseBrlInput(raw: string): number | null {
     ? trimmed.replaceAll(".", "").replace(",", ".")
     : trimmed;
   if (!/^\d+(\.\d+)?$/.test(normalized)) return null;
-  return Math.round(Number(normalized) * 100) / 100;
+  const value = Number(normalized);
+  if (Math.abs(value * 100 - Math.round(value * 100)) > 1e-9) return null;
+  return Math.round(value * 100) / 100;
 }
 
 // ---------------------------------------------------------------------------

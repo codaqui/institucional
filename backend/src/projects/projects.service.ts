@@ -75,7 +75,7 @@ export class ProjectsService {
     this.assertAttachments(dto.attachments ?? []);
     assertCanonicalUrl(dto.canonicalUrl);
     const status = dto.status ?? 'draft';
-    if (status === 'proposed' && (dto.category ?? 'extension') === 'extension') {
+    if (['proposed', 'active'].includes(status) && (dto.category ?? 'extension') === 'extension') {
       assertProjectComplete(dto as any);
     }
     if (
@@ -187,11 +187,32 @@ export class ProjectsService {
       ) {
         assertProjectComplete({ ...project, ...dto } as any);
       }
+      if (
+        dto.status === 'proposed' &&
+        project.status === 'draft' &&
+        (project.category ?? 'extension') !== 'extension'
+      ) {
+        const summary = (dto.summary ?? project.summary)?.trim();
+        if (!summary) {
+          throw new BadRequestException(
+            'O resumo é obrigatório para publicar o projeto.',
+          );
+        }
+      }
       const { mentorMemberId, coMentors, ...fields } = dto;
       Object.assign(project, fields);
       if (dto.name !== undefined) {
         project.normalizedName = normalizeProjectName(dto.name);
         project.slug = projectSlug(dto.name);
+      }
+      if (
+        ['proposed', 'active'].includes(project.status) &&
+        (project.category ?? 'extension') === 'extension'
+      ) {
+        assertProjectComplete({
+          ...project,
+          mentorMemberId: mentorMemberId ?? activeMentor?.memberId,
+        } as any);
       }
       const saved = await manager.getRepository(ExtensionProject).save(project);
       let principalChanged = false;
@@ -245,7 +266,7 @@ export class ProjectsService {
     const limit = Math.min(Math.max(1, Math.floor(query.limit ?? 50)), 100);
     const [projects, total] = await this.repo.findAndCount({
       where: {
-        category: 'extension',
+        ...(query.category !== 'all' ? { category: query.category ?? 'extension' } : {}),
         ...(query.status ? { status: query.status } : {}),
         ...(query.entityId ? { entityId: query.entityId } : {}),
       },

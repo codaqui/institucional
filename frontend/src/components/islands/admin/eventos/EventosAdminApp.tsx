@@ -139,13 +139,10 @@ function EventosAdminInner(): React.JSX.Element {
 
   const [reconcileLoadingId, setReconcileLoadingId] = useState<string | null>(null);
   const [reconcileResult, setReconcileResult] = useState<ReconcileQuotaState | null>(null);
+  const [reconcileTarget, setReconcileTarget] = useState<ManagedEvent | null>(null);
 
   const handleReconcileQuota = useCallback(
     async (event: ManagedEvent) => {
-      const confirmed = window.confirm(
-        `Recalcular as vagas vendidas de "${event.title}"? Isso ajusta a quantidade vendida (quantitySold) dos tipos de ingresso.`,
-      );
-      if (!confirmed) return;
       setReconcileLoadingId(event.id);
       setReconcileResult(null);
       try {
@@ -409,7 +406,7 @@ function EventosAdminInner(): React.JSX.Element {
                   onDeactivateTicket={setTicketDeactivationTarget}
                   onAddStaff={mutations.handleAddStaff}
                   onRequestRemoveStaff={mutations.requestRemoveStaff}
-                  onReconcileQuota={handleReconcileQuota}
+                  onReconcileQuota={(event) => setReconcileTarget(event)}
                   reconcileLoadingId={reconcileLoadingId}
                   reconcileResult={reconcileResult}
                   onDismissReconcileResult={() => setReconcileResult(null)}
@@ -525,6 +522,24 @@ function EventosAdminInner(): React.JSX.Element {
           const ticket = ticketDeactivationTarget;
           setTicketDeactivationTarget(null);
           if (ticket) void mutations.handleDeactivateTicketType(ticket);
+        }}
+      />
+
+      <ModalConfirm
+        open={reconcileTarget !== null}
+        onClose={() => setReconcileTarget(null)}
+        title={`Recalcular as vagas vendidas de "${reconcileTarget?.title ?? ""}"?`}
+        description="Isso ajusta a quantidade vendida (quantitySold) dos tipos de ingresso."
+        variant="warning"
+        confirmLabel="Recalcular vagas"
+        loading={
+          reconcileTarget !== null &&
+          reconcileLoadingId === reconcileTarget.id
+        }
+        onConfirm={() => {
+          const event = reconcileTarget;
+          setReconcileTarget(null);
+          if (event) void handleReconcileQuota(event);
         }}
       />
 
