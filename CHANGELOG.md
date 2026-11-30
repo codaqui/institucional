@@ -1,9 +1,10 @@
 <!-- AGENT-INDEX
 purpose: Changelog consolidado do produto Codaqui desde o marco 1.0.0, com releases, PRs, migrations e pendências operacionais verificáveis.
 audience: Mantenedores, presidência, AI agents e operadores de release.
-status: Atualizado até 1.16.1 em preparação na develop; 1.14.0 publicada pela PR #674.
+status: Atualizado até 1.17.0 em preparação na develop; 1.14.0 publicada pela PR #674.
 sections:
   - Política de versão
+  - 1.17.0
   - 1.16.1
   - 1.16.0
   - 1.15.0
@@ -49,6 +50,40 @@ As mudanças são ordenadas da mais recente para a mais antiga. Até 1.2.0, as t
 - O `package.json` da raiz coordena scripts e não participa dessa regra.
 - Toda release exige entrada neste changelog; features usam bump minor e correções usam bump patch.
 - As tags e releases históricas não são reescritas para remover o sufixo `-backend`.
+
+## [1.17.0] — 2026-11-30
+
+**Estado:** implementada em `develop`; revisão final do range e release para `main` em preparação. **Migration:** nenhuma nesta release — a migration 056 da 1.16.1 permanece parte obrigatória do rollout combinado.
+
+### Revogação operável e permissões frescas
+
+- `GET /designations` administrativo (somente admin, mesmo escopo da revogação): listagem paginada com filtros por membro, alvo, designation e status, com envelope enriquecido por `memberHandle`/`memberName` — o admin passa a descobrir o vínculo ativo antes de revogar, sem chamada manual à API.
+- No Admin, o hub de membros e as telas de Diretorias ganham o diálogo de designations: listagem do vínculo ativo, revogação com confirmação (`ModalConfirm`) e tratamento de 404 (já removida por outro admin) e 409; a revogação duplicada segue idempotente e auditada uma única vez, e as roles derivadas são recalculadas na mesma transação.
+- Comunidades permite substituir o responsible pela UI: o diálogo mostra o titular atual, confirma e executa revoke → grant em sequência (o backend continua rejeitando dois titulares ativos com 409, exibido sem perder o formulário).
+- `/auth/me` projeta os dados atuais do membro no mesmo shape público de sete campos — roles vêm do banco, não do JWT da sessão; membro inativo ou inexistente recebe 401 imediato na primeira request após revogação/desativação.
+- O frontend revalida a sessão no foco da janela e após mutations de role/designation (`refreshUser`), então menus e papéis exibidos refletem a revogação sem novo login.
+
+### Navegação de staff e cancelamento de mentoria
+
+- A navegação passa a usar o escopo real de check-in (`GET /events/checkin-scope`): staff host/checker por evento e owner/ativador de evento externo veem "Check-in" na navegação e o atalho "Painel Admin" aponta para `/admin/eventos-checkin` em vez do hub admin-only, que os rejeitaria. Nenhuma role global nova foi criada.
+- Staff `finance` (global ou por evento) não vê scanner nem link de Check-in vazio: o payload `managed` do escopo informa `canCheckin` e o seletor do Check-in filtra eventos sem nenhuma capacidade; `event_finance` global, sem página operacional que o aceite, deixa de receber o link morto "Painel Admin".
+- A navegação do painel volta a abrir no mobile: o estado aberto do drawer (`:popover-open`) passa a zerar também a propriedade `translate` (Tailwind v4), que o override anterior via `transform` não anulava — o drawer ficava fora da tela e a rota de Check-in ficava inacessível em telas pequenas. Correção verificada em browser real (390px, claro/escuro).
+- O cancelamento de mentoria notifica mentor e mentorado somente após o commit da transação (novo template `mentorship-cancelled-mentor`, espelhando as variantes de solicitação/confirmação), com transição serializada por lock: falha de envio não desfaz o cancelamento nem bloqueia o outro destinatário, e retry ou concorrência retorna 409 sem duplicar e-mails.
+
+### Snapshot e feedback de Comunidades
+
+- `SnapshotStatus` passa a aceitar `/communities/index.json`: o admin de Comunidades vê "Conteúdo público atualizado em…" a partir do `generatedAt` do snapshot (data de conteúdo, nunca alegação de execução de workflow), renderizado somente após o guard de acesso — quem não gerencia não dispara a busca.
+- Todas as mensagens de sucesso de Comunidades (perfil, nível, saída/reativação, solicitação e concessão de selo e responsável) informam que as alterações vão ao site público na próxima sincronização do snapshot público: salvar não é publicar, e nenhum dispatch de sync é feito pelo Admin.
+
+### Verificação
+
+- Scripts: 117 testes aprovados. Backend: build e 1.878 testes aprovados (23 testes pulados, dentre eles 2 skips pré-existentes; as 6 suítes de integração PostgreSQL sem `TEST_POSTGRES_URL` permanecem como skips explícitos, sem ocultar falhas). Frontend: `astro check` sem erros (103 hints pré-existentes), build, 1.443 testes em 171 arquivos, Pages Function, smoke e paridade de URLs 100%; `make astro-verify` e `make astro-verify-tenants` aprovados para o portal e os três tenants (18/18 tisocial, 6/6 elasnocodigo, 8/8 devparana).
+- PostgreSQL descartável (sem mutações em produção e sem SMTP real): grant → listagem → revogação com role derivada removida, auditoria única e idempotência; atores sem permissão negados (403) e anônimo (401); `/auth/me` com JWT antigo refletindo grant/revogação na mesma sessão e 401 imediato após desativação; substituição de responsible com conflito 409; cancelamento de mentoria pós-commit notificando mentor e mentorado, com falha de SMTP não desfazendo o cancelamento, retry 409 sem novos e-mails e concorrência com um único par de notificações.
+- Browser (desktop 1440 e mobile 390, claro e escuro): staff host/checker veem "Check-in" e nunca o hub admin-only; staff finance sem link de Check-in vazio; admin lista, revoga com confirmação e substitui responsible; UI de autenticação refetchada após revogação; SnapshotStatus de Comunidades e mensagens de salvar-vs-sincronizar verificadas; drawer de navegação do painel abrindo no mobile após a correção.
+
+### Rollout
+
+- Nenhuma migration nova; a migration 056 (1.16.1) permanece obrigatória antes do código que grava centavos. Ordem do rollout combinado: publicar backend com migration 056 (redeploy manual no Coolify) e validar a aplicação da migration; não há sync de snapshot novo nesta release; então publicar o frontend.
 
 ## [1.16.1] — 2026-11-27
 
