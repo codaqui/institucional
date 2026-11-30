@@ -90,6 +90,12 @@ O frontend entrega `/participe/mentoria`, `/membro/mentoria`, `/admin/mentoria` 
 
 `GET /mentorship/public` projeta mentores ativos e insights agregados. O UUID exposto é o **perfil de mentoria**, necessário para consultar slots e reservar; `memberId`, aprovadores e IDs de sessões não são públicos. O sync diário 06:21 UTC grava `static/mentors/index.json` atomicamente, preserva o arquivo anterior em erro e mantém `generatedAt` quando nada muda. O snapshot contém perfil público, disponibilidade e agregados de conclusão/no-show, nunca PII de mentorandos ou sessões individuais.
 
+### Indicador de sincronização do Admin
+
+`GET /mentorship/publication-status` (admin-only, fora de `/admin/`) retorna `{ latestMutationAt: string | null }`, sem dados pessoais: a maior `updatedAt` entre os perfis elegíveis à projeção pública e as disponibilidades desses mesmos perfis. A elegibilidade reutiliza exatamente a regra do snapshot — perfil ativo, membro ativo e designation `mentor @ program('mentoria')` ativa e vigente (`validUntil` nulo ou futuro) — extraída em ponto único do serviço para que as duas consultas não divirjam. O Admin compara o valor ao `generatedAt` de `/mentors/index.json` no `SnapshotStatus`: alteração posterior ao snapshot vira "Sincronização pendente"; snapshot ausente com alteração sinaliza pendência sem inventar data.
+
+A restrição aos perfis públicos é deliberada: uma edição em perfil inativo, placeholder ou sem designation vigente nunca aparecerá no snapshot, e incluí-la fixaria o alerta para sempre, pois o `generatedAt` não avança para essa edição. Mutações fora da projeção retornam `null` (salvo outra mutação pública existente); desativações e remoções saem do ar pelo sync manual/diário normal, sem alerta permanente.
+
 ### Diagnóstico de disponibilidade (Fase 8b.2)
 
 A página pública distingue `availability=[]` (regra semanal ainda não cadastrada) de regras existentes sem slots livres nas quatro semanas. A área do mentor orienta que ao menos um horário semanal é necessário para oferecer sessões. O código não cria disponibilidade automaticamente: configurar a agenda real permanece ação operacional do mentor. Uma jornada isolada com fixtures sintéticas validou regra → slot → solicitação `requested` → slot ocupado.

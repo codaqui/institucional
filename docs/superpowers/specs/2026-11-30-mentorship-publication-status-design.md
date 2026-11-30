@@ -22,13 +22,15 @@ Evitar que administradores confundam alterações salvas com conteúdo já publi
 
 ## Abordagens
 
-1. **Comparar alteração e conteúdo — escolhida.** Calcular `latestMutationAt` como o maior `updatedAt` entre `mentor_profiles` e `mentor_availability` e compará-lo ao `generatedAt` do snapshot. É precisa tanto para alterações de perfil quanto de horários e não cria estado duplicado.
+1. **Comparar alteração e conteúdo — escolhida.** Calcular `latestMutationAt` como o maior `updatedAt` entre os perfis elegíveis à projeção pública e suas `mentor_availability` e compará-lo ao `generatedAt` do snapshot. É precisa tanto para alterações de perfil quanto de horários, não cria estado duplicado e ignora edições que nunca serão publicadas.
 2. Alerta por idade do snapshot. Simples, mas produz falsos positivos quando nada mudou; descartada.
 3. Registrar fila de sincronização. Exige persistência, consumidores e migração novos, desproporcional ao indicador; descartada.
 
 ## Direção escolhida
 
 - `GET /mentorship/publication-status`, admin-only, retorna `{ latestMutationAt: string | null }`, sem dados pessoais.
+- `latestMutationAt` considera somente mutações com efeito público: perfis elegíveis à projeção pública (perfil ativo, membro ativo e designation `mentor @ program('mentoria')` vigente) e disponibilidades desses mesmos perfis, reutilizando a regra do snapshot em ponto único.
+- Edição em perfil inativo/placeholder não sinaliza pendência (retorna `null`, salvo outra mutação pública): ela nunca aparecerá no snapshot e fixaria o alerta, já que `generatedAt` não avança para essa edição. Desativações e remoções saem do ar pelo sync normal, sem alerta permanente.
 - `SnapshotStatus` aceita `/mentors/index.json` e `latestMutationAt` opcional.
 - Se a alteração for posterior ao snapshot: **“Sincronização pendente”**, explicando que entra no próximo sync manual/diário.
 - Se já estiver publicado: data do conteúdo. Se o snapshot estiver ausente: ausência explícita, sem inventar timestamp.
@@ -36,7 +38,7 @@ Evitar que administradores confundam alterações salvas com conteúdo já publi
 
 ## Contratos e verificação
 
-- Backend retorna `null` quando não há alterações e a maior data disponível caso contrário.
+- Backend retorna `null` quando não há mutações públicas e a maior data elegível caso contrário; mutações fora da projeção pública nunca movem `latestMutationAt`.
 - Frontend trata datas inválidas/ausentes sem acusar pendência indevidamente; snapshot ausente com alteração informa pendência sem data.
 - Testes unitários de cálculo e dos três estados visuais; validação browser em desktop/mobile e claro/escuro.
 - Gates das camadas alteradas e revisão independente antes do PR.

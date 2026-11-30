@@ -317,41 +317,15 @@ export class MentorshipService {
   }
 
   private async buildSnapshot() {
-    const profiles = await this.profileRepo.find({ where: { active: true }, order: { createdAt: 'ASC' } });
-    if (profiles.length === 0) {
+    const { profiles: activeProfiles, membersById } = await this.listPubliclyEligibleProfiles();
+    if (activeProfiles.length === 0) {
       return {
         mentors: [],
         insights: { completed: 0, activeMentors: 0, areas: [], noShowRate: 0 },
         sessions: [],
       };
     }
-    const members = await this.memberRepo.findBy({
-      id: In(profiles.map((profile) => profile.memberId)),
-      isActive: true,
-    });
-    const membersById = new Map(members.map((member) => [member.id, member]));
-    const validDesignations = await this.designationRepo.find({
-      where: {
-        memberId: In(profiles.map((profile) => profile.memberId)),
-        targetType: 'program',
-        targetKey: 'mentoria',
-        designation: 'mentor',
-        status: 'active',
-        validUntil: Raw((alias) => `(${alias} IS NULL OR ${alias} > NOW())`),
-      },
-    });
-    const validMemberIds = new Set(validDesignations.map((designation) => designation.memberId));
-    const activeProfiles = profiles.filter(
-      (profile) => membersById.has(profile.memberId) && validMemberIds.has(profile.memberId),
-    );
     const profileIds = activeProfiles.map((profile) => profile.id);
-    if (profileIds.length === 0) {
-      return {
-        mentors: [],
-        insights: { completed: 0, activeMentors: 0, areas: [], noShowRate: 0 },
-        sessions: [],
-      };
-    }
     const [availability, sessions] = await Promise.all([
       this.availabilityRepo.find({ where: { mentorId: In(profileIds) } }),
       this.sessionRepo.find({
@@ -422,12 +396,17 @@ export class MentorshipService {
 
   async getPublicationStatus(actor: JwtPayload): Promise<{ latestMutationAt: string | null }> {
     this.assertAdmin(actor);
+    const { profiles } = await this.listPubliclyEligibleProfiles();
+    if (profiles.length === 0) return { latestMutationAt: null };
+    const profileIds = profiles.map((profile) => profile.id);
     const [profile, availability] = await Promise.all([
       this.profileRepo.createQueryBuilder('profile')
         .select('MAX(profile.updatedAt)', 'max')
+        .where('profile.id IN (:...profileIds)', { profileIds })
         .getRawOne<{ max: Date | string | null }>(),
       this.availabilityRepo.createQueryBuilder('availability')
         .select('MAX(availability.updatedAt)', 'max')
+        .where('availability.mentorId IN (:...profileIds)', { profileIds })
         .getRawOne<{ max: Date | string | null }>(),
     ]);
     const mutations = [profile?.max, availability?.max]
@@ -435,6 +414,36 @@ export class MentorshipService {
       .map((value) => (value instanceof Date ? value : new Date(value)));
     if (mutations.length === 0) return { latestMutationAt: null };
     return { latestMutationAt: new Date(Math.max(...mutations.map((value) => value.getTime()))).toISOString() };
+  }
+
+  private async listPubliclyEligibleProfiles(): Promise<{
+    profiles: MentorProfile[];
+    membersById: Map<string, Member>;
+  }> {
+    const profiles = await this.profileRepo.find({ where: { active: true }, order: { createdAt: 'ASC' } });
+    if (profiles.length === 0) return { profiles: [], membersById: new Map() };
+    const members = await this.memberRepo.findBy({
+      id: In(profiles.map((profile) => profile.memberId)),
+      isActive: true,
+    });
+    const membersById = new Map(members.map((member) => [member.id, member]));
+    const validDesignations = await this.designationRepo.find({
+      where: {
+        memberId: In(profiles.map((profile) => profile.memberId)),
+        targetType: 'program',
+        targetKey: 'mentoria',
+        designation: 'mentor',
+        status: 'active',
+        validUntil: Raw((alias) => `(${alias} IS NULL OR ${alias} > NOW())`),
+      },
+    });
+    const validMemberIds = new Set(validDesignations.map((designation) => designation.memberId));
+    return {
+      profiles: profiles.filter(
+        (profile) => membersById.has(profile.memberId) && validMemberIds.has(profile.memberId),
+      ),
+      membersById,
+    };
   }
 
   private async requireActiveProfile(actor: JwtPayload): Promise<MentorProfile> {

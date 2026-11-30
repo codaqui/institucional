@@ -31,10 +31,12 @@ describe('MentorshipService — applications and profile', () => {
   beforeEach(() => {
     profileMaxQuery = {
       select: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
       getRawOne: jest.fn().mockResolvedValue({ max: null }),
     };
     availabilityMaxQuery = {
       select: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
       getRawOne: jest.fn().mockResolvedValue({ max: null }),
     };
     profileRepo = {
@@ -327,28 +329,45 @@ describe('MentorshipService — applications and profile', () => {
     expect(queryRunner.commitTransaction).toHaveBeenCalledTimes(1);
   });
 
+  const mockPubliclyEligibleProfile = (id = 'profile-1', memberId = candidate.sub) => {
+    profileRepo.find.mockResolvedValue([{ id, memberId, active: true, areas: ['DevOps'], focus: null }]);
+    memberRepo.findBy.mockResolvedValue([{ id: memberId, isActive: true }]);
+    designationRepo.find.mockResolvedValue([{ memberId, status: 'active' }]);
+  };
+
   it('requires an admin to read the publication status', async () => {
     await expect(service.getPublicationStatus(candidate)).rejects.toThrow(ForbiddenException);
     await expect(service.getPublicationStatus(managerActor)).rejects.toThrow(ForbiddenException);
 
+    expect(profileRepo.find).not.toHaveBeenCalled();
     expect(profileMaxQuery.getRawOne).not.toHaveBeenCalled();
     expect(availabilityMaxQuery.getRawOne).not.toHaveBeenCalled();
   });
 
   it('returns a null publication status when neither table has mutations', async () => {
+    mockPubliclyEligibleProfile();
+
     await expect(service.getPublicationStatus(adminActor)).resolves.toEqual({ latestMutationAt: null });
   });
 
   it('returns the profile mutation when it is the most recent', async () => {
+    mockPubliclyEligibleProfile();
     profileMaxQuery.getRawOne.mockResolvedValue({ max: new Date('2026-11-29T14:00:00.000Z') });
     availabilityMaxQuery.getRawOne.mockResolvedValue({ max: new Date('2026-11-28T14:00:00.000Z') });
 
     await expect(service.getPublicationStatus(adminActor)).resolves.toEqual({
       latestMutationAt: '2026-11-29T14:00:00.000Z',
     });
+    expect(profileMaxQuery.where).toHaveBeenCalledWith('profile.id IN (:...profileIds)', {
+      profileIds: ['profile-1'],
+    });
+    expect(availabilityMaxQuery.where).toHaveBeenCalledWith('availability.mentorId IN (:...profileIds)', {
+      profileIds: ['profile-1'],
+    });
   });
 
   it('returns the availability mutation when it is the most recent', async () => {
+    mockPubliclyEligibleProfile();
     profileMaxQuery.getRawOne.mockResolvedValue({ max: new Date('2026-11-28T14:00:00.000Z') });
     availabilityMaxQuery.getRawOne.mockResolvedValue({ max: new Date('2026-11-29T14:00:00.000Z') });
 
@@ -358,11 +377,47 @@ describe('MentorshipService — applications and profile', () => {
   });
 
   it('ignores the empty table when only one side has mutations', async () => {
+    mockPubliclyEligibleProfile();
     profileMaxQuery.getRawOne.mockResolvedValue({ max: null });
     availabilityMaxQuery.getRawOne.mockResolvedValue({ max: '2026-11-29T14:00:00.000Z' });
 
     await expect(service.getPublicationStatus(adminActor)).resolves.toEqual({
       latestMutationAt: '2026-11-29T14:00:00.000Z',
     });
+  });
+
+  it('ignores mutations from placeholder or inactive profiles outside the public projection', async () => {
+    profileRepo.find.mockResolvedValue([
+      { id: 'profile-public', memberId: 'member-public', active: true, areas: ['DevOps'], focus: null },
+      { id: 'profile-placeholder', memberId: 'member-placeholder', active: true, areas: ['Legado'], focus: null },
+    ]);
+    memberRepo.findBy.mockResolvedValue([{ id: 'member-public', isActive: true }]);
+    designationRepo.find.mockResolvedValue([{ memberId: 'member-public', status: 'active' }]);
+    profileMaxQuery.getRawOne.mockResolvedValue({ max: new Date('2026-11-28T14:00:00.000Z') });
+    availabilityMaxQuery.getRawOne.mockResolvedValue({ max: null });
+
+    await expect(service.getPublicationStatus(adminActor)).resolves.toEqual({
+      latestMutationAt: '2026-11-28T14:00:00.000Z',
+    });
+    expect(profileMaxQuery.where).toHaveBeenCalledWith('profile.id IN (:...profileIds)', {
+      profileIds: ['profile-public'],
+    });
+    expect(availabilityMaxQuery.where).toHaveBeenCalledWith('availability.mentorId IN (:...profileIds)', {
+      profileIds: ['profile-public'],
+    });
+  });
+
+  it('returns null when only non-public profiles have mutations', async () => {
+    profileRepo.find.mockResolvedValue([
+      { id: 'profile-placeholder', memberId: 'member-placeholder', active: true, areas: ['Legado'], focus: null },
+    ]);
+    memberRepo.findBy.mockResolvedValue([]);
+    designationRepo.find.mockResolvedValue([]);
+    profileMaxQuery.getRawOne.mockResolvedValue({ max: new Date('2026-11-30T14:00:00.000Z') });
+    availabilityMaxQuery.getRawOne.mockResolvedValue({ max: new Date('2026-11-30T15:00:00.000Z') });
+
+    await expect(service.getPublicationStatus(adminActor)).resolves.toEqual({ latestMutationAt: null });
+    expect(profileMaxQuery.getRawOne).not.toHaveBeenCalled();
+    expect(availabilityMaxQuery.getRawOne).not.toHaveBeenCalled();
   });
 });
