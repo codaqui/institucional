@@ -1,7 +1,7 @@
 <!-- AGENT-INDEX
 purpose: Índice completo dos planos do monorepo, separando trabalho ativo, histórico implementado/superseded, planos executáveis Superpowers e visões fora do backlog.
 audience: Mantenedores, presidência e AI agents escolhendo ou executando trabalho.
-status: Revisado em 2026-11-30 até 1.17.0 em develop; releases 1.14.1–1.17.0 revisadas e reunidas na PR #675 para main, com CI/Sonar verdes e revisão obrigatória pendente.
+status: Revisado em 2026-11-30; releases 1.14.1–1.17.0 mergeadas pela PR #675; sequência 1.18.0–1.22.0 planejada, com ratificações de produto/segurança/privacidade indicadas em cada plano.
 sections:
   - Como ler
   - Planos ativos e propostas
@@ -26,9 +26,14 @@ Este índice cobre todos os documentos em `docs/plans/` e todos os planos execut
 
 | Documento | Estado em 2026-11-30 | Próxima ação |
 |---|---|---|
-| [Hotfixes do Admin 1.14.1](../superpowers/plans/2026-11-26-admin-hotfixes-1-14-1.md) | Implementados em develop com TDD, jornada real de disponibilidade e revisão final do range. | Integrar a PR #675 e seguir o rollout documentado. |
-| [Melhorias operacionais do Admin](../superpowers/specs/2026-11-26-admin-operations-improvements-design.md) | R1–R3 implementadas em develop/1.16.0 e revisadas na PR #675. | Integrar a PR #675 e publicar backend → sync → frontend. |
-| [Fluxos críticos do Admin R4](../superpowers/plans/2026-11-27-admin-critical-flows-r4.md) | R4A (hotfix 1.16.1, migration 056) e R4B (1.17.0) implementadas, verificadas e revisadas na PR #675; CI/Sonar verdes. | Aguardar revisão obrigatória; após merge, executar rollout combinado (backend/migration 056 → sync de Comunidades → frontend). |
+| [Hotfixes do Admin 1.14.1](../superpowers/plans/2026-11-26-admin-hotfixes-1-14-1.md) | Implementados, revisados e mergeados pela PR #675. | Confirmar o rollout documentado. |
+| [Melhorias operacionais do Admin](../superpowers/specs/2026-11-26-admin-operations-improvements-design.md) | R1–R3 implementadas e mergeadas pela PR #675. | Confirmar publicação backend → sync → frontend. |
+| [Fluxos críticos do Admin R4](../superpowers/plans/2026-11-27-admin-critical-flows-r4.md) | R4A/1.16.1 e R4B/1.17.0 mergeadas pela PR #675 com CI/Sonar verdes. | Confirmar rollout combinado (backend/migration 056 → sync de Comunidades → frontend). |
+| [Links e descoberta 1.18.0](../superpowers/plans/2026-11-30-links-discovery-1-18-0.md) | Plano com 9 tasks; sem migration. | Revisar e decidir a visibilidade de `/design-system` antes de executar. |
+| [UI/UX de eventos 1.19.0](../superpowers/plans/2026-11-30-events-uiux-1-19-0.md) | Plano revalidado com 13 tasks; sem migration prevista. | Ratificar D1–D5, especialmente inscrição gratuita para terceiros e deprecação de Overrides. |
+| [Sync de eventos 1.20.0](../superpowers/plans/2026-11-30-events-sync-layer3-1-20-0.md) | Plano bloqueado para segurança; sem migration; revalidação após 1.19.0. | Ratificar D1–D5 e o modelo de token/dispatch antes de executar. |
+| [Pendências e Censo 1.21.0](../superpowers/plans/2026-11-30-member-journeys-census-1-21-0.md) | Proposta com [design](../superpowers/specs/2026-11-30-member-journeys-census-design.md), 10 tasks e migration 057. | Ratificação de produto, privacidade/jurídico e diretoria antes de qualquer código. |
+| [Consolidação do frontend 1.22.0](../superpowers/plans/2026-11-30-frontend-consolidation-1-22-0.md) | Plano com 9 tasks; sem migration; depende das releases anteriores. | Revisar mudanças até 1.21.0 e revalidar o inventário antes de executar. |
 | [Catálogo de projetos](../superpowers/plans/2026-11-24-projects-catalog.md) | Publicado em main/1.14.0 pela PR #674 com migration 055, TDD, gates e validação PostgreSQL up/down/up. | Rollout concluído; evoluções pertencem ao Admin unificado. |
 | [Doações empresariais únicas](../superpowers/plans/2026-11-23-company-one-time-donations.md) | Implementada em 1.10.0 com TDD, jornada PostgreSQL, gates e evidência visual; PR #666 aberta para develop com issue #663. | Integrar PR e, após validação, abrir PR para main. |
 | [C4P como recurso de atividades](../superpowers/plans/2026-11-18-event-capabilities-c4p.md) | Implementado em develop/1.9.0 com migration 053, TDD e E2E PostgreSQL. | Publicar backend/migration → sync inicial C4P → frontend; homologar jornada sintética. |
@@ -87,7 +92,7 @@ Os documentos abaixo são registros de implementação. Seu texto pode conter co
 
 | Plano | Estado |
 |---|---|
-| [Fluxos críticos do Admin R4](../superpowers/plans/2026-11-27-admin-critical-flows-r4.md) | R4A/1.16.1 e R4B/1.17.0 implementadas com TDD, E2E PostgreSQL, browser e gates; revisão final limpa e PR #675 aberta. |
+| [Fluxos críticos do Admin R4](../superpowers/plans/2026-11-27-admin-critical-flows-r4.md) | R4A/1.16.1 e R4B/1.17.0 implementadas com TDD, E2E PostgreSQL, browser e gates; mergeadas pela PR #675. |
 | [Consistência e snapshots 1.16.0](../superpowers/plans/2026-11-27-admin-consistency-snapshots-1-16-0.md) | Implementado com TDD, jornada PostgreSQL, verificação em browser e gates; incluído na PR #675. |
 | [Admin unificado de Projetos 1.15.0](../superpowers/plans/2026-11-26-admin-projects-catalog-1-15-0.md) | Implementado com filtro por categoria, editor unificado e fonte única; incluído na PR #675. |
 | [Hotfixes do Admin 1.14.1](../superpowers/plans/2026-11-26-admin-hotfixes-1-14-1.md) | Implementado com TDD, 4/4 E2E e gates; incluído na PR #675. |
