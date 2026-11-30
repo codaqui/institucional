@@ -1,7 +1,7 @@
 <!-- AGENT-INDEX
 purpose: Índice completo dos planos do monorepo, separando trabalho ativo, histórico implementado/superseded, planos executáveis Superpowers e visões fora do backlog.
 audience: Mantenedores, presidência e AI agents escolhendo ou executando trabalho.
-status: Revisado em 2026-11-30 até 1.17.0 em develop; releases 1.14.1–1.17.0 revisadas e reunidas na PR #675 para main, com checks em andamento.
+status: Revisado em 2026-11-30 até 1.17.0 em develop; releases 1.14.1–1.17.0 revisadas e reunidas na PR #675 para main, com CI/Sonar verdes e revisão obrigatória pendente.
 sections:
   - Como ler
   - Planos ativos e propostas
@@ -28,7 +28,7 @@ Este índice cobre todos os documentos em `docs/plans/` e todos os planos execut
 |---|---|---|
 | [Hotfixes do Admin 1.14.1](../superpowers/plans/2026-11-26-admin-hotfixes-1-14-1.md) | Implementados em develop com TDD, jornada real de disponibilidade e revisão final do range. | Integrar a PR #675 e seguir o rollout documentado. |
 | [Melhorias operacionais do Admin](../superpowers/specs/2026-11-26-admin-operations-improvements-design.md) | R1–R3 implementadas em develop/1.16.0 e revisadas na PR #675. | Integrar a PR #675 e publicar backend → sync → frontend. |
-| [Fluxos críticos do Admin R4](../superpowers/plans/2026-11-27-admin-critical-flows-r4.md) | R4A (hotfix 1.16.1, migration 056) e R4B (1.17.0) implementadas, verificadas e revisadas na PR #675. | Acompanhar os checks; após merge, executar rollout combinado (backend/migration 056 → sync de Comunidades → frontend). |
+| [Fluxos críticos do Admin R4](../superpowers/plans/2026-11-27-admin-critical-flows-r4.md) | R4A (hotfix 1.16.1, migration 056) e R4B (1.17.0) implementadas, verificadas e revisadas na PR #675; CI/Sonar verdes. | Aguardar revisão obrigatória; após merge, executar rollout combinado (backend/migration 056 → sync de Comunidades → frontend). |
 | [Catálogo de projetos](../superpowers/plans/2026-11-24-projects-catalog.md) | Publicado em main/1.14.0 pela PR #674 com migration 055, TDD, gates e validação PostgreSQL up/down/up. | Rollout concluído; evoluções pertencem ao Admin unificado. |
 | [Doações empresariais únicas](../superpowers/plans/2026-11-23-company-one-time-donations.md) | Implementada em 1.10.0 com TDD, jornada PostgreSQL, gates e evidência visual; PR #666 aberta para develop com issue #663. | Integrar PR e, após validação, abrir PR para main. |
 | [C4P como recurso de atividades](../superpowers/plans/2026-11-18-event-capabilities-c4p.md) | Implementado em develop/1.9.0 com migration 053, TDD e E2E PostgreSQL. | Publicar backend/migration → sync inicial C4P → frontend; homologar jornada sintética. |

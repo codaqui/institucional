@@ -1,7 +1,7 @@
 <!-- AGENT-INDEX
 purpose: Corrigir os fluxos críticos do Admin em R4, separando hotfixes de comportamento operacional novo.
 audience: Implementadores e revisores.
-status: R4A (1.16.1) e R4B (1.17.0) implementadas e verificadas; revisão final concluída e PR #675 aberta para main, com checks em andamento.
+status: R4A (1.16.1) e R4B (1.17.0) concluídas; revisão final e checks da PR #675 verdes; aguardando revisão obrigatória para merge em main.
 sections:
   - Contexto e estratégia
   - Global Constraints
@@ -134,7 +134,7 @@ O diagnóstico estático dos seis domínios encontrou defeitos com evidência de
 
 - [x] Atualizar ambos os manifests/lockfiles para 1.17.0, CHANGELOG, docs/plans/README e status deste plano; migration adicional: nenhuma.
 - [x] Rodar todos os gates completos e as jornadas PostgreSQL/browser dos pontos R4B, incluindo staff, revogação e Comunidades em desktop/mobile e claro/escuro.
-- [ ] Revisão independente de todo `main...develop`, correção de Critical/Important, push com `endersonmenezes`, PR para `main`, acompanhar CI/Sonar. Não fazer merge/deploy.
+- [x] Revisão independente de todo `main...develop`, correção de Critical/Important, push com `endersonmenezes`, PR #675 para `main`, CI/Sonar verdes. Nenhum merge/deploy executado.
 
 ## 5. Minors deliberadamente fora do caminho obrigatório
 
