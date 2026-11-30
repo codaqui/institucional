@@ -1,9 +1,10 @@
 <!-- AGENT-INDEX
 purpose: Changelog consolidado do produto Codaqui desde o marco 1.0.0, com releases, PRs, migrations e pendências operacionais verificáveis.
 audience: Mantenedores, presidência, AI agents e operadores de release.
-status: Atualizado até 1.17.0 em preparação na develop; 1.14.0 publicada pela PR #674.
+status: Atualizado até 1.17.1 em preparação na develop; 1.14.0 publicada pela PR #674.
 sections:
   - Política de versão
+  - 1.17.1
   - 1.17.0
   - 1.16.1
   - 1.16.0
@@ -50,6 +51,26 @@ As mudanças são ordenadas da mais recente para a mais antiga. Até 1.2.0, as t
 - O `package.json` da raiz coordena scripts e não participa dessa regra.
 - Toda release exige entrada neste changelog; features usam bump minor e correções usam bump patch.
 - As tags e releases históricas não são reescritas para remover o sufixo `-backend`.
+
+## [1.17.1] — 2026-11-30
+
+**Estado:** implementada em `develop`; release para `main` em preparação. **Migration:** nenhuma nesta release — a migration 056 da 1.16.1 permanece parte obrigatória do rollout combinado.
+
+### Sincronização de mentoria e Insights
+
+- Novo `GET /mentorship/publication-status` (somente admin): retorna `{ latestMutationAt: string | null }` com a maior data de alteração entre perfis e disponibilidades atualmente públicos, sem expor dados pessoais. Perfis inativos, placeholders ou designations inválidas não mantêm um alerta de sincronização indevido.
+- `SnapshotStatus` aceita `/mentors/index.json` e `latestMutationAt`: o Admin de mentoria distingue conteúdo publicado, alteração aguardando sync e snapshot ausente, sem inventar datas ou exibir estado prematuro. Desativações/remoções seguem o fluxo normal de sync e não ficam presas no alerta.
+- A copy do slide empresarial na home passa a ser “Patrocínio que apoia educação, mentoria e comunidades.”, substituindo a lista de benefícios anterior; logo, tier, nome legal e site permanecem.
+- Insights apresenta sessões de mentoria concluídas nos números principais e na linha do tempo de 2026, além de seção própria com mentores ativos, sessões por área, comparecimento quando há base de cálculo e CTA para agendar. Snapshot vazio não inventa taxa nem métricas.
+
+### Verificação
+
+- Backend: build e 1.887 testes aprovados. Frontend: `astro check` sem erros e 1.453 testes aprovados; 117 testes de scripts; `make astro-verify` e `make astro-verify-tenants` aprovados para o portal e os três tenants.
+- Integração PostgreSQL descartável para a maior data de alteração, incluindo perfil/disponibilidade e casos não públicos. Browser em desktop/mobile e claro/escuro com dados sintéticos: indicador de publicação, copy de patrocínio, dados de mentoria e vazio sem comparecimento inventado.
+
+### Rollout
+
+- Publicar backend com migration 056 (redeploy manual no Coolify) e validar sua aplicação; em seguida publicar o frontend. Nenhuma migration adicional é necessária para esta release.
 
 ## [1.17.0] — 2026-11-30
 

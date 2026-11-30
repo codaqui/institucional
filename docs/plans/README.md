@@ -1,7 +1,7 @@
 <!-- AGENT-INDEX
 purpose: Índice completo dos planos do monorepo, separando trabalho ativo, histórico implementado/superseded, planos executáveis Superpowers e visões fora do backlog.
 audience: Mantenedores, presidência e AI agents escolhendo ou executando trabalho.
-status: Revisado em 2026-11-30; releases 1.14.1–1.17.0 mergeadas pela PR #675; sequência 1.18.0–1.22.0 planejada, com ratificações de produto/segurança/privacidade indicadas em cada plano.
+status: Revisado em 2026-11-30; releases 1.14.1–1.17.0 mergeadas pela PR #675 e 1.17.1 em preparação na PR #686; sequência 1.18.0–1.22.0 planejada, com ratificações de produto/segurança/privacidade indicadas em cada plano.
 sections:
   - Como ler
   - Planos ativos e propostas
@@ -34,7 +34,7 @@ Este índice cobre todos os documentos em `docs/plans/` e todos os planos execut
 | [Sync de eventos 1.20.0](../superpowers/plans/2026-11-30-events-sync-layer3-1-20-0.md) | Plano bloqueado para segurança; sem migration; revalidação após 1.19.0. | Ratificar D1–D5 e o modelo de token/dispatch antes de executar. |
 | [Pendências e Censo 1.21.0](../superpowers/plans/2026-11-30-member-journeys-census-1-21-0.md) | Proposta com [design](../superpowers/specs/2026-11-30-member-journeys-census-design.md), 10 tasks e migration 057. | Ratificação de produto, privacidade/jurídico e diretoria antes de qualquer código. |
 | [Consolidação do frontend 1.22.0](../superpowers/plans/2026-11-30-frontend-consolidation-1-22-0.md) | Plano com 9 tasks; sem migration; depende das releases anteriores. | Revisar mudanças até 1.21.0 e revalidar o inventário antes de executar. |
-| [Copy de patrocínio e métricas de mentoria](../superpowers/plans/2026-11-30-sponsorship-mentor-insights.md) | Implementado com TDD conforme o [design](../superpowers/specs/2026-11-30-sponsorship-mentor-insights-design.md); sem migration; PR pendente. | Verificar home e Insights em browser e abrir PR para develop. |
+| [Copy de patrocínio e métricas de mentoria](../superpowers/plans/2026-11-30-sponsorship-mentor-insights.md) | Implementado com TDD conforme o [design](../superpowers/specs/2026-11-30-sponsorship-mentor-insights-design.md); sem migration; PR #686 aberta para main. | Revisar e integrar a PR #686; rollout backend/migration 056 → frontend. |
 | [Catálogo de projetos](../superpowers/plans/2026-11-24-projects-catalog.md) | Publicado em main/1.14.0 pela PR #674 com migration 055, TDD, gates e validação PostgreSQL up/down/up. | Rollout concluído; evoluções pertencem ao Admin unificado. |
 | [Doações empresariais únicas](../superpowers/plans/2026-11-23-company-one-time-donations.md) | Implementada em 1.10.0 com TDD, jornada PostgreSQL, gates e evidência visual; PR #666 aberta para develop com issue #663. | Integrar PR e, após validação, abrir PR para main. |
 | [C4P como recurso de atividades](../superpowers/plans/2026-11-18-event-capabilities-c4p.md) | Implementado em develop/1.9.0 com migration 053, TDD e E2E PostgreSQL. | Publicar backend/migration → sync inicial C4P → frontend; homologar jornada sintética. |
@@ -93,7 +93,7 @@ Os documentos abaixo são registros de implementação. Seu texto pode conter co
 
 | Plano | Estado |
 |---|---|
-| [Copy de patrocínio e métricas de mentoria](../superpowers/plans/2026-11-30-sponsorship-mentor-insights.md) | Implementado com TDD (copy de patrocínio na home e métricas reais de mentoria em Insights, conforme o [design](../superpowers/specs/2026-11-30-sponsorship-mentor-insights-design.md)); verificação em browser e PR pendentes. |
+| [Copy de patrocínio e métricas de mentoria](../superpowers/plans/2026-11-30-sponsorship-mentor-insights.md) | Implementado com TDD (copy de patrocínio na home e métricas reais de mentoria em Insights, conforme o [design](../superpowers/specs/2026-11-30-sponsorship-mentor-insights-design.md)); PR #686 aberta para main. |
 | [Fluxos críticos do Admin R4](../superpowers/plans/2026-11-27-admin-critical-flows-r4.md) | R4A/1.16.1 e R4B/1.17.0 implementadas com TDD, E2E PostgreSQL, browser e gates; mergeadas pela PR #675. |
 | [Consistência e snapshots 1.16.0](../superpowers/plans/2026-11-27-admin-consistency-snapshots-1-16-0.md) | Implementado com TDD, jornada PostgreSQL, verificação em browser e gates; incluído na PR #675. |
 | [Admin unificado de Projetos 1.15.0](../superpowers/plans/2026-11-26-admin-projects-catalog-1-15-0.md) | Implementado com filtro por categoria, editor unificado e fonte única; incluído na PR #675. |
