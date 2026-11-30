@@ -104,10 +104,10 @@ O diagnóstico estático dos seis domínios encontrou defeitos com evidência de
 
 ### Task 6: Release 1.16.1
 
-- [ ] Atualizar ambos os manifests/lockfiles para 1.16.1, CHANGELOG e docs/plans/README; documentar migration 056 e rollout backend/migration → Coolify → sync se aplicável → frontend.
-- [ ] Rodar `npm run test:scripts`, backend build/Jest, `make astro-verify`, `make astro-verify-tenants`.
-- [ ] E2E PostgreSQL: self-lockout negado, privacidade, mentoria concorrente, matriz de eventos, rollback/cêntimos/estornos. Browser: desktop/mobile e claro/escuro nas telas alteradas.
-- [ ] Limpar artefatos e revisar o range. Commit: `fix(admin): prepara hotfix dos fluxos críticos 1.16.1`.
+- [x] Atualizar ambos os manifests/lockfiles para 1.16.1, CHANGELOG e docs/plans/README; documentar migration 056 e rollout backend/migration → Coolify → sync se aplicável → frontend.
+- [x] Rodar `npm run test:scripts`, backend build/Jest, `make astro-verify`, `make astro-verify-tenants`.
+- [x] E2E PostgreSQL: self-lockout negado, privacidade, mentoria concorrente, matriz de eventos, rollback/cêntimos/estornos. Browser: desktop/mobile e claro/escuro nas telas alteradas.
+- [x] Limpar artefatos e revisar o range. Commit: `fix(admin): prepara hotfix dos fluxos críticos 1.16.1`.
 
 ## 4. R4B — Operação 1.17.0
 
