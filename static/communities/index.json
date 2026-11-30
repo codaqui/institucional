@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T16:16:04.316Z",
+  "generatedAt": "2026-11-30T22:15:54.875Z",
   "communities": [
     {
       "id": "campostechpg",
@@ -292,7 +292,7 @@
       ],
       "level": "integrada",
       "status": "active",
-      "sealStatus": "none",
+      "sealStatus": "applied",
       "sealEffective": false,
       "sealGrantedAt": null,
       "sealValidUntil": null,
