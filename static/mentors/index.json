@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-20T06:32:59.908Z",
+  "generatedAt": "2026-11-30T18:33:36.762Z",
   "mentors": [
     {
       "id": "00000000-0000-4000-8000-000000000004",
@@ -29,12 +29,41 @@
           "timeZone": "America/Sao_Paulo"
         }
       ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "handle": "causticsudo",
+      "name": "Matheus Luis",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/66440299?v=4",
+      "areas": [
+        "Backend e .NET"
+      ],
+      "focus": "Backend e .NET",
+      "availability": [
+        {
+          "weekday": 3,
+          "startTime": "19:00",
+          "endTime": "20:00",
+          "timeZone": "America/Bahia"
+        },
+        {
+          "weekday": 5,
+          "startTime": "18:00",
+          "endTime": "18:40",
+          "timeZone": "America/Bahia"
+        }
+      ]
     }
   ],
   "insights": {
-    "completed": 73,
-    "activeMentors": 2,
+    "completed": 125,
+    "activeMentors": 3,
     "areas": [
+      {
+        "area": "Backend e .NET",
+        "mentors": 1,
+        "completed": 52
+      },
       {
         "area": "DevOps & Iniciantes",
         "mentors": 1,
