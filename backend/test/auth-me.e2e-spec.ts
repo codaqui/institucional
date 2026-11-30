@@ -4,7 +4,11 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
-import { createE2eApplication } from './e2e-app.helper';
+import {
+  createE2eApplication,
+  removeDesignationE2eFixtures,
+  seedE2eMembers,
+} from './e2e-app.helper';
 import type { JwtPayload } from '../src/auth/jwt.strategy';
 
 const testDatabase = process.env.DB_NAME ?? '';
@@ -40,17 +44,7 @@ describe('GET /auth/me — permissões frescas (PostgreSQL real)', () => {
   let jwtService: JwtService;
 
   async function removeFixtures() {
-    await dataSource.query(
-      'DELETE FROM audit_logs WHERE "actorId" = ANY($1::uuid[]) OR "targetId" = ANY($1::uuid[])',
-      [actorIds],
-    );
-    await dataSource.query(
-      'DELETE FROM member_designations WHERE "memberId" = ANY($1::uuid[]) OR "appointedById" = ANY($1::uuid[])',
-      [actorIds],
-    );
-    await dataSource.query('DELETE FROM members WHERE id = ANY($1::uuid[])', [
-      actorIds,
-    ]);
+    await removeDesignationE2eFixtures(dataSource, actorIds);
   }
 
   /** JWT com roles ANTIGAS — simula sessão aberta antes das mudanças. */
@@ -77,16 +71,7 @@ describe('GET /auth/me — permissões frescas (PostgreSQL real)', () => {
     }));
     jwtService = moduleFixture.get(JwtService);
     await removeFixtures();
-    await dataSource.getRepository('members').save(
-      Object.entries(actors).map(([key, actor]) => ({
-        id: actor.sub,
-        githubId: `e2e-authme-${key}`,
-        githubHandle: actor.handle,
-        name: `Ator AuthMe ${key}`,
-        email: `${key}@e2e.invalid`,
-        roles: actor.roles,
-      })),
-    );
+    await seedE2eMembers(dataSource, actors, 'authme', 'AuthMe');
   });
 
   afterAll(async () => {
@@ -107,7 +92,7 @@ describe('GET /auth/me — permissões frescas (PostgreSQL real)', () => {
     });
     expect(response.body.roles).not.toContain('admin');
     expect(response.body.roles).not.toContain('diretor');
-    expect(Object.keys(response.body).sort()).toEqual(
+    expect(Object.keys(response.body).sort((a, b) => a.localeCompare(b))).toEqual(
       [
         'avatarUrl',
         'email',
@@ -116,7 +101,7 @@ describe('GET /auth/me — permissões frescas (PostgreSQL real)', () => {
         'name',
         'roles',
         'sub',
-      ].sort(),
+      ].sort((a, b) => a.localeCompare(b)),
     );
   });
 

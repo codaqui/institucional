@@ -2,7 +2,11 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
-import { createE2eApplication } from './e2e-app.helper';
+import {
+  createE2eApplication,
+  removeDesignationE2eFixtures,
+  seedE2eMembers,
+} from './e2e-app.helper';
 import type { JwtPayload } from '../src/auth/jwt.strategy';
 
 const testDatabase = process.env.DB_NAME ?? '';
@@ -45,32 +49,13 @@ describe('Designations administrativas — PostgreSQL real', () => {
   let dataSource: DataSource;
 
   async function removeFixtures() {
-    await dataSource.query(
-      'DELETE FROM audit_logs WHERE "actorId" = ANY($1::uuid[]) OR "targetId" = ANY($1::uuid[])',
-      [actorIds],
-    );
-    await dataSource.query(
-      'DELETE FROM member_designations WHERE "memberId" = ANY($1::uuid[]) OR "appointedById" = ANY($1::uuid[])',
-      [actorIds],
-    );
-    await dataSource.query('DELETE FROM members WHERE id = ANY($1::uuid[])', [
-      actorIds,
-    ]);
+    await removeDesignationE2eFixtures(dataSource, actorIds);
   }
 
   beforeAll(async () => {
     ({ app, dataSource } = await createE2eApplication(actors));
     await removeFixtures();
-    await dataSource.getRepository('members').save(
-      Object.entries(actors).map(([key, actor]) => ({
-        id: actor.sub,
-        githubId: `e2e-designations-${key}`,
-        githubHandle: actor.handle,
-        name: `Ator Designations ${key}`,
-        email: `${key}@e2e.invalid`,
-        roles: actor.roles,
-      })),
-    );
+    await seedE2eMembers(dataSource, actors, 'designations', 'Designations');
   });
 
   afterAll(async () => {

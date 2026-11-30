@@ -92,6 +92,44 @@ describe('R4 — integridade de transições e disponibilidade com PostgreSQL re
     await dataSource.query(`DROP FUNCTION IF EXISTS ${TRIGGER_FUNCTION}()`);
   }
 
+  /**
+   * Configura a disponibilidade de segunda do mentor candidato e reserva um
+   * slot guest — arranjo comum aos cenários de cancelamento/conclusão.
+   */
+  async function reserveScheduledGuestSlot(options: {
+    startTime: string;
+    endTime: string;
+    scheduledAt: string;
+  }) {
+    const [mentor] = await dataSource.query(
+      'SELECT id FROM mentor_profiles WHERE "memberId" = $1',
+      [actors.candidate.sub],
+    );
+    await request(app.getHttpServer())
+      .put('/mentorship/availability/1')
+      .set(as('candidate'))
+      .send([
+        {
+          startTime: options.startTime,
+          endTime: options.endTime,
+          timeZone: 'America/Sao_Paulo',
+        },
+      ])
+      .expect(200);
+    return request(app.getHttpServer())
+      .post('/mentorship/sessions')
+      .send({
+        mentorId: mentor.id,
+        scheduledAt: options.scheduledAt,
+        durationMin: 60,
+        menteeName: 'Participante E2E',
+        menteeEmail: 'guest@e2e.invalid',
+        topicTags: ['DevOps'],
+        guestConsentAt: new Date().toISOString(),
+      })
+      .expect(201);
+  }
+
   beforeAll(async () => {
     ({ app, dataSource, moduleFixture } = await bootstrapE2eActors(
       actors,
@@ -211,29 +249,11 @@ describe('R4 — integridade de transições e disponibilidade com PostgreSQL re
   });
 
   it('cancelamento pós-commit notifica mentorado e mentor; retry não duplica e-mails', async () => {
-    const [mentor] = await dataSource.query(
-      'SELECT id FROM mentor_profiles WHERE "memberId" = $1',
-      [actors.candidate.sub],
-    );
-    await request(app.getHttpServer())
-      .put('/mentorship/availability/1')
-      .set(as('candidate'))
-      .send([
-        { startTime: '22:00', endTime: '23:00', timeZone: 'America/Sao_Paulo' },
-      ])
-      .expect(200);
-    const slot = await request(app.getHttpServer())
-      .post('/mentorship/sessions')
-      .send({
-        mentorId: mentor.id,
-        scheduledAt: nextMondayAtTime('22:00'),
-        durationMin: 60,
-        menteeName: 'Participante E2E',
-        menteeEmail: 'guest@e2e.invalid',
-        topicTags: ['DevOps'],
-        guestConsentAt: new Date().toISOString(),
-      })
-      .expect(201);
+    const slot = await reserveScheduledGuestSlot({
+      startTime: '22:00',
+      endTime: '23:00',
+      scheduledAt: nextMondayAtTime('22:00'),
+    });
 
     await request(app.getHttpServer())
       .post(`/mentorship/sessions/by-token/${slot.body.token}/cancel`)
@@ -276,29 +296,11 @@ describe('R4 — integridade de transições e disponibilidade com PostgreSQL re
   });
 
   it('falha de notificação não desfaz o cancelamento nem bloqueia o outro destinatário', async () => {
-    const [mentor] = await dataSource.query(
-      'SELECT id FROM mentor_profiles WHERE "memberId" = $1',
-      [actors.candidate.sub],
-    );
-    await request(app.getHttpServer())
-      .put('/mentorship/availability/1')
-      .set(as('candidate'))
-      .send([
-        { startTime: '22:30', endTime: '23:30', timeZone: 'America/Sao_Paulo' },
-      ])
-      .expect(200);
-    const slot = await request(app.getHttpServer())
-      .post('/mentorship/sessions')
-      .send({
-        mentorId: mentor.id,
-        scheduledAt: nextMondayAtTime('22:30'),
-        durationMin: 60,
-        menteeName: 'Participante E2E',
-        menteeEmail: 'guest@e2e.invalid',
-        topicTags: ['DevOps'],
-        guestConsentAt: new Date().toISOString(),
-      })
-      .expect(201);
+    const slot = await reserveScheduledGuestSlot({
+      startTime: '22:30',
+      endTime: '23:30',
+      scheduledAt: nextMondayAtTime('22:30'),
+    });
 
     // Falha só no e-mail do cancelamento (reserva já notificou antes).
     const provider = moduleFixture.get(SmtpEmailProvider);
@@ -325,29 +327,11 @@ describe('R4 — integridade de transições e disponibilidade com PostgreSQL re
   });
 
   it('concorrência em cancel produz um cancelamento e um único par de e-mails', async () => {
-    const [mentor] = await dataSource.query(
-      'SELECT id FROM mentor_profiles WHERE "memberId" = $1',
-      [actors.candidate.sub],
-    );
-    await request(app.getHttpServer())
-      .put('/mentorship/availability/1')
-      .set(as('candidate'))
-      .send([
-        { startTime: '21:30', endTime: '22:30', timeZone: 'America/Sao_Paulo' },
-      ])
-      .expect(200);
-    const slot = await request(app.getHttpServer())
-      .post('/mentorship/sessions')
-      .send({
-        mentorId: mentor.id,
-        scheduledAt: nextMondayAtTime('21:30'),
-        durationMin: 60,
-        menteeName: 'Participante E2E',
-        menteeEmail: 'guest@e2e.invalid',
-        topicTags: ['DevOps'],
-        guestConsentAt: new Date().toISOString(),
-      })
-      .expect(201);
+    const slot = await reserveScheduledGuestSlot({
+      startTime: '21:30',
+      endTime: '22:30',
+      scheduledAt: nextMondayAtTime('21:30'),
+    });
 
     const [first, second] = await Promise.all([
       request(app.getHttpServer())
@@ -481,29 +465,11 @@ describe('R4 — integridade de transições e disponibilidade com PostgreSQL re
   });
 
   it('concorrência em complete produz uma conclusão e uma única entrada de horas', async () => {
-    const [mentor] = await dataSource.query(
-      'SELECT id FROM mentor_profiles WHERE "memberId" = $1',
-      [actors.candidate.sub],
-    );
-    await request(app.getHttpServer())
-      .put('/mentorship/availability/1')
-      .set(as('candidate'))
-      .send([
-        { startTime: '21:00', endTime: '22:00', timeZone: 'America/Sao_Paulo' },
-      ])
-      .expect(200);
-    const slot = await request(app.getHttpServer())
-      .post('/mentorship/sessions')
-      .send({
-        mentorId: mentor.id,
-        scheduledAt: nextMondayAt(21),
-        durationMin: 60,
-        menteeName: 'Participante E2E',
-        menteeEmail: 'guest@e2e.invalid',
-        topicTags: ['DevOps'],
-        guestConsentAt: new Date().toISOString(),
-      })
-      .expect(201);
+    const slot = await reserveScheduledGuestSlot({
+      startTime: '21:00',
+      endTime: '22:00',
+      scheduledAt: nextMondayAt(21),
+    });
 
     await request(app.getHttpServer())
       .post(`/mentorship/sessions/${slot.body.id}/confirm`)

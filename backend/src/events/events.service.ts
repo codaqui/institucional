@@ -1949,7 +1949,7 @@ export class EventsService {
     amountCents: number,
   ): string {
     const scope = registrationIds.length
-      ? [...registrationIds].sort().join(',')
+      ? [...registrationIds].sort((a, b) => a.localeCompare(b)).join(',')
       : 'ALL';
     const digest = createHash('sha256')
       .update(`${scope}|${amountCents}`)

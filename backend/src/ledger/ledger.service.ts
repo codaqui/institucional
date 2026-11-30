@@ -115,7 +115,9 @@ export class LedgerService {
     manager: EntityManager,
     accountIds: string[],
   ): Promise<void> {
-    const uniqueSorted = [...new Set(accountIds)].sort();
+    const uniqueSorted = [...new Set(accountIds)].sort((a, b) =>
+      a.localeCompare(b),
+    );
     for (const id of uniqueSorted) {
       await manager.findOne(Account, {
         where: { id },

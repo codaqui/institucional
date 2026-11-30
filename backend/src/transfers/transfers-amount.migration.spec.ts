@@ -1,21 +1,12 @@
 import { Migration056TransferAmountNumeric1796000000000 } from '../migrations/1796000000000-Migration056_TransferAmountNumeric';
+import {
+  createQueryRunnerMock,
+  executedSql,
+} from '../test-utils/migration-sql';
 
 describe('Migration056_TransferAmountNumeric', () => {
-  const createQueryRunner = () => ({
-    query: jest
-      .fn<(query: string) => Promise<void>>()
-      .mockResolvedValue(undefined),
-  });
-
-  const executedSql = (queryRunner: {
-    query: { mock: { calls: unknown[] } };
-  }): string =>
-    (queryRunner.query.mock.calls as string[][])
-      .map(([query]) => query)
-      .join('\n');
-
   it('converte amount para numeric(10,2) no up', async () => {
-    const queryRunner = createQueryRunner();
+    const queryRunner = createQueryRunnerMock();
     const migration = new Migration056TransferAmountNumeric1796000000000();
 
     await migration.up(queryRunner as never);
@@ -27,7 +18,7 @@ describe('Migration056_TransferAmountNumeric', () => {
   });
 
   it('documenta o risco de perda no down e bloqueia com centavos', async () => {
-    const queryRunner = createQueryRunner();
+    const queryRunner = createQueryRunnerMock();
     const migration = new Migration056TransferAmountNumeric1796000000000();
 
     await migration.down(queryRunner as never);

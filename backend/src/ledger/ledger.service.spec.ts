@@ -6,6 +6,27 @@ import { Account, AccountType } from './entities/account.entity';
 import { Transaction } from './entities/transaction.entity';
 import { DataSource } from 'typeorm';
 
+/** Manager transacional padrão de recordTransaction: contas src/dst válidas. */
+const makeRecordManager = (txId: string) => ({
+  findOne: jest.fn().mockResolvedValue({ id: 'src' }),
+  findOneBy: jest
+    .fn()
+    .mockResolvedValueOnce({ id: 'src' })
+    .mockResolvedValueOnce({ id: 'dst' }),
+  create: jest.fn((_entity, data) => ({ ...data, id: txId })),
+  save: jest.fn((tx) => Promise.resolve(tx)),
+});
+
+/** QueryBuilder encadeável padrão das listagens/exportações de transações. */
+const makeTxQueryBuilder = () => ({
+  leftJoinAndSelect: jest.fn().mockReturnThis(),
+  where: jest.fn().mockReturnThis(),
+  andWhere: jest.fn().mockReturnThis(),
+  orderBy: jest.fn().mockReturnThis(),
+  skip: jest.fn().mockReturnThis(),
+  take: jest.fn().mockReturnThis(),
+});
+
 describe('LedgerService', () => {
   let service: LedgerService;
   let accountRepo: Record<string, jest.Mock>;
@@ -126,15 +147,7 @@ describe('LedgerService', () => {
     });
 
     it('records transaction with valid accounts', async () => {
-      const manager = {
-        findOne: jest.fn().mockResolvedValue({ id: 'src' }),
-        findOneBy: jest
-          .fn()
-          .mockResolvedValueOnce({ id: 'src' })
-          .mockResolvedValueOnce({ id: 'dst' }),
-        create: jest.fn((_entity, data) => ({ ...data, id: 'tx-1' })),
-        save: jest.fn((tx) => Promise.resolve(tx)),
-      };
+      const manager = makeRecordManager('tx-1');
       dataSource.transaction.mockImplementation(async (cb: any) => cb(manager));
 
       const result = await service.recordTransaction(
@@ -165,15 +178,7 @@ describe('LedgerService', () => {
     });
 
     it('uses the caller manager when provided, without opening a new transaction', async () => {
-      const manager = {
-        findOne: jest.fn().mockResolvedValue({ id: 'src' }),
-        findOneBy: jest
-          .fn()
-          .mockResolvedValueOnce({ id: 'src' })
-          .mockResolvedValueOnce({ id: 'dst' }),
-        create: jest.fn((_entity, data) => ({ ...data, id: 'tx-2' })),
-        save: jest.fn((tx) => Promise.resolve(tx)),
-      };
+      const manager = makeRecordManager('tx-2');
 
       await service.recordTransaction(
         'src',
@@ -239,12 +244,7 @@ describe('LedgerService', () => {
   it('returns paginated account transactions', async () => {
     const txs = [{ id: 'tx-1' }, { id: 'tx-2' }];
     const qb = {
-      leftJoinAndSelect: jest.fn().mockReturnThis(),
-      where: jest.fn().mockReturnThis(),
-      andWhere: jest.fn().mockReturnThis(),
-      orderBy: jest.fn().mockReturnThis(),
-      skip: jest.fn().mockReturnThis(),
-      take: jest.fn().mockReturnThis(),
+      ...makeTxQueryBuilder(),
       getManyAndCount: jest.fn().mockResolvedValue([txs, 2]),
     };
     txRepo.createQueryBuilder.mockReturnValue(qb);
@@ -273,12 +273,7 @@ describe('LedgerService', () => {
     'applies transaction type filter "%s"',
     async (type, expectedFragment) => {
       const qb = {
-        leftJoinAndSelect: jest.fn().mockReturnThis(),
-        where: jest.fn().mockReturnThis(),
-        andWhere: jest.fn().mockReturnThis(),
-        orderBy: jest.fn().mockReturnThis(),
-        skip: jest.fn().mockReturnThis(),
-        take: jest.fn().mockReturnThis(),
+        ...makeTxQueryBuilder(),
         getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
       };
       txRepo.createQueryBuilder.mockReturnValue(qb);
@@ -469,12 +464,7 @@ describe('LedgerService', () => {
 
   it('includes the entire final day in the shared range filters', async () => {
     const qb = {
-      leftJoinAndSelect: jest.fn().mockReturnThis(),
-      where: jest.fn().mockReturnThis(),
-      andWhere: jest.fn().mockReturnThis(),
-      orderBy: jest.fn().mockReturnThis(),
-      skip: jest.fn().mockReturnThis(),
-      take: jest.fn().mockReturnThis(),
+      ...makeTxQueryBuilder(),
       getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
       getMany: jest.fn().mockResolvedValue([]),
     };
@@ -499,12 +489,7 @@ describe('LedgerService', () => {
   it('exports all accounts without pagination', async () => {
     const txs = [{ id: 'tx-1' }, { id: 'tx-2' }];
     const qb = {
-      leftJoinAndSelect: jest.fn().mockReturnThis(),
-      where: jest.fn().mockReturnThis(),
-      andWhere: jest.fn().mockReturnThis(),
-      orderBy: jest.fn().mockReturnThis(),
-      skip: jest.fn().mockReturnThis(),
-      take: jest.fn().mockReturnThis(),
+      ...makeTxQueryBuilder(),
       getMany: jest.fn().mockResolvedValue(txs),
     };
     txRepo.createQueryBuilder.mockReturnValue(qb);

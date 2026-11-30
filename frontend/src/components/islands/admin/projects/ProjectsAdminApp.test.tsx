@@ -116,6 +116,52 @@ function call(path: string, method = "GET") {
   );
 }
 
+/** Envelope paginado padrão das listagens de projetos e entidades. */
+function listResponse<T>(data: T[], total = data.length) {
+  return jsonResponse({ data, total, page: 1, totalPages: 1, limit: 50 });
+}
+
+/**
+ * Fluxo dos modais de transição de status: cancelar não muta; confirmar
+ * aplica exatamente um PATCH com o status esperado.
+ */
+async function confirmTransitionInModal(options: {
+  action: string;
+  confirmLabel: string;
+  expectedStatus: string;
+}) {
+  const user = userEvent.setup();
+  renderWithMui(<ProjectsAdminApp />);
+  await screen.findByText("Projeto sintético");
+
+  await user.click(screen.getByRole("button", { name: options.action }));
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent(`${options.action} "Projeto sintético"?`);
+
+  await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  expect(call(`/projects/${project.id}`, "PATCH")).toBeUndefined();
+
+  await user.click(screen.getByRole("button", { name: options.action }));
+  await user.click(
+    await screen.findByRole("button", { name: options.confirmLabel }),
+  );
+
+  await waitFor(() =>
+    expect(call(`/projects/${project.id}`, "PATCH")).toBeDefined(),
+  );
+  const patches = mocks.authFetch.mock.calls.filter(
+    ([url, init]) =>
+      url === `/projects/${project.id}` && init?.method === "PATCH",
+  );
+  expect(patches).toHaveLength(1);
+  expect(JSON.parse(String(patches[0][1]?.body))).toEqual({
+    status: options.expectedStatus,
+  });
+}
+
 describe("ProjectsAdminApp", { timeout: 20_000 }, () => {
   beforeEach(() => {
     vi.unstubAllGlobals();
@@ -123,22 +169,10 @@ describe("ProjectsAdminApp", { timeout: 20_000 }, () => {
       .mockReset()
       .mockImplementation(async (path: string, init?: RequestInit) => {
         if (path.startsWith("/projects?")) {
-          return jsonResponse({
-            data: [project],
-            total: 1,
-            page: 1,
-            totalPages: 1,
-            limit: 50,
-          });
+          return listResponse([project]);
         }
         if (path.startsWith("/entities?")) {
-          return jsonResponse({
-            data: [entity],
-            total: 1,
-            page: 1,
-            totalPages: 1,
-            limit: 50,
-          });
+          return listResponse([entity]);
         }
         return jsonResponse(project, {
           status: init?.method === "POST" ? 201 : 200,
@@ -197,13 +231,7 @@ describe("ProjectsAdminApp", { timeout: 20_000 }, () => {
         return jsonResponse({ message: "Falha temporária" }, { status: 500 });
       }
       if (path.startsWith("/entities?")) {
-        return jsonResponse({
-          data: [entity],
-          total: 1,
-          page: 1,
-          totalPages: 1,
-          limit: 50,
-        });
+        return listResponse([entity]);
       }
       return jsonResponse(project);
     });
@@ -225,12 +253,10 @@ describe("ProjectsAdminApp", { timeout: 20_000 }, () => {
   it("edits an existing open source project by ID without duplicating it", async () => {
     mocks.authFetch.mockImplementation(async (path: string) => {
       if (path.startsWith("/projects?")) {
-        return jsonResponse({
-          data: [openSourceProject], total: 1, page: 1, totalPages: 1, limit: 50,
-        });
+        return listResponse([openSourceProject]);
       }
       if (path.startsWith("/entities?")) {
-        return jsonResponse({ data: [entity], total: 1, page: 1, totalPages: 1, limit: 50 });
+        return listResponse([entity]);
       }
       return jsonResponse(openSourceProject);
     });
@@ -352,22 +378,10 @@ describe("ProjectsAdminApp", { timeout: 20_000 }, () => {
     mocks.authFetch.mockImplementation(
       async (path: string, init?: RequestInit) => {
         if (path.startsWith("/projects?")) {
-          return jsonResponse({
-            data: [project],
-            total: 1,
-            page: 1,
-            totalPages: 1,
-            limit: 50,
-          });
+          return listResponse([project]);
         }
         if (path.startsWith("/entities?")) {
-          return jsonResponse({
-            data: [entity],
-            total: 1,
-            page: 1,
-            totalPages: 1,
-            limit: 50,
-          });
+          return listResponse([entity]);
         }
         if (path === `/projects/${project.id}` && init?.method === "PATCH") {
           return jsonResponse(
@@ -394,22 +408,10 @@ describe("ProjectsAdminApp", { timeout: 20_000 }, () => {
     mocks.authFetch.mockImplementation(
       async (path: string, init?: RequestInit) => {
         if (path.startsWith("/projects?")) {
-          return jsonResponse({
-            data: [project],
-            total: 1,
-            page: 1,
-            totalPages: 1,
-            limit: 50,
-          });
+          return listResponse([project]);
         }
         if (path.startsWith("/entities?")) {
-          return jsonResponse({
-            data: [entity],
-            total: 1,
-            page: 1,
-            totalPages: 1,
-            limit: 50,
-          });
+          return listResponse([entity]);
         }
         return jsonResponse(
           {
@@ -485,7 +487,7 @@ describe("ProjectsAdminApp", { timeout: 20_000 }, () => {
         return jsonResponse({ data: [], total: 0, page: 1, totalPages: 0, limit: 50 });
       }
       if (path.startsWith("/entities?")) {
-        return jsonResponse({ data: [entity], total: 1, page: 1, totalPages: 1, limit: 50 });
+        return listResponse([entity]);
       }
       return jsonResponse(project);
     });
@@ -507,16 +509,10 @@ describe("ProjectsAdminApp", { timeout: 20_000 }, () => {
 
     mocks.authFetch.mockImplementation(async (path: string) => {
       if (path.startsWith("/projects?")) {
-        return jsonResponse({
-          data: [{ ...project, endsAt: null }],
-          total: 1,
-          page: 1,
-          totalPages: 1,
-          limit: 50,
-        });
+        return listResponse([{ ...project, endsAt: null }]);
       }
       if (path.startsWith("/entities?")) {
-        return jsonResponse({ data: [entity], total: 1, page: 1, totalPages: 1, limit: 50 });
+        return listResponse([entity]);
       }
       return jsonResponse(project);
     });
@@ -527,68 +523,18 @@ describe("ProjectsAdminApp", { timeout: 20_000 }, () => {
   });
 
   it("confirms activation in a modal: cancel performs no mutation, confirm patches exactly once", async () => {
-    const user = userEvent.setup();
-    renderWithMui(<ProjectsAdminApp />);
-    await screen.findByText("Projeto sintético");
-
-    await user.click(screen.getByRole("button", { name: "Ativar" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent('Ativar "Projeto sintético"?');
-
-    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
-    expect(call(`/projects/${project.id}`, "PATCH")).toBeUndefined();
-
-    await user.click(screen.getByRole("button", { name: "Ativar" }));
-    await user.click(
-      await screen.findByRole("button", { name: "Ativar projeto" }),
-    );
-
-    await waitFor(() =>
-      expect(call(`/projects/${project.id}`, "PATCH")).toBeDefined(),
-    );
-    const patches = mocks.authFetch.mock.calls.filter(
-      ([url, init]) =>
-        url === `/projects/${project.id}` && init?.method === "PATCH",
-    );
-    expect(patches).toHaveLength(1);
-    expect(JSON.parse(String(patches[0][1]?.body))).toEqual({
-      status: "active",
+    await confirmTransitionInModal({
+      action: "Ativar",
+      confirmLabel: "Ativar projeto",
+      expectedStatus: "active",
     });
   });
 
   it("confirms cancellation in a destructive modal without mutating on cancel", async () => {
-    const user = userEvent.setup();
-    renderWithMui(<ProjectsAdminApp />);
-    await screen.findByText("Projeto sintético");
-
-    await user.click(screen.getByRole("button", { name: "Cancelar" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent('Cancelar "Projeto sintético"?');
-
-    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
-    expect(call(`/projects/${project.id}`, "PATCH")).toBeUndefined();
-
-    await user.click(screen.getByRole("button", { name: "Cancelar" }));
-    await user.click(
-      await screen.findByRole("button", { name: "Cancelar projeto" }),
-    );
-
-    await waitFor(() =>
-      expect(call(`/projects/${project.id}`, "PATCH")).toBeDefined(),
-    );
-    const patches = mocks.authFetch.mock.calls.filter(
-      ([url, init]) =>
-        url === `/projects/${project.id}` && init?.method === "PATCH",
-    );
-    expect(patches).toHaveLength(1);
-    expect(JSON.parse(String(patches[0][1]?.body))).toEqual({
-      status: "canceled",
+    await confirmTransitionInModal({
+      action: "Cancelar",
+      confirmLabel: "Cancelar projeto",
+      expectedStatus: "canceled",
     });
   });
 
@@ -596,22 +542,10 @@ describe("ProjectsAdminApp", { timeout: 20_000 }, () => {
     mocks.authFetch.mockImplementation(
       async (path: string, init?: RequestInit) => {
         if (path.startsWith("/projects?")) {
-          return jsonResponse({
-            data: [{ ...project, status: "active" }],
-            total: 1,
-            page: 1,
-            totalPages: 1,
-            limit: 50,
-          });
+          return listResponse([{ ...project, status: "active" }]);
         }
         if (path.startsWith("/entities?")) {
-          return jsonResponse({
-            data: [entity],
-            total: 1,
-            page: 1,
-            totalPages: 1,
-            limit: 50,
-          });
+          return listResponse([entity]);
         }
         return jsonResponse({ ...project, status: "finished" });
       },

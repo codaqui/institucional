@@ -1,21 +1,12 @@
 import { Migration054ReimbursementAmountNumeric1795700000000 } from '../migrations/1795700000000-Migration054_ReimbursementAmountNumeric';
+import {
+  createQueryRunnerMock,
+  executedSql,
+} from '../test-utils/migration-sql';
 
 describe('Migration054_ReimbursementAmountNumeric', () => {
-  const createQueryRunner = () => ({
-    query: jest
-      .fn<(query: string) => Promise<void>>()
-      .mockResolvedValue(undefined),
-  });
-
-  const executedSql = (queryRunner: {
-    query: { mock: { calls: unknown[] } };
-  }): string =>
-    (queryRunner.query.mock.calls as string[][])
-      .map(([query]) => query)
-      .join('\n');
-
   it('converte amount para numeric(10,2) no up', async () => {
-    const queryRunner = createQueryRunner();
+    const queryRunner = createQueryRunnerMock();
     const migration = new Migration054ReimbursementAmountNumeric1795700000000();
 
     await migration.up(queryRunner as never);
@@ -27,7 +18,7 @@ describe('Migration054_ReimbursementAmountNumeric', () => {
   });
 
   it('restora integer no down', async () => {
-    const queryRunner = createQueryRunner();
+    const queryRunner = createQueryRunnerMock();
     const migration = new Migration054ReimbursementAmountNumeric1795700000000();
 
     await migration.down(queryRunner as never);

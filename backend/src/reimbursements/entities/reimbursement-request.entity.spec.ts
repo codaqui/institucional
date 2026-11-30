@@ -1,17 +1,14 @@
-import { getMetadataArgsStorage } from 'typeorm';
 import { ReimbursementRequest } from './reimbursement-request.entity';
+import {
+  expectNumericAmountColumn,
+  findAmountColumn,
+} from '../../../test/numeric-amount-column.helper';
 
 describe('ReimbursementRequest entity — amount', () => {
-  const amountColumn = getMetadataArgsStorage().columns.find(
-    (column) =>
-      column.target === ReimbursementRequest &&
-      column.propertyName === 'amount',
-  );
+  const amountColumn = findAmountColumn(ReimbursementRequest);
 
   it('persists em numeric(10,2) para preservar centavos', () => {
-    expect(amountColumn?.options.type).toBe('numeric');
-    expect(amountColumn?.options.precision).toBe(10);
-    expect(amountColumn?.options.scale).toBe(2);
+    expectNumericAmountColumn(ReimbursementRequest);
   });
 
   it('converte o valor vindo do banco (string) de volta para number', () => {
