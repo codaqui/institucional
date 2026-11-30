@@ -1,9 +1,10 @@
 <!-- AGENT-INDEX
 purpose: Roadmap pós-1.0.0 do monorepo Codaqui — releases concluídas, próxima fase preparada, candidatos não aprovados e pendências operacionais.
 audience: Presidência, mantenedores e AI agents planejando o pós-1.0.0.
-status: Revisado em 2026-11-23 até 1.9.1 implementado em develop; integração em main e deploy pendentes; P6/P7 implementados; novos candidatos continuam não aprovados.
+status: Revisado em 2026-11-30; linha atual mergeada até 1.17.0 pela PR #675; sequência 1.18.0–1.22.0 planejada com gates próprios e nenhuma execução automática.
 sections:
   - Estado das releases
+  - Sequência planejada 1.18.0–1.22.0
   - Fases concluídas
   - Fase 8 concluída
   - Candidatos posteriores
@@ -44,6 +45,20 @@ agent-protocol:
 | 1.9.1 | Confiança e descoberta nas jornadas públicas | Implementada sem migration; PR #664 aberta para develop; release/deploy pendente. |
 
 O [changelog](../../../CHANGELOG.md) é a fonte ordenada das mudanças. Frontend e backend passam a compartilhar a versão de produto; a tag histórica `-backend` não implica versionamento independente do frontend.
+
+## Sequência planejada 1.18.0–1.22.0
+
+Sequência proposta em 2026-11-30. As versões são intenções de roadmap; cada release só é implementada após revisar o plano e concluir suas ratificações específicas.
+
+| Versão | Escopo e documento | Condição de entrada |
+|---|---|---|
+| **1.18.0** | [Links, descoberta e robustez](../superpowers/plans/2026-11-30-links-discovery-1-18-0.md) | Revisão do plano e decisão sobre `/design-system`; sem migration. |
+| **1.19.0** | [UI/UX de eventos](../superpowers/plans/2026-11-30-events-uiux-1-19-0.md) | Ratificar D1–D5; revalidar dores históricas; sem migration prevista. |
+| **1.20.0** | [Sync de eventos — Camada 3](../superpowers/plans/2026-11-30-events-sync-layer3-1-20-0.md) | Ratificação de segurança D1–D5 e revalidação após 1.19.0; sem migration. |
+| **1.21.0** | [Pendências por papel e Censo Codaqui](../superpowers/plans/2026-11-30-member-journeys-census-1-21-0.md) + [design](../superpowers/specs/2026-11-30-member-journeys-census-design.md) | Ratificação de produto, privacidade/jurídico e diretoria; migration 057 planejada. |
+| **1.22.0** | [Consolidação e inventário do frontend](../superpowers/plans/2026-11-30-frontend-consolidation-1-22-0.md) | Revisar as mudanças até 1.21.0, revalidar âncoras e exigir o gate de links da 1.18.0; sem migration. |
+
+Nenhum documento acima autoriza merge, deploy, dispatch de produção, coleta de respostas reais ou exclusão de dados. O Censo publica somente agregados com coorte mínima de 10 e nunca transforma resposta opcional em pendência.
 
 ## Fases concluídas
 
