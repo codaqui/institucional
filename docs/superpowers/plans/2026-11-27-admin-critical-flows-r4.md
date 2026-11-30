@@ -1,7 +1,7 @@
 <!-- AGENT-INDEX
 purpose: Corrigir os fluxos críticos do Admin em R4, separando hotfixes de comportamento operacional novo.
 audience: Implementadores e revisores.
-status: R4A (1.16.1) e R4B (1.17.0) implementadas e verificadas em develop; revisão final do range e PR pendentes.
+status: R4A (1.16.1) e R4B (1.17.0) implementadas e verificadas; revisão final concluída e PR #675 aberta para main, com checks em andamento.
 sections:
   - Contexto e estratégia
   - Global Constraints
