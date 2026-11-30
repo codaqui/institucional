@@ -188,7 +188,7 @@ describe("SocialProofStrip", () => {
     expect(within(region).getByText("Pessoa apoiadora")).toBeInTheDocument();
   });
 
-  it("mostra logo, tier, benefícios publicados e site da empresa", async () => {
+  it("mostra logo, tier, mensagem de impacto e site da empresa", async () => {
     mockSupportersApi({
       donors: [],
       donorsTotal: 0,
@@ -205,11 +205,16 @@ describe("SocialProofStrip", () => {
     expect(within(region).getByText("Teste")).toBeInTheDocument();
     expect(within(region).getByText("Teste Tecnologia LTDA")).toBeInTheDocument();
     expect(within(region).getByText("Empresa Amiga Codaqui")).toBeInTheDocument();
-    expect(within(region).getByText("Vitrine na home")).toBeInTheDocument();
     expect(
-      within(region).getByText("Selo enquanto o apoio estiver ativo"),
+      within(region).getByText(
+        "Patrocínio que apoia educação, mentoria e comunidades.",
+      ),
     ).toBeInTheDocument();
-    expect(within(region).getByText("SortCoins na carteira")).toBeInTheDocument();
+    expect(within(region).queryByText("Vitrine na home")).toBeNull();
+    expect(
+      within(region).queryByText("Selo enquanto o apoio estiver ativo"),
+    ).toBeNull();
+    expect(within(region).queryByText("SortCoins na carteira")).toBeNull();
     const site = within(region).getByRole("link", { name: "Visitar site" });
     expect(site).toHaveAttribute("href", "https://teste.example");
     expect(site).toHaveAttribute("target", "_blank");
