@@ -14,11 +14,15 @@ import { communities } from "../../data/communities";
 import { loadSocialStats, profilesFor } from "../../lib/social-stats";
 import { loadEventsIndex } from "../../lib/events";
 import { summarizeEventInsights } from "../../lib/events-insights";
+import { loadMentorsIndex } from "../../data/mentors";
+import { mentorAttendanceRate } from "../../lib/mentor-insights";
 import type { AnalyticsSnapshot } from "../../data/analytics";
 
 const snapshot = loadSocialStats();
 const eventsIndex = loadEventsIndex();
 const eventInsights = summarizeEventInsights(eventsIndex.events);
+const mentorInsights = loadMentorsIndex().insights;
+const attendanceRate = mentorAttendanceRate(mentorInsights);
 const analyticsSnapshot = JSON.parse(
   readFileSync(join(process.cwd(), "public", "analytics", "index.json"), "utf8"),
 ) as AnalyticsSnapshot;
@@ -46,6 +50,11 @@ const ICONS = {
 const heroStats = [
   { icon: ICONS.event, value: eventInsights.completed.toLocaleString("pt-BR"), label: "Eventos realizados" },
   { icon: ICONS.peopleAlt, value: eventInsights.attendeeSignups.toLocaleString("pt-BR"), label: "Inscrições em eventos" },
+  {
+    icon: ICONS.school,
+    value: mentorInsights.completed > 0 ? mentorInsights.completed.toLocaleString("pt-BR") : "–",
+    label: "Sessões de mentoria",
+  },
   { icon: ICONS.groups, value: analyticsSnapshot.totals.activeUsers.toLocaleString("pt-BR"), label: "Usuários mensais somados no site" },
   {
     icon: ICONS.groups,
@@ -68,11 +77,17 @@ const timelineForInsights = timelineEvents.map((event) => event.year === 2026 ? 
     "Home e navegação reorganizadas por jornadas",
     "C4P integrado às atividades das comunidades",
     `${eventInsights.completedByYear["2026"] ?? 0} eventos concluídos em 2026`,
+    ...(mentorInsights.completed > 0
+      ? [`${mentorInsights.completed.toLocaleString("pt-BR")} sessões de mentoria concluídas`]
+      : []),
     `${discordCount.toLocaleString("pt-BR")} membros no Discord`,
     `${whatsappCount.toLocaleString("pt-BR")} membros no WhatsApp`,
   ],
   stats: [
     { label: "Eventos", value: String(eventInsights.completedByYear["2026"] ?? 0), icon: "📅" },
+    ...(mentorInsights.completed > 0
+      ? [{ label: "Mentorias", value: mentorInsights.completed.toLocaleString("pt-BR"), icon: "🎓" }]
+      : []),
     { label: "Discord", value: discordCount.toLocaleString("pt-BR"), icon: "💬" },
     { label: "WhatsApp", value: whatsappCount.toLocaleString("pt-BR"), icon: "📱" },
     { label: "Comunidades", value: String(communities.length), icon: "🌐" },
@@ -174,6 +189,78 @@ const ITEMS_THRESHOLD = 4;
       <p class="mt-6 text-sm text-text-secondary">
         Inscrições são respostas de participação informadas pelas plataformas, não presenças verificadas nem pessoas únicas. O alcance do site soma usuários ativos de cada mês e também não representa pessoas únicas.
       </p>
+    </div>
+  </section>
+
+  {/* ── Mentoria ── */}
+  <section class="py-10 md:py-14" aria-labelledby="mentorship-title">
+    <div class="mx-auto max-w-6xl px-4">
+      <div class="mb-8 max-w-3xl">
+        <h2 id="mentorship-title" class="mb-3 text-2xl font-extrabold">Mentoria individual e gratuita</h2>
+        <p class="mb-4 text-text-secondary">
+          O programa de mentoria conecta quem quer aprender a mentores voluntários da rede em sessões online individuais. Estes são os resultados públicos do programa.
+        </p>
+        <div class="flex flex-wrap gap-4 text-sm font-semibold">
+          <a href="/participe/mentoria" class="text-link hover:text-link-hover">Agendar uma sessão de mentoria →</a>
+        </div>
+      </div>
+      <div class="grid gap-8 md:grid-cols-2">
+        <div>
+          <h3 class="mb-3 text-xl font-bold">Sessões concluídas por área</h3>
+          <ul class="m-0 list-none p-0">
+            {
+              mentorInsights.areas.length > 0 ? (
+                mentorInsights.areas.map((area) => (
+                  <li class="flex items-center justify-between gap-4 border-b border-border py-2 text-sm">
+                    <span class="text-text-secondary">
+                      {area.area}
+                      <span class="block text-xs">
+                        {area.mentors.toLocaleString("pt-BR")}{" "}
+                        {area.mentors === 1 ? "mentor ativo" : "mentores ativos"}
+                      </span>
+                    </span>
+                    <strong>{area.completed.toLocaleString("pt-BR")}</strong>
+                  </li>
+                ))
+              ) : (
+                <li class="py-2 text-sm text-text-secondary">
+                  Nenhuma área com sessões registradas até agora.
+                </li>
+              )
+            }
+          </ul>
+        </div>
+        <div>
+          <h3 class="mb-3 text-xl font-bold">O programa em números</h3>
+          <ul class="m-0 list-none p-0">
+            <li class="flex items-center justify-between gap-4 border-b border-border py-2 text-sm">
+              <span class="text-text-secondary">Sessões concluídas</span>
+              <strong>{mentorInsights.completed.toLocaleString("pt-BR")}</strong>
+            </li>
+            <li class="flex items-center justify-between gap-4 border-b border-border py-2 text-sm">
+              <span class="text-text-secondary">Mentores ativos</span>
+              <strong>{mentorInsights.activeMentors.toLocaleString("pt-BR")}</strong>
+            </li>
+            {
+              attendanceRate !== null && (
+                <li class="flex items-center justify-between gap-4 border-b border-border py-2 text-sm">
+                  <span class="text-text-secondary">Comparecimento às sessões</span>
+                  <strong>
+                    {attendanceRate.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%
+                  </strong>
+                </li>
+              )
+            }
+          </ul>
+        </div>
+      </div>
+      {
+        attendanceRate !== null && (
+          <p class="mt-6 text-sm text-text-secondary">
+            Comparecimento calculado sobre as sessões concluídas e as ausências registradas no programa; sessões ainda em andamento não entram no cálculo.
+          </p>
+        )
+      }
     </div>
   </section>
 
