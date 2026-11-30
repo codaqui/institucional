@@ -86,6 +86,29 @@ describe('MentorshipController availability', () => {
   });
 });
 
+describe('MentorshipController publication status', () => {
+  const mentorship = { getPublicationStatus: jest.fn() };
+  const controller = new MentorshipController(mentorship as any, {} as any, {} as any);
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('delegates the publication status read to the service with the actor', async () => {
+    mentorship.getPublicationStatus.mockResolvedValue({ latestMutationAt: '2026-11-29T14:00:00.000Z' });
+
+    await expect(controller.getPublicationStatus({ user: admin })).resolves.toEqual({
+      latestMutationAt: '2026-11-29T14:00:00.000Z',
+    });
+    expect(mentorship.getPublicationStatus).toHaveBeenCalledWith(admin);
+  });
+
+  it('declares the publication status route before the parameterized admin routes', () => {
+    const methods = Object.getOwnPropertyNames(MentorshipController.prototype);
+
+    expect(methods.indexOf('getPublicationStatus')).toBeGreaterThan(-1);
+    expect(methods.indexOf('getPublicationStatus')).toBeLessThan(methods.indexOf('updateMentor'));
+  });
+});
+
 describe('AvailabilityRuleDto contracts', () => {
   const metadata: ArgumentMetadata = { type: 'body' };
   const pipe = new ParseArrayPipe({

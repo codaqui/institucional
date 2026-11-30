@@ -64,11 +64,9 @@ export type SupporterSlide =
       tier: Sponsor["tier"];
     };
 
-/** Benefícios já publicados em /empresas, informados nos slides empresariais. */
+/** Mensagem de patrocínio/impacto exibida nos slides empresariais. */
 const SPONSOR_BENEFITS = [
-  "Vitrine na home",
-  "Selo enquanto o apoio estiver ativo",
-  "SortCoins na carteira",
+  "Patrocínio que apoia educação, mentoria e comunidades.",
 ] as const;
 
 /**
