@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-05T02:19:25.175Z",
+  "generatedAt": "2026-11-30T16:16:04.316Z",
   "communities": [
     {
       "id": "campostechpg",
@@ -65,9 +65,7 @@
       "sealStatus": "none",
       "sealEffective": false,
       "sealGrantedAt": null,
-      "sealGrantedById": null,
       "sealValidUntil": null,
-      "sealNotes": null,
       "siteEnabled": false,
       "siteDomain": null,
       "responsible": null
@@ -113,9 +111,7 @@
       "sealStatus": "none",
       "sealEffective": false,
       "sealGrantedAt": null,
-      "sealGrantedById": null,
       "sealValidUntil": null,
-      "sealNotes": null,
       "siteEnabled": false,
       "siteDomain": null,
       "responsible": null
@@ -191,9 +187,7 @@
       "sealStatus": "none",
       "sealEffective": false,
       "sealGrantedAt": null,
-      "sealGrantedById": null,
       "sealValidUntil": null,
-      "sealNotes": null,
       "siteEnabled": false,
       "siteDomain": null,
       "responsible": null
@@ -253,9 +247,7 @@
       "sealStatus": "none",
       "sealEffective": false,
       "sealGrantedAt": null,
-      "sealGrantedById": null,
       "sealValidUntil": null,
-      "sealNotes": null,
       "siteEnabled": true,
       "siteDomain": "devparana.org",
       "responsible": null
@@ -303,9 +295,7 @@
       "sealStatus": "none",
       "sealEffective": false,
       "sealGrantedAt": null,
-      "sealGrantedById": null,
       "sealValidUntil": null,
-      "sealNotes": null,
       "siteEnabled": true,
       "siteDomain": "elasnocodigo.com.br",
       "responsible": null
@@ -350,9 +340,7 @@
       "sealStatus": "none",
       "sealEffective": false,
       "sealGrantedAt": null,
-      "sealGrantedById": null,
       "sealValidUntil": null,
-      "sealNotes": null,
       "siteEnabled": true,
       "siteDomain": "tisocial.org.br",
       "responsible": null
