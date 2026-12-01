@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T18:33:36.762Z",
+  "generatedAt": "2026-12-01T06:46:29.515Z",
   "mentors": [
     {
       "id": "00000000-0000-4000-8000-000000000004",
@@ -53,16 +53,32 @@
           "timeZone": "America/Bahia"
         }
       ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "handle": "ByIvo",
+      "name": "Ivo Batistela",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/5186894?v=4",
+      "areas": [
+        "Como organizar eventos na minha cidade?"
+      ],
+      "focus": "Como organizar eventos na minha cidade?",
+      "availability": []
     }
   ],
   "insights": {
-    "completed": 125,
-    "activeMentors": 3,
+    "completed": 133,
+    "activeMentors": 4,
     "areas": [
       {
         "area": "Backend e .NET",
         "mentors": 1,
         "completed": 52
+      },
+      {
+        "area": "Como organizar eventos na minha cidade?",
+        "mentors": 1,
+        "completed": 8
       },
       {
         "area": "DevOps & Iniciantes",
