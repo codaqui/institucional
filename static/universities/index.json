@@ -1,6 +1,28 @@
 {
-  "generatedAt": "2026-11-11T06:35:43.929Z",
-  "cities": [],
-  "institutions": [],
+  "generatedAt": "2026-12-01T06:51:15.981Z",
+  "cities": [
+    {
+      "id": "ee8cc187-4a34-4692-88a1-003b41cd3cd0",
+      "name": "Maringá",
+      "uf": "PR",
+      "isActive": true,
+      "createdAt": "2026-11-30T17:07:27.754Z",
+      "updatedAt": "2026-11-30T17:07:27.754Z"
+    }
+  ],
+  "institutions": [
+    {
+      "id": "33814e34-aaea-4612-856b-c3fde8736369",
+      "slug": "unicesumar",
+      "name": "UniCesumar",
+      "website": "https://www.unicesumar.edu.br/",
+      "city": {
+        "id": "ee8cc187-4a34-4692-88a1-003b41cd3cd0",
+        "name": "Maringá",
+        "uf": "PR"
+      },
+      "ambassador": null
+    }
+  ],
   "events": []
 }
