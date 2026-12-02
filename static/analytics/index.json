@@ -1,10 +1,10 @@
 {
-  "updatedAt": "2026-12-01T06:52:30.957Z",
-  "latestPeriod": "2026-10",
+  "updatedAt": "2026-12-02T06:51:04.853Z",
+  "latestPeriod": "2026-11",
   "totals": {
-    "screenPageViews": 278594,
-    "activeUsers": 119663,
-    "sessions": 151411,
+    "screenPageViews": 283327,
+    "activeUsers": 121331,
+    "sessions": 153662,
     "peakMonth": "2024-05",
     "peakViews": 22422
   },
@@ -280,78 +280,88 @@
       "sessions": 1980,
       "averageSessionDuration": 160.8,
       "bounceRate": 0.5662
+    },
+    {
+      "period": "2026-11",
+      "screenPageViews": 4733,
+      "activeUsers": 1668,
+      "sessions": 2251,
+      "averageSessionDuration": 151.9,
+      "bounceRate": 0.506
     }
   ],
   "topPages": [
     {
-      "pagePath": "/trilhas/python",
-      "screenPageViews": 779,
-      "activeUsers": 494
+      "pagePath": "/trilhas/python/",
+      "screenPageViews": 730,
+      "activeUsers": 592
     },
     {
-      "pagePath": "/trilhas/python/page-1",
-      "screenPageViews": 550,
-      "activeUsers": 167
+      "pagePath": "/membro/",
+      "screenPageViews": 414,
+      "activeUsers": 96
     },
     {
-      "pagePath": "/trilhas/python/page-2",
-      "screenPageViews": 265,
-      "activeUsers": 79
-    },
-    {
-      "pagePath": "/blog/2026/10/01/10-motivos-python-brasil-2026",
-      "screenPageViews": 236,
+      "pagePath": "/trilhas/python/page-1/",
+      "screenPageViews": 331,
       "activeUsers": 205
     },
     {
-      "pagePath": "/trilhas/python/page-3",
-      "screenPageViews": 204,
-      "activeUsers": 64
+      "pagePath": "/eventos/convite/",
+      "screenPageViews": 303,
+      "activeUsers": 127
     },
     {
-      "pagePath": "/trilhas/python/page-5",
-      "screenPageViews": 127,
-      "activeUsers": 48
+      "pagePath": "/participe/apoiar/",
+      "screenPageViews": 160,
+      "activeUsers": 61
     },
     {
-      "pagePath": "/trilhas/python/",
-      "screenPageViews": 121,
-      "activeUsers": 85
+      "pagePath": "/auth/callback/",
+      "screenPageViews": 147,
+      "activeUsers": 121
     },
     {
-      "pagePath": "/eventos",
-      "screenPageViews": 114,
-      "activeUsers": 47
+      "pagePath": "/eventos/meetup-devpr-gpuava-25-11-26/",
+      "screenPageViews": 146,
+      "activeUsers": 76
+    },
+    {
+      "pagePath": "/eventos/",
+      "screenPageViews": 138,
+      "activeUsers": 88
     }
   ],
   "trafficSources": {
-    "new": 1360,
-    "google": 1146,
-    "(direct)": 618,
-    "returning": 369,
-    "(not set)": 254,
-    "chatgpt.com": 82,
-    "classroom.google.com": 30,
-    "teams.public.onecdn.static.microsoft": 14,
-    "guiadeti.com.br": 17,
-    "aocr.org": 10,
-    "(data not available)": 8,
-    "bing": 14,
-    "devpr.org": 7,
-    "github.com": 4,
-    "ig": 6,
-    "linktree": 3,
-    "wnnkd.com": 2,
-    "agilebrazil.com": 1,
-    "br.search.yahoo.com": 1,
-    "duckduckgo": 1,
-    "facebook.com": 1,
-    "keep.google.com": 1,
-    "l.wl.co": 1,
-    "m.facebook.com": 1,
-    "t.co": 2,
-    "tisocial.org.br": 1,
-    "youtube.com": 1,
-    "elasnocodigo.com.br": 1
+    "new": 1605,
+    "(direct)": 1159,
+    "google": 882,
+    "returning": 517,
+    "(not set)": 148,
+    "aocr.org": 26,
+    "chatgpt.com": 33,
+    "classroom.google.com": 19,
+    "app.clickup.com": 14,
+    "teams.public.onecdn.static.microsoft": 13,
+    "ig": 13,
+    "l.instagram.com": 8,
+    "m.facebook.com": 7,
+    "bing": 6,
+    "github.com": 8,
+    "linktree": 5,
+    "devparana.org": 12,
+    "(data not available)": 4,
+    "facebook.com": 3,
+    "linkedin.com": 3,
+    "outlook.live.com": 5,
+    "mail.google.com": 2,
+    "search.brave.com": 2,
+    "devpr.org": 4,
+    "localhost:4321": 2,
+    "tisocial.org.br": 2,
+    "guiadeti.com.br": 1,
+    "gipkd.com": 1,
+    "lnkd.in": 1,
+    "serpcraft.online": 1
   }
 }
