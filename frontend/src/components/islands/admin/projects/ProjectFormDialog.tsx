@@ -46,6 +46,21 @@ interface ProjectFormDialogProps {
   readonly onSaved: (status: "draft" | "proposed" | null) => Promise<void>;
 }
 
+function formHint(isPublished: boolean, isExtension: boolean): string {
+  if (isPublished) {
+    return "Este projeto já está publicado. As alterações são salvas no mesmo registro, sem mudar o status nem a categoria.";
+  }
+  if (isExtension) {
+    return "Salve o rascunho com nome e entidade. Para propor, preencha todos os campos obrigatórios e designe o mentor principal.";
+  }
+  return "Salve o rascunho com nome e entidade. Para propor, informe o resumo e, se houver, a URL canônica.";
+}
+
+function submitLabel(saving: boolean, isPublished: boolean): string {
+  if (saving) return "Salvando…";
+  return isPublished ? "Salvar alterações" : "Salvar proposta";
+}
+
 export default function ProjectFormDialog({
   open,
   project,
@@ -126,11 +141,7 @@ export default function ProjectFormDialog({
           <Stack spacing={2} sx={{ pt: 1 }}>
             {formError && <Alert severity="error">{formError}</Alert>}
             <Alert severity="info">
-              {isPublished
-                ? "Este projeto já está publicado. As alterações são salvas no mesmo registro, sem mudar o status nem a categoria."
-                : isExtension
-                  ? "Salve o rascunho com nome e entidade. Para propor, preencha todos os campos obrigatórios e designe o mentor principal."
-                  : "Salve o rascunho com nome e entidade. Para propor, informe o resumo e, se houver, a URL canônica."}
+              {formHint(isPublished, isExtension)}
             </Alert>
             <TextField
               label="Categoria"
@@ -531,11 +542,7 @@ export default function ProjectFormDialog({
               void save(isPublished ? null : "proposed");
             }}
           >
-            {saving
-              ? "Salvando…"
-              : isPublished
-                ? "Salvar alterações"
-                : "Salvar proposta"}
+            {submitLabel(saving, isPublished)}
           </Button>
         </DialogActions>
       </form>
