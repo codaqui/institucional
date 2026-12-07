@@ -19,6 +19,7 @@ import DialogTitle from "@mui/material/DialogTitle";
 import FormControl from "@mui/material/FormControl";
 import InputLabel from "@mui/material/InputLabel";
 import MenuItem from "@mui/material/MenuItem";
+import Paper from "@mui/material/Paper";
 import Select from "@mui/material/Select";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
@@ -73,6 +74,10 @@ const SECTION_INDEX: Record<MemberSection, number> = {
   finance: 2,
   account: 3,
 };
+
+// Moldura dos grupos do histórico de apoio. No filtro "Tudo" os três aparecem
+// em sequência, e é a moldura que mostra onde termina um e começa o outro (#688).
+const FINANCE_GROUP_SX = { p: { xs: 2, sm: 3 }, mt: 3 } as const;
 
 function MemberDashboardInner() {
   const { user, ready, isLoggedIn, isAdmin, isFinanceAnalyzer, authFetch } = useAuth();
@@ -588,7 +593,12 @@ function MemberDashboardInner() {
           onChange={selectFinanceTab}
         />
         {(financeTab === "all" || financeTab === "donations") && (
-          <Box component="section" aria-label="Doações">
+          <Paper
+            component="section"
+            variant="outlined"
+            aria-label="Doações avulsas"
+            sx={FINANCE_GROUP_SX}
+          >
             <DonationsTab
               loading={txLoading}
               donations={donations}
@@ -597,10 +607,15 @@ function MemberDashboardInner() {
               limit={donationsLimit}
               onPageChange={setDonationsPage}
             />
-          </Box>
+          </Paper>
         )}
         {(financeTab === "all" || financeTab === "subscriptions") && (
-          <Box component="section" aria-label="Assinaturas">
+          <Paper
+            component="section"
+            variant="outlined"
+            aria-label="Assinaturas recorrentes"
+            sx={FINANCE_GROUP_SX}
+          >
             <SubscriptionsTab
               loading={subsLoading}
               subscriptions={subscriptions}
@@ -610,10 +625,15 @@ function MemberDashboardInner() {
               onPageChange={setSubsPage}
               onCancelClick={setCancelSubId}
             />
-          </Box>
+          </Paper>
         )}
         {(financeTab === "all" || financeTab === "reimbursements") && (
-          <Box component="section" aria-label="Reembolsos">
+          <Paper
+            component="section"
+            variant="outlined"
+            aria-label="Reembolsos"
+            sx={FINANCE_GROUP_SX}
+          >
             {(isAdmin || isFinanceAnalyzer) && (
               <Box sx={{ display: "flex", justifyContent: "flex-end", mb: 2 }}>
                 <Button variant="outlined" size="small" color="secondary" href="/admin/reembolsos">
@@ -629,7 +649,7 @@ function MemberDashboardInner() {
                 setSubmitError("");
               }}
             />
-          </Box>
+          </Paper>
         )}
       </TabPanel>
 

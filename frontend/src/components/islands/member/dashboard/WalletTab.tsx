@@ -54,13 +54,13 @@ function ReimbursementList({
   }
   if (reimbursements.length === 0) {
     return (
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 4 }}>
+      <Typography variant="body2" color="text.secondary">
         Nenhuma solicitação ainda.
       </Typography>
     );
   }
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5, mb: 4 }}>
+    <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
       {reimbursements.map((r) => {
         const sc = reimbursementStatusConfig[r.status];
         return (
@@ -144,7 +144,7 @@ export default function WalletTab({
           gap: 1,
         }}
       >
-        <Typography variant="h6" sx={{ fontWeight: 700 }}>
+        <Typography variant="h6" component="h3" sx={{ fontWeight: 700 }}>
           Minhas Solicitações de Reembolso
         </Typography>
         <Button
