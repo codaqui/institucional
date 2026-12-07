@@ -342,8 +342,14 @@ export function SupportersCarousel({ slides }: { slides: SupporterSlide[] }) {
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
     >
-      <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-2">
-        <div className="flex min-h-16 items-center">
+      {/* Coluna: slide em cima, controles embaixo. Lado a lado, o slide de
+          empresa (mais largo) empurrava os controles para outra linha e as
+          setas mudavam de lugar a cada troca. */}
+      <div className="flex flex-col items-center gap-2">
+        {/* Altura reservada para o slide de empresa, que quebra em várias
+            linhas em tela estreita: sem a reserva os controles sobem e descem
+            conforme o slide. */}
+        <div className="flex min-h-40 w-full items-center justify-center md:min-h-16">
           <div
             role="group"
             aria-roledescription="slide"
@@ -358,7 +364,7 @@ export function SupportersCarousel({ slides }: { slides: SupporterSlide[] }) {
         </div>
 
         {multiple && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
               onClick={() => goManual(index - 1)}
@@ -369,7 +375,10 @@ export function SupportersCarousel({ slides }: { slides: SupporterSlide[] }) {
             </button>
             <span
               aria-hidden="true"
-              className="min-w-10 text-center text-xs text-text-secondary tabular-nums"
+              className="text-center text-xs text-text-secondary tabular-nums"
+              // Largura do maior texto possível ("27 de 27"): com 1 ou 2
+              // dígitos no índice a linha mede o mesmo e as setas não andam.
+              style={{ minWidth: `${String(total).length * 2 + 4}ch` }}
             >
               {index + 1} de {total}
             </span>
@@ -381,7 +390,11 @@ export function SupportersCarousel({ slides }: { slides: SupporterSlide[] }) {
             >
               <ChevronRightIcon fontSize="small" />
             </button>
-            <div role="group" aria-label="Escolher slide" className="flex items-center">
+            <div
+              role="group"
+              aria-label="Escolher slide"
+              className="flex flex-wrap items-center justify-center"
+            >
               {orderedSlides.map((s, i) => (
                 <button
                   key={`${s.kind}-${s.id}`}
