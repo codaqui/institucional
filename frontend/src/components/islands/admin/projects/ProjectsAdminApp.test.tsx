@@ -538,7 +538,121 @@ describe("ProjectsAdminApp", { timeout: 20_000 }, () => {
     });
   });
 
-  it("finalizes an active project with a report instead of offering an invalid edit", async () => {
+  it.each(["active", "finished"] as const)(
+    "edits a published (%s) project by the same ID without sending a status",
+    async (status) => {
+      const published = { ...project, status };
+      mocks.authFetch.mockImplementation(async (path: string) => {
+        if (path.startsWith("/projects?")) return listResponse([published]);
+        if (path.startsWith("/entities?")) return listResponse([entity]);
+        return jsonResponse(published);
+      });
+      const user = userEvent.setup();
+      renderWithMui(<ProjectsAdminApp />);
+
+      await user.click(await screen.findByRole("button", { name: "Editar" }));
+      expect(
+        screen.queryByRole("button", { name: "Salvar rascunho" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Salvar proposta" }),
+      ).not.toBeInTheDocument();
+      const name = screen.getByRole("textbox", { name: "Nome" });
+      await user.clear(name);
+      await user.type(name, "Projeto renomeado");
+      await user.click(
+        screen.getByRole("button", { name: "Salvar alterações" }),
+      );
+
+      await waitFor(() =>
+        expect(call(`/projects/${project.id}`, "PATCH")).toBeDefined(),
+      );
+      expect(call("/projects", "POST")).toBeUndefined();
+      const payload = JSON.parse(
+        String(call(`/projects/${project.id}`, "PATCH")?.[1]?.body),
+      );
+      expect(payload).toMatchObject({
+        name: "Projeto renomeado",
+        category: "extension",
+        mentorMemberId: project.mentor.id,
+      });
+      expect(payload).not.toHaveProperty("status");
+      expect(await screen.findByText(/Alterações salvas\./)).toHaveTextContent(
+        /próxima sincronização do snapshot \(manual ou diária\)/,
+      );
+    },
+  );
+
+  it("edits an active open source project preserving its canonical URL", async () => {
+    const published = { ...openSourceProject, status: "active" };
+    mocks.authFetch.mockImplementation(async (path: string) => {
+      if (path.startsWith("/projects?")) return listResponse([published]);
+      if (path.startsWith("/entities?")) return listResponse([entity]);
+      return jsonResponse(published);
+    });
+    const user = userEvent.setup();
+    renderWithMui(<ProjectsAdminApp />);
+
+    await user.click(await screen.findByRole("button", { name: "Editar" }));
+    expect(
+      await screen.findByRole("combobox", { name: "Categoria" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    const summary = screen.getByLabelText(/Resumo/);
+    await user.clear(summary);
+    await user.type(summary, "Resumo corrigido");
+    await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+
+    await waitFor(() =>
+      expect(call(`/projects/${openSourceProject.id}`, "PATCH")).toBeDefined(),
+    );
+    expect(call("/projects", "POST")).toBeUndefined();
+    const payload = JSON.parse(
+      String(call(`/projects/${openSourceProject.id}`, "PATCH")?.[1]?.body),
+    );
+    expect(payload).toMatchObject({
+      category: "open_source",
+      summary: "Resumo corrigido",
+      canonicalUrl: openSourceProject.canonicalUrl,
+    });
+    expect(payload).not.toHaveProperty("status");
+  });
+
+  it("keeps the publication rules when editing a published project", async () => {
+    const published = { ...openSourceProject, status: "active" };
+    mocks.authFetch.mockImplementation(async (path: string) => {
+      if (path.startsWith("/projects?")) return listResponse([published]);
+      if (path.startsWith("/entities?")) return listResponse([entity]);
+      return jsonResponse(published);
+    });
+    const user = userEvent.setup();
+    renderWithMui(<ProjectsAdminApp />);
+
+    await user.click(await screen.findByRole("button", { name: "Editar" }));
+    await user.clear(screen.getByLabelText(/Resumo/));
+    await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+
+    expect(await screen.findByText(/Informe o resumo\./)).toBeInTheDocument();
+    expect(
+      call(`/projects/${openSourceProject.id}`, "PATCH"),
+    ).toBeUndefined();
+  });
+
+  it("does not offer editing for a canceled project", async () => {
+    mocks.authFetch.mockImplementation(async (path: string) => {
+      if (path.startsWith("/projects?")) {
+        return listResponse([{ ...project, status: "canceled" }]);
+      }
+      return listResponse([entity]);
+    });
+    renderWithMui(<ProjectsAdminApp />);
+
+    await screen.findByText("Projeto sintético");
+    expect(
+      screen.queryByRole("button", { name: "Editar" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("finalizes an active project with a report", async () => {
     mocks.authFetch.mockImplementation(
       async (path: string, init?: RequestInit) => {
         if (path.startsWith("/projects?")) {
@@ -553,13 +667,7 @@ describe("ProjectsAdminApp", { timeout: 20_000 }, () => {
     const user = userEvent.setup();
     renderWithMui(<ProjectsAdminApp />);
 
-    expect(
-      await screen.findByRole("button", { name: "Finalizar" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Editar" }),
-    ).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Finalizar" }));
+    await user.click(await screen.findByRole("button", { name: "Finalizar" }));
     await user.type(
       screen.getByLabelText(/URL do relatório/),
       "https://github.com/codaqui/institucional/discussions/42",
