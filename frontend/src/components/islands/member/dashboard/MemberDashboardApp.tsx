@@ -32,6 +32,7 @@ import MuiIslandProvider from "../../MuiIslandProvider";
 import PageContainer from "../../admin/ui/PageContainer";
 import TabPanel from "../../admin/ui/TabPanel";
 import ModalConfirm from "../../admin/ui/ModalConfirm";
+import PixKeyField from "../../PixKeyField";
 import FilterChipGroup from "../../ui/FilterChipGroup";
 import { useAuth } from "../../../../lib/use-auth";
 import { API_URL } from "../../../../lib/config";
@@ -41,6 +42,8 @@ import {
 } from "../../../../lib/member-navigation";
 import type { MemberSection } from "../../../../lib/member-navigation";
 import { formatBRL, parseBrlInput } from "../../../../lib/transaction";
+import { extractErrorMessage } from "../../../../lib/auth-fetch-helpers";
+import { looksLikePixKey, PIX_KEY_ERROR } from "../../../../lib/pix-key";
 import type { CommunityBalance } from "../../../../lib/transaction";
 import { MemberProfileCard } from "./MemberHeader";
 import OverviewTab from "./OverviewTab";
@@ -98,6 +101,7 @@ function MemberDashboardInner() {
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
   const [receiptUrl, setReceiptUrl] = useState("");
+  const [pixKey, setPixKey] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [navigationReady, setNavigationReady] = useState(false);
@@ -377,6 +381,10 @@ function MemberDashboardInner() {
         setSubmitError("Informe um valor válido maior que zero.");
         return;
       }
+      if (!looksLikePixKey(pixKey)) {
+        setSubmitError(PIX_KEY_ERROR);
+        return;
+      }
       const res = await authFetch("/reimbursements", {
         method: "POST",
         body: JSON.stringify({
@@ -384,11 +392,12 @@ function MemberDashboardInner() {
           amount: parsedAmount,
           description,
           receiptUrl,
+          pixKey: pixKey.trim(),
         }),
       });
       if (!res.ok) {
-        const data = await res.json();
-        setSubmitError(data.message ?? "Erro ao enviar solicitação.");
+        // A recusa do backend (chave com dígito errado, por exemplo) vem como lista.
+        setSubmitError(await extractErrorMessage(res, "Erro ao enviar solicitação."));
         return;
       }
       setReimbDialog(false);
@@ -396,6 +405,7 @@ function MemberDashboardInner() {
       setAmount("");
       setDescription("");
       setReceiptUrl("");
+      setPixKey("");
       fetchReimbursements();
     } catch {
       setSubmitError("Erro inesperado.");
@@ -727,6 +737,8 @@ function MemberDashboardInner() {
               helperText="Use um link público para que a equipe financeira possa verificar."
             />
 
+            <PixKeyField value={pixKey} onChange={setPixKey} />
+
             {submitError && <Alert severity="error">{submitError}</Alert>}
           </Box>
         </DialogContent>
@@ -737,7 +749,12 @@ function MemberDashboardInner() {
           <Button
             variant="contained"
             disabled={
-              !accountId || !amount || !description.trim() || !receiptUrl.trim() || submitting
+              !accountId ||
+              !amount ||
+              !description.trim() ||
+              !receiptUrl.trim() ||
+              !pixKey.trim() ||
+              submitting
             }
             onClick={handleSubmitReimbursement}
             startIcon={submitting ? <CircularProgress size={16} color="inherit" /> : <ReceiptLongIcon />}
