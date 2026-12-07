@@ -11,11 +11,12 @@ describe("looksLikePixKey", () => {
     "11.222.333/0001-81",
     "123e4567-e89b-42d3-a456-426614174000",
     "  maria@exemplo.example  ",
+    "maria@contas.exemplo.example",
   ])("deixa passar %j", (key) => {
     expect(looksLikePixKey(key)).toBe(true);
   });
 
-  it.each(["", "   ", "minha chave", "maria@", "90000-0000", "123e4567-e89b", `${"a".repeat(70)}@exemplo.example`])(
+  it.each(["", "   ", "minha chave", "maria@", "maria@exemplo", "maria@exemplo..example", "maria@.example", "maria@exemplo.", "90000-0000", "123e4567-e89b", `${"a".repeat(70)}@exemplo.example`])(
     "barra %j",
     (key) => {
       expect(looksLikePixKey(key)).toBe(false);

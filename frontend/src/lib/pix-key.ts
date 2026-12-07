@@ -10,7 +10,8 @@ export const PIX_KEY_HINT =
 export const PIX_KEY_ERROR =
   "Informe uma chave PIX válida: e-mail, telefone com DDD, CPF, CNPJ ou chave aleatória.";
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// O domínio é lido rótulo a rótulo (sem ponto dentro), então a busca não tem para onde retroceder.
+const EMAIL_RE = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/;
 const RANDOM_KEY_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 // Telefone, CPF ou CNPJ: de 10 a 14 dígitos depois de tirar a pontuação.
 const DIGITS_RE = /^\+?\d{10,14}$/;
