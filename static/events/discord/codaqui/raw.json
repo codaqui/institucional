@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-07T13:01:00.801Z",
+  "generatedAt": "2026-12-07T14:01:04.763Z",
   "events": [
     {
       "id": "1338983526858494053",
       "title": "Reunião Geral da Associação",
       "summary": "Discussão de temas juridicos e financeiros da Associação Codaqui e suas comunidades. As pautas das reuniões estão disponíveis aqui: https://github.com/orgs/codaqui/discussions/categories/reuni%C3%B5es",
-      "startAt": "2026-12-07T21:30:00+00:00",
+      "startAt": "2027-01-18T21:30:00+00:00",
       "timezone": "America/Sao_Paulo",
       "platform": "Discord",
       "host": "Comunidade Codaqui",
