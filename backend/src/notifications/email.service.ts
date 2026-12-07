@@ -66,11 +66,11 @@ export {
 export const EMAIL_LOG_RETENTION_DAYS = 365;
 
 /** Supressões que bloqueiam também o e-mail transacional (ADR 018). */
-const TRANSACTIONAL_SUPPRESSION_SOURCES = [
+const TRANSACTIONAL_SUPPRESSION_SOURCES = new Set<string>([
   'admin',
   'complaint',
   'bounce_manual',
-];
+]);
 const SUPPRESSED_ERROR = 'SUPPRESSED';
 
 export interface EmailTemplateContext {
@@ -353,7 +353,7 @@ export class EmailService {
       .findOneBy({ emailNormalized: to.trim().toLowerCase() });
     if (
       suppression &&
-      TRANSACTIONAL_SUPPRESSION_SOURCES.includes(suppression.source)
+      TRANSACTIONAL_SUPPRESSION_SOURCES.has(suppression.source)
     ) {
       return this.emailLogRepo.save(
         this.emailLogRepo.create({

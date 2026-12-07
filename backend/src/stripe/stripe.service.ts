@@ -848,22 +848,29 @@ export class StripeService {
         ...(startingAfter ? { starting_after: startingAfter } : {}),
       });
       for (const subscription of page.data) {
-        try {
-          await this.trackSubscription(subscription);
-          const invoice = subscription.latest_invoice;
-          if (invoice && typeof invoice !== 'string') {
-            await this.notifyPaymentFailed(subscription, invoice);
-          }
-        } catch (error: unknown) {
-          const message =
-            error instanceof Error ? error.message : 'Erro desconhecido';
-          this.logger.error(
-            `Falha ao conciliar assinatura ${subscription.id}: ${message}`,
-          );
-        }
+        await this.reconcileSubscription(subscription); // NOSONAR -- uma assinatura por vez, para não estourar o limite de requisições da Stripe.
       }
       startingAfter = page.has_more ? page.data.at(-1)?.id : undefined;
     } while (startingAfter);
+  }
+
+  /** Concilia uma assinatura. Erro vai para o log e não para o cron. */
+  private async reconcileSubscription(
+    subscription: Stripe.Subscription,
+  ): Promise<void> {
+    try {
+      await this.trackSubscription(subscription);
+      const invoice = subscription.latest_invoice;
+      if (invoice && typeof invoice !== 'string') {
+        await this.notifyPaymentFailed(subscription, invoice);
+      }
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error ? error.message : 'Erro desconhecido';
+      this.logger.error(
+        `Falha ao conciliar assinatura ${subscription.id}: ${message}`,
+      );
+    }
   }
 
   /**

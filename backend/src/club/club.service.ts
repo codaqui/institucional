@@ -317,9 +317,10 @@ export class ClubService {
 
   /**
    * Congela os SortCoins de quem está há mais de 3 dias em `past_due`. Roda
-   * todo dia e congela de novo quem já estava congelado (`freezeCoin` não muda
-   * nada nesse caso): se outra assinatura do mesmo membro voltar a `active` e
-   * descongelar a carteira, a inadimplência desta volta a valer no dia seguinte.
+   * uma vez por dia e congela de novo quem já estava congelado (`freezeCoin`
+   * não muda nada nesse caso): se outra assinatura do mesmo membro voltar a
+   * `active` e descongelar a carteira, a inadimplência desta volta a valer no
+   * dia seguinte.
    */
   @Cron('10 3 * * *') // 03:10 UTC, depois do congelamento das empresas
   async freezePastDueSubscriptions(now = new Date()): Promise<void> {
@@ -330,19 +331,27 @@ export class ClubService {
       where: { status: 'past_due', statusChangedAt: LessThan(threshold) },
     });
     for (const tracking of overdue) {
-      try {
-        await this.freezeCoin(tracking.memberId);
-        if (!tracking.frozenAt) {
-          tracking.frozenAt = now;
-          await this.subscriptionTrackingRepo.save(tracking);
-        }
-      } catch (error: unknown) {
-        const message =
-          error instanceof Error ? error.message : 'Erro desconhecido';
-        this.logger.error(
-          `Falha ao congelar SortCoins da assinatura ${tracking.stripeSubscriptionId}: ${message}`,
-        );
+      await this.freezeOverdue(tracking, now); // NOSONAR -- uma carteira por vez; cada uma trava a própria linha.
+    }
+  }
+
+  /** Congela uma assinatura vencida. Erro vai para o log e não para o cron. */
+  private async freezeOverdue(
+    tracking: MemberSubscriptionTracking,
+    now: Date,
+  ): Promise<void> {
+    try {
+      await this.freezeCoin(tracking.memberId);
+      if (!tracking.frozenAt) {
+        tracking.frozenAt = now;
+        await this.subscriptionTrackingRepo.save(tracking);
       }
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error ? error.message : 'Erro desconhecido';
+      this.logger.error(
+        `Falha ao congelar SortCoins da assinatura ${tracking.stripeSubscriptionId}: ${message}`,
+      );
     }
   }
 
