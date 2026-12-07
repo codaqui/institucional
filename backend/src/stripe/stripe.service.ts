@@ -841,17 +841,22 @@ export class StripeService {
   async reconcilePastDueSubscriptions(): Promise<void> {
     let startingAfter: string | undefined;
     do {
-      const page = await this.stripe.subscriptions.list({
-        status: 'past_due',
-        limit: 100,
-        expand: ['data.latest_invoice'],
-        ...(startingAfter ? { starting_after: startingAfter } : {}),
-      });
+      const page = await this.listPastDueSubscriptions(startingAfter); // NOSONAR -- cada página depende do cursor da anterior.
       for (const subscription of page.data) {
         await this.reconcileSubscription(subscription); // NOSONAR -- uma assinatura por vez, para não estourar o limite de requisições da Stripe.
       }
       startingAfter = page.has_more ? page.data.at(-1)?.id : undefined;
     } while (startingAfter);
+  }
+
+  /** Uma página das assinaturas `past_due`, com a última fatura expandida. */
+  private listPastDueSubscriptions(startingAfter?: string) {
+    return this.stripe.subscriptions.list({
+      status: 'past_due',
+      limit: 100,
+      expand: ['data.latest_invoice'],
+      ...(startingAfter ? { starting_after: startingAfter } : {}),
+    });
   }
 
   /** Concilia uma assinatura. Erro vai para o log e não para o cron. */
