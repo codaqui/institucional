@@ -1,7 +1,9 @@
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { MoreThanOrEqual } from 'typeorm';
 import { AvailabilityService } from './availability.service';
 import type { JwtPayload } from '../auth/jwt.strategy';
 import { MentorAvailability } from './entities/mentor-availability.entity';
+import { MentorAvailabilityException } from './entities/mentor-availability-exception.entity';
 import { MentorProfile } from './entities/mentor-profile.entity';
 import { MentorshipSession } from './entities/mentorship-session.entity';
 
@@ -23,8 +25,10 @@ describe('AvailabilityService', () => {
   let profileRepo: Record<string, jest.Mock>;
   let emailService: Record<string, jest.Mock>;
   let memberRepo: Record<string, jest.Mock>;
+  let exceptionRepo: Record<string, jest.Mock>;
 
   beforeEach(() => {
+    exceptionRepo = { find: jest.fn().mockResolvedValue([]) };
     profileRepo = {
       findOneBy: jest.fn().mockResolvedValue({ id: 'mentor-1', memberId: mentorActor.sub, active: true }),
       findOne: jest.fn().mockResolvedValue({ id: 'mentor-1', memberId: mentorActor.sub, active: true }),
@@ -45,6 +49,12 @@ describe('AvailabilityService', () => {
       delete: jest.fn().mockResolvedValue({ affected: 1 }),
       manager: { transaction: jest.fn((callback) => callback(txManager)) },
     };
+    const reservationRepository = (entity: unknown) => {
+      if (entity === MentorAvailability) return availabilityRepo;
+      return entity === MentorAvailabilityException
+        ? exceptionRepo
+        : sessionRepo;
+    };
     sessionRepo = {
       findOne: jest.fn().mockResolvedValue(null),
       find: jest.fn().mockResolvedValue([]),
@@ -52,13 +62,13 @@ describe('AvailabilityService', () => {
       save: jest.fn((value) => Promise.resolve({ id: 'session-1', ...value })),
       manager: {
         transaction: jest.fn((callback) => callback({
-          getRepository: (entity: unknown) => entity === MentorAvailability ? availabilityRepo : sessionRepo,
+          getRepository: reservationRepository,
         })),
       },
     };
     memberRepo = { findOneBy: jest.fn().mockResolvedValue({ id: mentorActor.sub, name: 'Ana Mentor', email: 'mentor@example.test' }) };
     emailService = { sendTemplate: jest.fn().mockResolvedValue({ status: 'sent' }) };
-    service = new AvailabilityService(availabilityRepo as any, sessionRepo as any, profileRepo as any, emailService as any, memberRepo as any);
+    service = new AvailabilityService(availabilityRepo as any, sessionRepo as any, profileRepo as any, emailService as any, memberRepo as any, exceptionRepo as any);
   });
 
   it('rejects invalid rules and overlaps only between the replacement rules', async () => {
@@ -285,5 +295,107 @@ describe('AvailabilityService', () => {
       mentorId: 'mentor-1', scheduledAt, durationMin: 60,
       menteeName: 'Ana', menteeEmail: 'ana@example.test', topicTags: ['DevOps'], guestConsentAt: new Date(),
     })).rejects.toThrow(ConflictException);
+  });
+
+  describe('date exceptions', () => {
+    const mondayRule = {
+      id: 'availability-1',
+      mentorId: 'mentor-1',
+      weekday: 1,
+      startTime: '19:00',
+      endTime: '20:00',
+      timeZone: 'America/Sao_Paulo',
+    };
+    const exception = (
+      startDate: string,
+      startTime: string | null = null,
+      endTime: string | null = null,
+    ) => ({
+      id: `exception-${startDate}`,
+      mentorId: 'mentor-1',
+      startDate,
+      endDate: startDate,
+      startTime,
+      endTime,
+      timeZone: 'America/Sao_Paulo',
+      reason: 'Motivo que não sai daqui',
+    });
+    const reservation = () => ({
+      mentorId: 'mentor-1',
+      scheduledAt: nextMonday(),
+      durationMin: 60,
+      menteeName: 'Ana',
+      menteeEmail: 'ana@example.test',
+      topicTags: ['DevOps'],
+      guestConsentAt: new Date(),
+    });
+
+    it('stops offering the slots an exception covers and keeps the weekly rule', async () => {
+      availabilityRepo.find.mockResolvedValue([mondayRule]);
+      exceptionRepo.find.mockResolvedValue([
+        exception('2026-11-23'), // feriado: o dia inteiro
+        exception('2026-11-30', '19:30', '21:00'), // evento que pega metade do horário
+        exception('2026-12-07', '20:00', '21:00'), // começa quando o horário termina
+      ]);
+
+      const slots = await service.listAvailability(
+        'mentor-1',
+        new Date('2026-11-15T23:30:00Z'),
+      );
+
+      expect(slots.map((slot) => slot.scheduledAt)).toEqual([
+        '2026-11-16T19:00',
+        '2026-12-07T19:00',
+      ]);
+      expect(JSON.stringify(slots)).not.toContain('Motivo');
+      expect(exceptionRepo.find).toHaveBeenCalledWith({
+        where: { mentorId: 'mentor-1', endDate: MoreThanOrEqual('2026-11-14') },
+      });
+      expect(availabilityRepo.delete).not.toHaveBeenCalled();
+      expect(availabilityRepo.save).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a full-day exception', null, null],
+      ['a partial window over the slot', '22:30', '23:30'],
+    ])(
+      'rejects a reservation inside %s without saving or notifying',
+      async (_case, startTime, endTime) => {
+        const input = reservation();
+        exceptionRepo.find.mockResolvedValue([
+          exception(input.scheduledAt.slice(0, 10), startTime, endTime),
+        ]);
+
+        await expect(service.reserveSlot(input)).rejects.toThrow(
+          new ConflictException('Este horário não está disponível.'),
+        );
+
+        expect(sessionRepo.save).not.toHaveBeenCalled();
+        expect(emailService.sendTemplate).not.toHaveBeenCalled();
+      },
+    );
+
+    it('reads the exceptions only after locking the rule of the slot', async () => {
+      await service.reserveSlot(reservation());
+
+      const [ruleLock] = availabilityRepo.findOne.mock.invocationCallOrder;
+      const [exceptionRead] = exceptionRepo.find.mock.invocationCallOrder;
+      const [save] = sessionRepo.save.mock.invocationCallOrder;
+      expect(ruleLock).toBeLessThan(exceptionRead);
+      expect(exceptionRead).toBeLessThan(save);
+    });
+
+    it('accepts a reservation next to an exception that does not touch the slot', async () => {
+      const input = reservation();
+      const day = input.scheduledAt.slice(0, 10);
+      exceptionRepo.find.mockResolvedValue([
+        exception(day, '20:00', '22:00'),
+        exception(day, '23:00', '23:30'),
+      ]);
+
+      await expect(service.reserveSlot(input)).resolves.toMatchObject({
+        status: 'requested',
+      });
+    });
   });
 });

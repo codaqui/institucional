@@ -67,6 +67,14 @@ A reserva executa uma transação PostgreSQL:
 
 A unique `(mentorId,scheduledAt)` é a segunda defesa e vira 409. Conflito não cria sessão nem dispara e-mail. Remarcação é cancelar e reservar novamente.
 
+### Indisponibilidades por data (#690)
+
+A tabela `mentor_availability_exceptions` (migration 060) guarda bloqueios por data: um dia ou um intervalo, o dia inteiro ou uma janela `HH:mm` repetida em cada dia, no fuso IANA da própria exceção, com motivo opcional. A exceção passa por cima das regras semanais sem apagá-las: `listAvailability` deixa de oferecer os slots que ela toca e `reserveSlot` os recusa com 409. O dia inteiro vai da meia-noite local do primeiro dia à meia-noite seguinte ao último, então os dias de 23 h e de 25 h do horário de verão entram inteiros.
+
+Gravar uma exceção bloqueia a linha do perfil e depois as regras do mentor, na mesma ordem da substituição de disponibilidade. A reserva bloqueia a regra do horário e só então lê as exceções. Com isso as duas operações ficam em fila: se a reserva termina antes, a exceção a conta em `scheduledSessions`; se espera, é recusada. Sessão já marcada nunca é cancelada pela exceção: o painel avisa o mentor de quantas existem no período, e cancelar continua sendo decisão dele.
+
+O motivo só sai em `GET /mentorship/availability/exceptions/mine` e na exportação de Meus dados. A rota pública de horários e o snapshot não recebem exceção nem motivo.
+
 ## Sessões, notificações e horas
 
 Os estados são `requested`, `confirmed`, `completed`, `canceled` e `no_show`.

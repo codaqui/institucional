@@ -1,10 +1,11 @@
-import { Body, Controller, Get, Param, ParseArrayPipe, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseArrayPipe, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
 import type { JwtPayload } from '../auth/jwt.strategy';
-import { AvailabilityRuleDto, AssignMenteeDto, CancelSessionDto, ConfirmSessionDto, ListMentorsQueryDto, ListSessionsQueryDto, MemberOptionsQueryDto, MentorApplicationDto, RateSessionDto, ReserveSlotDto, UpdateMentorAdminDto, UpdateMentorProfileDto } from './dto/mentorship.dto';
+import { AvailabilityExceptionDto, AvailabilityRuleDto, AssignMenteeDto, CancelSessionDto, ConfirmSessionDto, ListMentorsQueryDto, ListSessionsQueryDto, MemberOptionsQueryDto, MentorApplicationDto, RateSessionDto, ReserveSlotDto, UpdateMentorAdminDto, UpdateMentorProfileDto } from './dto/mentorship.dto';
 import { AvailabilityService } from './availability.service';
+import { AvailabilityExceptionsService } from './availability-exceptions.service';
 import { MentorshipService } from './mentorship.service';
 import { SessionsService } from './sessions.service';
 
@@ -15,6 +16,7 @@ export class MentorshipController {
     private readonly mentorship: MentorshipService,
     private readonly availability: AvailabilityService,
     private readonly sessions: SessionsService,
+    private readonly availabilityExceptions: AvailabilityExceptionsService,
   ) {}
 
   @Get('public')
@@ -56,6 +58,47 @@ export class MentorshipController {
   @ApiBearerAuth('jwt')
   listMyAvailability(@Req() req: { user: JwtPayload }) {
     return this.availability.listMyAvailability(req.user);
+  }
+
+  // Indisponibilidades pontuais: só o próprio mentor lê e grava. A rota
+  // pública abaixo devolve apenas os horários livres, sem exceção nem motivo.
+  @Get('availability/exceptions/mine')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('jwt')
+  listMyAvailabilityExceptions(@Req() req: { user: JwtPayload }) {
+    return this.availabilityExceptions.listMine(req.user);
+  }
+
+  @Post('availability/exceptions')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('jwt')
+  createAvailabilityException(
+    @Body() dto: AvailabilityExceptionDto,
+    @Req() req: { user: JwtPayload },
+  ) {
+    return this.availabilityExceptions.create(dto, req.user);
+  }
+
+  @Put('availability/exceptions/:id')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('jwt')
+  updateAvailabilityException(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AvailabilityExceptionDto,
+    @Req() req: { user: JwtPayload },
+  ) {
+    return this.availabilityExceptions.update(id, dto, req.user);
+  }
+
+  @Delete('availability/exceptions/:id')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('jwt')
+  @HttpCode(204)
+  removeAvailabilityException(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: { user: JwtPayload },
+  ) {
+    return this.availabilityExceptions.remove(id, req.user);
   }
 
   @Get('availability')
