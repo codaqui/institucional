@@ -162,7 +162,8 @@ export function markdownLiteToHtml(text: string): string {
   return parseMarkdownLite(text)
     .map((block) => {
       if (block.kind === "list") {
-        return `<ul>${block.items.map((item) => `<li>${inlineToHtml(item)}</li>`).join("")}</ul>`;
+        const items = block.items.map((item) => `<li>${inlineToHtml(item)}</li>`);
+        return `<ul>${items.join("")}</ul>`;
       }
       if (block.kind === "heading") {
         const tag = `h${block.level + 1}`;
