@@ -390,10 +390,9 @@ export function SupportersCarousel({ slides }: { slides: SupporterSlide[] }) {
             >
               <ChevronRightIcon fontSize="small" />
             </button>
-            <div
-              role="group"
+            <fieldset
               aria-label="Escolher slide"
-              className="flex flex-wrap items-center justify-center"
+              className="m-0 flex min-w-0 flex-wrap items-center justify-center border-0 p-0"
             >
               {orderedSlides.map((s, i) => (
                 <button
@@ -414,7 +413,7 @@ export function SupportersCarousel({ slides }: { slides: SupporterSlide[] }) {
                   />
                 </button>
               ))}
-            </div>
+            </fieldset>
           </div>
         )}
       </div>
