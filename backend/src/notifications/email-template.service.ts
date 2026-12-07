@@ -110,6 +110,9 @@ export class EmailTemplateService {
       sessionUrl: ctx.sessionUrl ?? '',
       calendarUrl: ctx.calendarUrl ?? '',
       menteeName: ctx.menteeName ?? '',
+      subscriptionName: ctx.subscriptionName ?? '',
+      paymentAmount: ctx.paymentAmount ?? '',
+      subscriptionsUrl: `${this.frontendUrl}/membro?section=finance&tab=subscriptions`,
     };
   }
 

@@ -11,7 +11,11 @@ import {
   EMAIL_TEMPLATE_REGISTRATION_CONFIRMATION,
 } from './email.service';
 import { EmailTemplateService } from './email-template.service';
-import { EMAIL_TEMPLATE_CERTIFICATE_PENDING } from './default-templates';
+import type { EmailMessage } from './email.provider';
+import {
+  EMAIL_TEMPLATE_CERTIFICATE_PENDING,
+  EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED,
+} from './default-templates';
 import { EmailStatus } from './entities/email-log.entity';
 
 const uuid = (n: number) =>
@@ -45,6 +49,7 @@ const makeContext = () => ({
 describe('EmailService', () => {
   let service: EmailService;
   let emailLogRepo: Record<string, jest.Mock>;
+  let suppressionRepo: { findOneBy: jest.Mock };
   let eventRepo: Record<string, jest.Mock>;
   let activationRepo: Record<string, jest.Mock>;
   let registrationRepo: Record<string, jest.Mock>;
@@ -63,15 +68,20 @@ describe('EmailService', () => {
     dataSource = {
       createQueryRunner: jest.fn().mockReturnValue(queryRunner),
     };
+    suppressionRepo = { findOneBy: jest.fn().mockResolvedValue(null) };
     emailLogRepo = {
       create: jest.fn((d) => ({ ...d })),
       save: jest.fn((l) => Promise.resolve({ id: uuid(80), ...l })),
       find: jest.fn().mockResolvedValue([]),
       findOneBy: jest.fn(),
+      exists: jest.fn().mockResolvedValue(false),
       findAndCount: jest.fn().mockResolvedValue([[], 0]),
       delete: jest.fn().mockResolvedValue({ affected: 1 }),
       createQueryBuilder: jest.fn(),
-      manager: { connection: dataSource },
+      manager: {
+        connection: dataSource,
+        getRepository: jest.fn(() => suppressionRepo),
+      },
     };
     eventRepo = {
       findOneBy: jest.fn().mockResolvedValue(makeEvent()),
@@ -429,7 +439,119 @@ describe('EmailService', () => {
     });
   });
 
+  describe('sendTemplateOnce', () => {
+    const paymentContext = {
+      attendeeName: 'Maria Exemplo',
+      eventTitle: 'Assinatura Codaqui',
+      eventStartAt: new Date('2026-12-07T12:00:00Z'),
+      eventTimeZone: 'America/Sao_Paulo',
+      subscriptionName: 'assinatura mensal (Tesouro Codaqui)',
+      paymentAmount: 'R$ 25,00',
+    };
+
+    it('envia o aviso de pagamento com valor, assinatura e link das assinaturas', async () => {
+      const log = await service.sendTemplateOnce(
+        EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED,
+        'maria@exemplo.example',
+        paymentContext,
+        'in_exemplo1',
+      );
+
+      expect(emailLogRepo.exists).toHaveBeenCalledWith({
+        where: [
+          {
+            template: EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED,
+            registrationId: 'in_exemplo1',
+            status: EmailStatus.SENT,
+          },
+          {
+            template: EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED,
+            registrationId: 'in_exemplo1',
+            error: 'SUPPRESSED',
+          },
+        ],
+      });
+      const [sentMessage] = provider.send.mock.lastCall as [EmailMessage];
+      expect(sentMessage.subject).toBe(
+        'Pagamento pendente na sua assinatura Codaqui',
+      );
+      expect(sentMessage.text).toContain('R$ 25,00');
+      expect(sentMessage.text).toContain('assinatura mensal (Tesouro Codaqui)');
+      expect(sentMessage.html).toContain(
+        'http://localhost:3000/membro?section=finance&amp;tab=subscriptions',
+      );
+      expect(log).toMatchObject({
+        registrationId: 'in_exemplo1',
+        status: EmailStatus.SENT,
+      });
+    });
+
+    it('não envia para supressão transacional e registra SKIPPED', async () => {
+      suppressionRepo.findOneBy.mockResolvedValue({ source: 'complaint' });
+
+      const log = await service.sendTemplateOnce(
+        EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED,
+        ' Maria@Exemplo.example ',
+        paymentContext,
+        'in_exemplo1',
+      );
+
+      expect(suppressionRepo.findOneBy).toHaveBeenCalledWith({
+        emailNormalized: 'maria@exemplo.example',
+      });
+      expect(provider.send).not.toHaveBeenCalled();
+      expect(log).toMatchObject({
+        status: EmailStatus.SKIPPED,
+        error: 'SUPPRESSED',
+        registrationId: 'in_exemplo1',
+      });
+    });
+
+    it('descadastro de campanha não bloqueia o aviso transacional', async () => {
+      suppressionRepo.findOneBy.mockResolvedValue({ source: 'unsubscribe' });
+
+      await service.sendTemplateOnce(
+        EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED,
+        'maria@exemplo.example',
+        paymentContext,
+        'in_exemplo1',
+      );
+
+      expect(provider.send).toHaveBeenCalledTimes(1);
+    });
+
+    it('não envia de novo quando a mesma referência já foi enviada ou suprimida', async () => {
+      emailLogRepo.exists.mockResolvedValue(true);
+
+      const log = await service.sendTemplateOnce(
+        EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED,
+        'maria@exemplo.example',
+        paymentContext,
+        'in_exemplo1',
+      );
+
+      expect(log).toBeNull();
+      expect(provider.send).not.toHaveBeenCalled();
+      expect(emailLogRepo.save).not.toHaveBeenCalled();
+    });
+  });
+
   describe('resend', () => {
+    it('recusa reenviar o aviso de pagamento, que não tem inscrição', async () => {
+      emailLogRepo.findOneBy.mockResolvedValue({
+        id: uuid(80),
+        to: 'maria@exemplo.example',
+        template: EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED,
+        registrationId: 'in_exemplo1',
+        status: EmailStatus.FAILED,
+      });
+
+      await expect(service.resend(uuid(80))).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(registrationRepo.findOneBy).not.toHaveBeenCalled();
+    });
+
     it('atualiza o MESMO log (não cria novo) e marca sent', async () => {
       const existing = {
         id: uuid(80),

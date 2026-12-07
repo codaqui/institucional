@@ -8,6 +8,7 @@ import {
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Like, Repository } from 'typeorm';
 import { randomUUID } from 'node:crypto';
@@ -28,11 +29,15 @@ import { ManagedEvent } from '../events/entities/managed-event.entity';
 import { ExternalEventActivation } from '../events/entities/external-event-activation.entity';
 import { Member } from '../members/entities/member.entity';
 import { EmailService } from '../notifications/email.service';
+import { EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED } from '../notifications/default-templates';
 import {
   DONATION_AMOUNT_MESSAGE,
   MAX_DONATION_CENTS,
   MIN_DONATION_CENTS,
 } from './dto/create-checkout-session.dto';
+
+/** Status em que a Stripe ainda cobra a fatura e o membro precisa agir. */
+const PAYMENT_PENDING_STATUSES = new Set<string>(['past_due', 'unpaid']);
 
 export type CheckoutInterval = 'month' | 'year';
 export type CheckoutUiMode = 'embedded_page' | 'hosted';
@@ -497,6 +502,9 @@ export class StripeService {
       case 'invoice.payment_succeeded':
         await this.handleInvoicePaymentSucceeded(event.data.object);
         break;
+      case 'invoice.payment_failed':
+        await this.handleInvoicePaymentFailed(event.data.object);
+        break;
       case 'charge.refunded':
         await this.handleChargeRefunded(event.data.object);
         break;
@@ -632,6 +640,16 @@ export class StripeService {
       await this.captureFeeFromPaymentIntent(paymentIntentId);
     }
 
+    // PF: grava a volta a `active` (e descongela) mesmo que o
+    // customer.subscription.updated se perca. Empresa segue pelo updated.
+    if (entityType !== 'business' && memberId) {
+      await this.clubService.trackSubscriptionStatus(
+        memberId,
+        subscription.id,
+        subscription.status,
+      );
+    }
+
     // SortCoins só é creditado DEPOIS que o ledger confirmou (falha na escrita
     // propaga erro acima, para a Stripe reentregar tudo idempotentemente).
     // O crédito segue best-effort: falhar não deve perder a renovação já
@@ -657,7 +675,9 @@ export class StripeService {
   /**
    * customer.subscription.deleted — assinatura cancelada.
    * Para empresas: suspende a empresa e congela a carteira.
-   * Para membros PF: congela os SortCoins da carteira.
+   * Para membros PF: congela os SortCoins na hora e grava `canceled`, para a
+   * linha de acompanhamento não ficar em past_due.
+   * Erro propaga: sem ACK 200, a Stripe reentrega, e os passos são idempotentes.
    */
   private async handleSubscriptionDeleted(
     subscription: Stripe.Subscription,
@@ -667,60 +687,225 @@ export class StripeService {
     const entityType = subscription.metadata?.entityType;
     const memberId = subscription.metadata?.memberId;
 
-    try {
-      if (entityType === 'business') {
-        await this.companiesService.suspendFromSubscriptionDeleted(
-          subscription.id,
-        );
-      } else if (memberId) {
-        await this.clubService.freezeCoin(memberId);
-      }
-    } catch (err) {
-      this.logger.error(
-        `Erro ao processar cancelamento de assinatura ${subscription.id}: ${err}`,
+    if (entityType === 'business') {
+      await this.companiesService.suspendFromSubscriptionDeleted(
+        subscription.id,
+      );
+    } else if (memberId) {
+      await this.clubService.freezeCoin(memberId);
+      await this.clubService.trackSubscriptionStatus(
+        memberId,
+        subscription.id,
+        'canceled',
       );
     }
   }
 
   /**
-   * customer.subscription.updated — registra mudança de status para lógica de
-   * congelamento por `past_due > 3 dias` (empresas) e descongelamento ao voltar
-   * a `active`.
+   * customer.subscription.updated — grava o status para a carência de
+   * `past_due > 3 dias` (empresa e PF) e descongela na volta a `active`.
+   * Busca a assinatura de novo: a Stripe não garante a ordem dos eventos, e
+   * uma reentrega atrasada não pode gravar um status velho.
+   * Erro propaga para a Stripe reentregar.
    */
   private async handleSubscriptionUpdated(
     subscription: Stripe.Subscription,
   ): Promise<void> {
-    const status = subscription.status;
-    const metadata = subscription.metadata ?? {};
-    const entityType = metadata.entityType;
+    const current = await this.stripe.subscriptions.retrieve(subscription.id);
+    await this.trackSubscription(current);
+  }
 
-    if (entityType === 'business' && metadata.companyId) {
-      try {
+  /** Grava o status atual da assinatura na tabela de acompanhamento certa. */
+  private async trackSubscription(
+    subscription: Stripe.Subscription,
+  ): Promise<void> {
+    const metadata = subscription.metadata ?? {};
+    if (metadata.entityType === 'business') {
+      if (metadata.companyId) {
         await this.companiesService.trackSubscriptionStatus(
           metadata.companyId,
           subscription.id,
-          status,
-        );
-      } catch (err) {
-        this.logger.error(
-          `Erro ao atualizar status da assinatura ${subscription.id}: ${err}`,
+          subscription.status,
         );
       }
       return;
     }
-
-    // PF: descongela automaticamente quando assinatura volta a active
-    if (status === 'active' && metadata.memberId) {
-      try {
-        // ClubService.creditFromInvoice descongela; aqui garantimos o unfreeze
-        // caso a assinatura volte sem nova invoice (raro).
-        await this.clubService.unfreezeCoin(metadata.memberId);
-      } catch (err) {
-        this.logger.error(
-          `Erro ao descongelar carteira do membro ${metadata.memberId}: ${err}`,
-        );
-      }
+    if (metadata.memberId) {
+      await this.clubService.trackSubscriptionStatus(
+        metadata.memberId,
+        subscription.id,
+        subscription.status,
+      );
     }
+  }
+
+  /**
+   * invoice.payment_failed — a Stripe deixa a assinatura em `past_due` e
+   * tenta de novo. Grava o status (começa a carência) e avisa o membro por
+   * e-mail, uma vez por fatura.
+   */
+  private async handleInvoicePaymentFailed(
+    invoice: Stripe.Invoice,
+  ): Promise<void> {
+    const subscriptionId = this.resolveInvoiceSubscriptionId(invoice);
+    if (!subscriptionId) {
+      this.logger.debug(`invoice.payment_failed sem assinatura: ${invoice.id}`);
+      return;
+    }
+    const subscription =
+      await this.stripe.subscriptions.retrieve(subscriptionId);
+    await this.trackSubscription(subscription);
+    // Só ids e contagem: o log não leva e-mail nem nome.
+    this.logger.warn(
+      `Pagamento recusado: invoice ${invoice.id} | subscription ${subscription.id} | status ${subscription.status} | tentativa ${invoice.attempt_count}`,
+    );
+    await this.notifyPaymentFailed(subscription, invoice);
+  }
+
+  /**
+   * Manda o aviso de pagamento pendente ao membro dono da assinatura, uma vez
+   * por fatura. Só para endereço verificado no GitHub: o `email` do perfil
+   * pode ser o fallback `<handle>@github.com`.
+   */
+  private async notifyPaymentFailed(
+    subscription: Stripe.Subscription,
+    invoice: Stripe.Invoice,
+  ): Promise<void> {
+    if (!PAYMENT_PENDING_STATUSES.has(subscription.status)) return;
+    const metadata = subscription.metadata ?? {};
+    const member = metadata.memberId
+      ? await this.memberRepo.findOne({
+          where: { id: metadata.memberId },
+          select: {
+            id: true,
+            name: true,
+            githubHandle: true,
+            email: true,
+            secondaryEmails: true,
+          },
+        })
+      : null;
+    if (!member) {
+      this.logger.warn(
+        `Aviso de pagamento sem membro: subscription ${subscription.id}`,
+      );
+      return;
+    }
+    const verified = member.secondaryEmails ?? [];
+    const primary = member.email?.trim().toLowerCase();
+    const to =
+      verified.find((email) => email.trim().toLowerCase() === primary) ??
+      verified[0];
+    if (!to) {
+      this.logger.warn(
+        `Aviso de pagamento não enviado: membro ${member.id} sem e-mail verificado (subscription ${subscription.id})`,
+      );
+      return;
+    }
+
+    const interval = subscription.items.data[0]?.price?.recurring?.interval;
+    const companyName = await this.resolveCompanyName(
+      metadata.entityType,
+      metadata.companyId,
+    );
+    const subscriptionName = `assinatura ${interval === 'year' ? 'anual' : 'mensal'} ${
+      companyName ? `da empresa ${companyName}` : '(Tesouro Codaqui)'
+    }`;
+    const paymentAmount = new Intl.NumberFormat('pt-BR', {
+      style: 'currency',
+      currency: (invoice.currency || 'brl').toUpperCase(),
+    }).format(invoice.amount_due / 100);
+
+    await this.emailService.sendTemplateOnce(
+      EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED,
+      to,
+      {
+        attendeeName: member.name || member.githubHandle,
+        eventTitle: 'Assinatura Codaqui',
+        eventStartAt: new Date(invoice.created * 1000),
+        eventTimeZone: 'America/Sao_Paulo',
+        subscriptionName,
+        paymentAmount,
+      },
+      invoice.id,
+    );
+  }
+
+  /**
+   * Conciliação diária: pega na Stripe as assinaturas em `past_due` e grava o
+   * acompanhamento e o aviso que faltarem (webhook perdido, endpoint sem o
+   * evento assinado). Os dois passos são idempotentes. Uma assinatura com
+   * erro não impede as outras.
+   */
+  @Cron('0 12 * * *') // 12:00 UTC, 09:00 em São Paulo
+  async reconcilePastDueSubscriptions(): Promise<void> {
+    let startingAfter: string | undefined;
+    do {
+      const page = await this.stripe.subscriptions.list({
+        status: 'past_due',
+        limit: 100,
+        expand: ['data.latest_invoice'],
+        ...(startingAfter ? { starting_after: startingAfter } : {}),
+      });
+      for (const subscription of page.data) {
+        try {
+          await this.trackSubscription(subscription);
+          const invoice = subscription.latest_invoice;
+          if (invoice && typeof invoice !== 'string') {
+            await this.notifyPaymentFailed(subscription, invoice);
+          }
+        } catch (error: unknown) {
+          const message =
+            error instanceof Error ? error.message : 'Erro desconhecido';
+          this.logger.error(
+            `Falha ao conciliar assinatura ${subscription.id}: ${message}`,
+          );
+        }
+      }
+      startingAfter = page.has_more ? page.data.at(-1)?.id : undefined;
+    } while (startingAfter);
+  }
+
+  /**
+   * Link da fatura hospedada da Stripe para o membro pagar a cobrança
+   * pendente. Só para o dono da assinatura; outro membro recebe o mesmo 404
+   * de uma assinatura que não existe.
+   */
+  async getSubscriptionPaymentLink(
+    subscriptionId: string,
+    memberId: string,
+  ): Promise<{ url: string }> {
+    const notFound = new NotFoundException('Assinatura não encontrada.');
+    if (!/^sub_[A-Za-z0-9]+$/.test(subscriptionId)) throw notFound;
+
+    let subscription: Stripe.Subscription;
+    try {
+      subscription = await this.stripe.subscriptions.retrieve(subscriptionId, {
+        expand: ['latest_invoice'],
+      });
+    } catch (error: unknown) {
+      if ((error as { code?: string })?.code === 'resource_missing')
+        throw notFound;
+      throw error;
+    }
+    if (subscription.metadata?.memberId !== memberId) throw notFound;
+    if (!PAYMENT_PENDING_STATUSES.has(subscription.status)) {
+      throw new ConflictException(
+        'Esta assinatura não tem pagamento pendente.',
+      );
+    }
+
+    const invoice = subscription.latest_invoice;
+    const url =
+      invoice && typeof invoice !== 'string' && invoice.status === 'open'
+        ? invoice.hosted_invoice_url
+        : null;
+    if (!url?.startsWith('https://')) {
+      throw new ConflictException(
+        'A fatura pendente não está disponível para pagamento online. Tente de novo mais tarde.',
+      );
+    }
+    return { url };
   }
 
   /**

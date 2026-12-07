@@ -5,6 +5,7 @@ import { StripeService } from './stripe.service';
 import { CommunitiesService } from '../communities/communities.service';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '../audit/entities/audit-log.entity';
+import { MemberRole } from '../members/entities/member.entity';
 
 const uuid = (n: number) =>
   `${String(n).padStart(8, '0')}-0000-0000-0000-000000000000`;
@@ -25,6 +26,7 @@ describe('StripeController', () => {
       getBusinessMembers: jest.fn(),
       getMySubscriptions: jest.fn(),
       cancelSubscription: jest.fn(),
+      getSubscriptionPaymentLink: jest.fn(),
       reconcileFee: jest.fn(),
     };
     audit = { log: jest.fn().mockResolvedValue(undefined) };
@@ -56,7 +58,7 @@ describe('StripeController', () => {
       name: 'Donor',
       email: 'd@d.com',
       avatarUrl: '',
-      roles: ['membro'],
+      roles: [MemberRole.MEMBRO],
     },
   };
 
@@ -109,6 +111,23 @@ describe('StripeController', () => {
       const result = await controller.cancelSubscription('sub_1', authedReq);
       expect(result.cancelAtPeriodEnd).toBe(true);
       expect(service.cancelSubscription).toHaveBeenCalledWith('sub_1', uuid(5));
+    });
+  });
+
+  describe('getSubscriptionPaymentLink', () => {
+    it('pede o link em nome do membro autenticado', async () => {
+      service.getSubscriptionPaymentLink.mockResolvedValue({
+        url: 'https://invoice.stripe.com/i/exemplo',
+      });
+      const result = await controller.getSubscriptionPaymentLink(
+        'sub_1',
+        authedReq,
+      );
+      expect(result).toEqual({ url: 'https://invoice.stripe.com/i/exemplo' });
+      expect(service.getSubscriptionPaymentLink).toHaveBeenCalledWith(
+        'sub_1',
+        uuid(5),
+      );
     });
   });
 

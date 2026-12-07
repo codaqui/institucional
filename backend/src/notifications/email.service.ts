@@ -19,6 +19,7 @@ import {
   Repository,
 } from 'typeorm';
 import { toCsv } from '../common/csv';
+import { EmailSuppression } from '../campaigns/entities/email-suppression.entity';
 import {
   ManagedEvent,
   ManagedEventStatus,
@@ -39,6 +40,7 @@ import {
   EMAIL_TEMPLATE_REGISTRATION_CANCELLED,
   EMAIL_TEMPLATE_REGISTRATION_CONFIRMATION,
   EMAIL_TEMPLATE_REMINDER_D1,
+  EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED,
 } from './default-templates';
 import { EmailLog, EmailStatus } from './entities/email-log.entity';
 
@@ -63,6 +65,14 @@ export {
 
 export const EMAIL_LOG_RETENTION_DAYS = 365;
 
+/** Supressões que bloqueiam também o e-mail transacional (ADR 018). */
+const TRANSACTIONAL_SUPPRESSION_SOURCES = [
+  'admin',
+  'complaint',
+  'bounce_manual',
+];
+const SUPPRESSED_ERROR = 'SUPPRESSED';
+
 export interface EmailTemplateContext {
   attendeeName: string;
   eventTitle: string;
@@ -84,6 +94,10 @@ export interface EmailTemplateContext {
   calendarUrl?: string | null;
   /** Nome do mentorando (e-mails dirigidos ao mentor). */
   menteeName?: string | null;
+  /** Assinatura com cobrança recusada, ex.: "assinatura mensal (Tesouro Codaqui)". */
+  subscriptionName?: string | null;
+  /** Valor já formatado em reais, ex.: "R$ 25,00". */
+  paymentAmount?: string | null;
 }
 
 export interface RegistrationEmailEvent {
@@ -309,6 +323,52 @@ export class EmailService {
       this.logger.warn(`Falha ao enviar ${template} para ${to}: ${log.error}`);
     }
     return this.emailLogRepo.save(log);
+  }
+
+  /**
+   * Envia no máximo uma vez por `referenceId` e template e devolve null quando
+   * não há nada a fazer. Serve para webhooks reentregues e para a conciliação
+   * diária, que podem pedir o mesmo e-mail mais de uma vez. Falha de SMTP ou
+   * SMTP ausente não contam como enviado, então a próxima tentativa envia.
+   * Destinatário com supressão transacional ganha um log SKIPPED, uma vez só.
+   */
+  async sendTemplateOnce(
+    template: string,
+    to: string,
+    ctx: EmailTemplateContext,
+    referenceId: string,
+  ): Promise<EmailLog | null> {
+    const alreadyHandled = await this.emailLogRepo.exists({
+      where: [
+        { template, registrationId: referenceId, status: EmailStatus.SENT },
+        { template, registrationId: referenceId, error: SUPPRESSED_ERROR },
+      ],
+    });
+    if (alreadyHandled) return null;
+
+    // Repositório pelo manager para não mudar o construtor, que vários testes
+    // montam por posição.
+    const suppression = await this.emailLogRepo.manager
+      .getRepository(EmailSuppression)
+      .findOneBy({ emailNormalized: to.trim().toLowerCase() });
+    if (
+      suppression &&
+      TRANSACTIONAL_SUPPRESSION_SOURCES.includes(suppression.source)
+    ) {
+      return this.emailLogRepo.save(
+        this.emailLogRepo.create({
+          to,
+          template,
+          eventId: null,
+          registrationId: referenceId,
+          status: EmailStatus.SKIPPED,
+          error: SUPPRESSED_ERROR,
+        }),
+      );
+    }
+    return this.sendTemplate(template, to, ctx, {
+      registrationId: referenceId,
+    });
   }
 
   async sendProjectEmail(input: ProjectEmailInput): Promise<EmailLog> {
@@ -673,7 +733,12 @@ export class EmailService {
     }
     const log = await this.emailLogRepo.findOneBy({ id: logId });
     if (!log) throw new NotFoundException('Log de e-mail não encontrado.');
-    if (!log.registrationId) {
+    // O aviso de pagamento guarda o id da fatura da Stripe em registrationId,
+    // que não é uma inscrição.
+    if (
+      !log.registrationId ||
+      log.template === EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED
+    ) {
       throw new BadRequestException(
         'Reenvio só é suportado para e-mails vinculados a uma inscrição.',
       );

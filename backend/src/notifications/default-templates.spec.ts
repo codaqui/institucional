@@ -5,7 +5,7 @@ import {
 } from './default-templates';
 
 describe('default-templates', () => {
-  it('cataloga os templates de eventos, certificados, mentoria e C4P', () => {
+  it('cataloga os templates de eventos, certificados, mentoria, C4P e assinatura', () => {
     expect(TEMPLATE_IDS).toEqual([
       'event-registration-confirmation',
       'event-registration-cancelled',
@@ -22,6 +22,7 @@ describe('default-templates', () => {
       'c4p-submission-confirmation',
       'c4p-evaluator-invite',
       'c4p-talk-result',
+      'subscription-payment-failed',
     ]);
     expect(isKnownTemplate('event-registration-cancelled')).toBe(true);
     expect(isKnownTemplate('template-inexistente')).toBe(false);
@@ -117,9 +118,13 @@ describe('default-templates', () => {
       expect(def.subject.length).toBeGreaterThan(0);
       expect(def.bodyMarkdown.length).toBeGreaterThan(0);
       const sample = def.sample();
-      // checkinUrl é derivada em tempo de render conforme membro/guest,
-      // não é propriedade do EmailTemplateContext.
-      const sampleKeys = new Set([...Object.keys(sample), 'checkinUrl']);
+      // checkinUrl e subscriptionsUrl são derivadas em tempo de render,
+      // não são propriedades do EmailTemplateContext.
+      const sampleKeys = new Set([
+        ...Object.keys(sample),
+        'checkinUrl',
+        'subscriptionsUrl',
+      ]);
       for (const variable of def.variables) {
         if (!sampleKeys.has(variable)) {
           throw new Error(`${id}: variável "${variable}" ausente no sample`);

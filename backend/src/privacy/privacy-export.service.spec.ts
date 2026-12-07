@@ -33,6 +33,17 @@ describe('PrivacyExportService', () => {
         ? Promise.resolve([{ id: 'mentor-session', mentorId: 'profile-1', menteeName: 'Outra pessoa', menteeEmail: 'other@example.com', topicTags: ['DevOps'], status: 'completed' }])
         : Promise.resolve([{ id: 'mentee-session', menteeMemberId: memberId, menteeName: 'Maria', menteeEmail: member.email, token: 'guest-secret', status: 'completed' }])),
     };
+    const subscriptionTrackingRepository = {
+      find: jest.fn().mockResolvedValue([
+        {
+          id: 'trk-1',
+          memberId,
+          stripeSubscriptionId: 'sub_exemplo',
+          status: 'past_due',
+          frozenAt: null,
+        },
+      ]),
+    };
     const stores: Record<string, any> = {
       Member: { findOneOrFail: jest.fn().mockResolvedValue(member) },
       MemberDesignation: { find: jest.fn().mockResolvedValue([{ id: 'designation-1', memberId, designation: 'evaluator' }]) },
@@ -42,6 +53,7 @@ describe('PrivacyExportService', () => {
       MentorshipSession: sessionRepository,
       C4pTalk: { find: jest.fn().mockResolvedValue([{ id: 'talk-1', speakerEmail: member.email, title: 'Palestra' }]) },
       C4pVote: { find: jest.fn().mockResolvedValue([{ id: 'vote-1', evaluatorDesignationId: 'designation-1', scores: { content: 5 } }]) },
+      MemberSubscriptionTracking: subscriptionTrackingRepository,
       Transaction: { find: jest.fn().mockResolvedValue([{ id: 'tx-1', description: `Doação [${memberId}]`, amount: '10.00', referenceId: 'stripe-pi:1' }]) },
     };
     const defaultRepository = () => ({
@@ -66,6 +78,12 @@ describe('PrivacyExportService', () => {
     expect(serialized).not.toContain('guest-secret');
     expect(exported.mentorship.sessionsAsMentor[0]).not.toHaveProperty('menteeEmail');
     expect(exported.events.registrations[1]).not.toHaveProperty('attendeeEmail');
+    expect(exported.finance.memberSubscriptions).toEqual([
+      { id: 'trk-1', memberId, status: 'past_due', frozenAt: null },
+    ]);
+    expect(subscriptionTrackingRepository.find).toHaveBeenCalledWith({
+      where: { memberId },
+    });
     expect(registrationRepository.find).toHaveBeenCalledWith({
       where: [{ memberId }, { payerMemberId: memberId }],
     });

@@ -2,10 +2,20 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, FindOptionsWhere, IsNull, Repository } from 'typeorm';
+import {
+  DataSource,
+  EntityManager,
+  FindOptionsWhere,
+  IsNull,
+  LessThan,
+  Repository,
+} from 'typeorm';
+import { MemberSubscriptionTracking } from './entities/member-subscription-tracking.entity';
 import { Wallet } from './entities/wallet.entity';
 import {
   WalletTransaction,
@@ -17,6 +27,8 @@ import { resolveProfileVisibility } from '../members/profile-visibility';
 /** Quantos SortCoins por real (pode virar config de banco no futuro) */
 const SORT_COINS_PER_REAL = 1;  // 1 real = 1 SortCoin
 const DEFAULT_COIN = 'sort_coin';
+/** Dias em `past_due` antes de congelar os SortCoins (ADR 002). */
+const PAST_DUE_GRACE_DAYS = 3;
 
 @Injectable()
 export class ClubService {
@@ -28,7 +40,11 @@ export class ClubService {
     @InjectRepository(Member)
     private readonly memberRepo: Repository<Member>,
     private readonly dataSource: DataSource,
+    @InjectRepository(MemberSubscriptionTracking)
+    private readonly subscriptionTrackingRepo: Repository<MemberSubscriptionTracking>,
   ) {}
+
+  private readonly logger = new Logger(ClubService.name);
 
   /** Retorna ou cria a carteira de um membro */
   async getOrCreateWallet(memberId: string): Promise<Wallet> {
@@ -262,6 +278,72 @@ export class ClubService {
     const wallet = await this.getOrCreateWallet(memberId);
     wallet.frozenTypes = wallet.frozenTypes.filter((t) => t !== coinType);
     await this.walletRepo.save(wallet);
+  }
+
+  // ── Carência de past_due das assinaturas pessoais ─────────────────────────
+
+  /**
+   * Grava o status de uma assinatura pessoal. `statusChangedAt` só muda quando
+   * o status muda, então reentregas do mesmo evento não reiniciam a carência.
+   * Voltar a `active` descongela os SortCoins.
+   */
+  async trackSubscriptionStatus(
+    memberId: string,
+    stripeSubscriptionId: string,
+    status: string,
+  ): Promise<void> {
+    const now = new Date();
+    const tracking =
+      (await this.subscriptionTrackingRepo.findOne({
+        where: { stripeSubscriptionId },
+      })) ??
+      this.subscriptionTrackingRepo.create({
+        memberId,
+        stripeSubscriptionId,
+        status,
+        statusChangedAt: now,
+        frozenAt: null,
+      });
+    if (tracking.status !== status) {
+      tracking.status = status;
+      tracking.statusChangedAt = now;
+    }
+    if (status === 'active') {
+      tracking.frozenAt = null;
+      await this.unfreezeCoin(memberId);
+    }
+    await this.subscriptionTrackingRepo.save(tracking);
+  }
+
+  /**
+   * Congela os SortCoins de quem está há mais de 3 dias em `past_due`. Roda
+   * todo dia e congela de novo quem já estava congelado (`freezeCoin` não muda
+   * nada nesse caso): se outra assinatura do mesmo membro voltar a `active` e
+   * descongelar a carteira, a inadimplência desta volta a valer no dia seguinte.
+   */
+  @Cron('10 3 * * *') // 03:10 UTC, depois do congelamento das empresas
+  async freezePastDueSubscriptions(now = new Date()): Promise<void> {
+    const threshold = new Date(
+      now.getTime() - PAST_DUE_GRACE_DAYS * 86_400_000,
+    );
+    const overdue = await this.subscriptionTrackingRepo.find({
+      where: { status: 'past_due', statusChangedAt: LessThan(threshold) },
+    });
+    for (const tracking of overdue) {
+      try {
+        await this.freezeCoin(tracking.memberId);
+        if (!tracking.frozenAt) {
+          tracking.frozenAt = now;
+          await this.subscriptionTrackingRepo.save(tracking);
+        }
+      } catch (error: unknown) {
+        const message =
+          error instanceof Error ? error.message : 'Erro desconhecido';
+        this.logger.error(
+          `Falha ao congelar SortCoins da assinatura ${tracking.stripeSubscriptionId}: ${message}`,
+        );
+      }
+    }
   }
 
   // ── helpers privados ──────────────────────────────────────────────────────

@@ -14,6 +14,7 @@ import { Transaction } from '../ledger/entities/transaction.entity';
 import { ReimbursementRequest } from '../reimbursements/entities/reimbursement-request.entity';
 import { Wallet } from '../club/entities/wallet.entity';
 import { WalletTransaction } from '../club/entities/wallet-transaction.entity';
+import { MemberSubscriptionTracking } from '../club/entities/member-subscription-tracking.entity';
 import { Company } from '../companies/entities/company.entity';
 import { CompanySubscriptionTracking } from '../companies/entities/company-subscription-tracking.entity';
 import { C4pTalk } from '../c4p/entities/c4p-talk.entity';
@@ -86,6 +87,9 @@ export class PrivacyExportService {
     const walletTransactions = wallet
       ? await this.repo(WalletTransaction).find({ where: { walletId: wallet.id } })
       : [];
+    const memberSubscriptions = await this.repo(
+      MemberSubscriptionTracking,
+    ).find({ where: { memberId } });
     const companies = await this.repo(Company).find({ where: { responsibleMemberId: memberId } });
     const subscriptions = companies.length > 0
       ? await this.repo(CompanySubscriptionTracking).find({ where: { companyId: In(companies.map((company) => company.id)) } })
@@ -148,6 +152,17 @@ export class PrivacyExportService {
         reimbursements: reimbursements.map((item) => pick(item, ['id', 'memberId', 'accountId', 'amount', 'description', 'receiptUrl', 'internalReceiptUrl', 'status', 'reviewedById', 'reviewNote', 'reviewedAt', 'eventId', 'externalActivationId', 'createdAt', 'updatedAt'] as const)),
         wallet: wallet ? pick(wallet, ['id', 'memberId', 'balances', 'frozenTypes', 'createdAt', 'updatedAt'] as const) : null,
         walletTransactions: walletTransactions.map((item) => pick(item, ['id', 'walletId', 'coinType', 'amount', 'source', 'referenceId', 'description', 'createdAt'] as const)),
+        memberSubscriptions: memberSubscriptions.map((item) =>
+          pick(item, [
+            'id',
+            'memberId',
+            'status',
+            'statusChangedAt',
+            'frozenAt',
+            'createdAt',
+            'updatedAt',
+          ] as const),
+        ),
         companies: companies.map((item) => pick(item, ['id', 'cnpj', 'name', 'tradeName', 'status', 'tier', 'subscriptionAmountCents', 'responsibleMemberId', 'createdAt', 'updatedAt'] as const)),
         subscriptions: subscriptions.map((item) => pick(item, ['id', 'companyId', 'status', 'statusChangedAt', 'frozenAt', 'createdAt', 'updatedAt'] as const)),
       },
