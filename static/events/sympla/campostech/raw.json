@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-08T10:01:20.980Z",
+  "generatedAt": "2026-12-08T11:01:00.396Z",
   "events": [
     {
       "id": "sympla-3462044",
@@ -50,7 +50,7 @@
     {
       "id": "sympla-3031834",
       "title": "Meetup: Cyber Security",
-      "summary": "Bora bater um papo sobre tecnologia em Ponta Grossa? Sábado, dia 16 tem meetup da Campos Tech! Venha se conectar com a comunidade de tecnologia dos Campos Gerais. Confira abaixo nosso próximo encontro Tema: Cyber Securi…",
+      "summary": "Evento organizado pelo CamposTech na Sympla.",
       "startAt": "2026-08-16T15:00:00-03:00",
       "timezone": "America/Sao_Paulo",
       "platform": "Sympla",
@@ -142,7 +142,7 @@
     {
       "id": "sympla-2321587",
       "title": "Minicurso: Teste de API na Prática!",
-      "summary": "Evento organizado pelo CamposTech na Sympla.",
+      "summary": "Bora aprender tecnologia na prática? Sábado, dia 3 de fevereiro, tem minicurso da Campos Valley! Serão 4 horas de aprendizado prático e de mentoria, com direito a certificado de participação. As vagas são limitadas, gar…",
       "startAt": "2026-02-03T13:00:00-03:00",
       "timezone": "America/Sao_Paulo",
       "platform": "Sympla",
