@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-08T03:01:06.303Z",
+  "generatedAt": "2026-12-08T04:01:07.267Z",
   "events": [
     {
       "id": "sympla-3462044",
@@ -119,7 +119,7 @@
     {
       "id": "sympla-2388489",
       "title": "Tech Happy Hour - IA e Tendências de Tecnologia",
-      "summary": "Um papo sobre tecnologia com cerveja e petiscos! Terça-feira, dia 26 de março, a partir das 19h, aguardamos você no Tech Happy Hour da Campos Valley, lá no bar Casa Verde. Conheça os talks e speakers da noite: IA Descom…",
+      "summary": "Evento organizado pelo CamposTech na Sympla.",
       "startAt": "2026-03-26T19:00:00-03:00",
       "timezone": "America/Sao_Paulo",
       "platform": "Sympla",
