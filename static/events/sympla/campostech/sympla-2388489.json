@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-08T04:01:07.267Z",
+  "generatedAt": "2026-12-08T05:01:04.385Z",
   "source": {
     "source": "sympla",
     "sourceId": "campostech",
@@ -10,12 +10,12 @@
     "ctaLabel": "Ver eventos na Sympla",
     "ctaHref": "https://www.sympla.com.br/produtor/camposvalley",
     "refreshStrategy": "Workflow periodico consulta a API da fonte, gera um indice leve para a UI e salva um arquivo por evento para detalhe e cache.",
-    "generatedAt": "2026-12-08T04:01:07.267Z"
+    "generatedAt": "2026-12-08T05:01:04.385Z"
   },
   "event": {
     "id": "sympla-2388489",
     "title": "Tech Happy Hour - IA e Tendências de Tecnologia",
-    "summary": "Evento organizado pelo CamposTech na Sympla.",
+    "summary": "Um papo sobre tecnologia com cerveja e petiscos! Terça-feira, dia 26 de março, a partir das 19h, aguardamos você no Tech Happy Hour da Campos Valley, lá no bar Casa Verde. Conheça os talks e speakers da noite: IA Descom…",
     "startAt": "2026-03-26T19:00:00-03:00",
     "timezone": "America/Sao_Paulo",
     "platform": "Sympla",
