@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Autocomplete from "@mui/material/Autocomplete";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import { useAuth } from "../../../../lib/use-auth";
+import { memberOptionLabel, useMemberOptions } from "../../../../lib/use-member-options";
 import type { ProjectMemberOption } from "./project-form";
 
 interface ProjectMentorFieldsProps {
@@ -15,9 +16,6 @@ interface ProjectMentorFieldsProps {
   readonly disabled?: boolean;
 }
 
-const memberLabel = (member: ProjectMemberOption) =>
-  `${member.name} (@${member.githubHandle})`;
-
 export default function ProjectMentorFields({
   mentor,
   coMentors,
@@ -26,33 +24,7 @@ export default function ProjectMentorFields({
 }: ProjectMentorFieldsProps): React.JSX.Element {
   const { authFetch } = useAuth();
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<ProjectMemberOption[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [searchError, setSearchError] = useState("");
-
-  useEffect(() => {
-    let active = true;
-    const timer = window.setTimeout(async () => {
-      setLoading(true);
-      setSearchError("");
-      try {
-        const response = await authFetch(
-          `/mentorship/member-options?search=${encodeURIComponent(query.trim())}`,
-        );
-        if (!response.ok) throw new Error("search failed");
-        const data = (await response.json()) as ProjectMemberOption[];
-        if (active) setResults(Array.isArray(data) ? data : []);
-      } catch {
-        if (active) setSearchError("Não foi possível buscar membros.");
-      } finally {
-        if (active) setLoading(false);
-      }
-    }, 300);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [authFetch, query]);
+  const { results, loading, error: searchError } = useMemberOptions(authFetch, query);
 
   const options = useMemo(() => {
     const byId = new Map<string, ProjectMemberOption>();
@@ -72,7 +44,7 @@ export default function ProjectMentorFields({
         fullWidth
         value={mentor}
         options={options}
-        getOptionLabel={memberLabel}
+        getOptionLabel={memberOptionLabel}
         filterOptions={(currentOptions) => currentOptions}
         isOptionEqualToValue={(option, value) => option.id === value.id}
         onChange={(_, value) =>
@@ -98,7 +70,7 @@ export default function ProjectMentorFields({
         multiple
         value={coMentors}
         options={options}
-        getOptionLabel={memberLabel}
+        getOptionLabel={memberOptionLabel}
         filterOptions={(currentOptions) => currentOptions}
         isOptionEqualToValue={(option, value) => option.id === value.id}
         onChange={(_, value) =>
