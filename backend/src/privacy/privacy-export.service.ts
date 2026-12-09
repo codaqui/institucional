@@ -5,6 +5,7 @@ import { MemberDesignation } from '../designations/entities/member-designation.e
 import { EventRegistration } from '../events/entities/event-registration.entity';
 import { MentorProfile } from '../mentorship/entities/mentor-profile.entity';
 import { MentorAvailability } from '../mentorship/entities/mentor-availability.entity';
+import { MentorAvailabilityException } from '../mentorship/entities/mentor-availability-exception.entity';
 import { MentorshipSession } from '../mentorship/entities/mentorship-session.entity';
 import { HourEntry } from '../hours/entities/hour-entry.entity';
 import { HourStatement } from '../hours/entities/hour-statement.entity';
@@ -69,6 +70,11 @@ export class PrivacyExportService {
     const availability = profile
       ? await this.repo(MentorAvailability).find({ where: { mentorId: profile.id } })
       : [];
+    const availabilityExceptions = profile
+      ? await this.repo(MentorAvailabilityException).find({
+          where: { mentorId: profile.id },
+        })
+      : [];
     const sessionsAsMentor = profile
       ? await this.repo(MentorshipSession).find({ where: { mentorId: profile.id } })
       : [];
@@ -131,6 +137,20 @@ export class PrivacyExportService {
       mentorship: {
         profile: profile ? pick(profile, ['id', 'memberId', 'areas', 'focus', 'active', 'approvedById', 'since', 'createdAt', 'updatedAt'] as const) : null,
         availability: availability.map((item) => pick(item, ['id', 'mentorId', 'weekday', 'startTime', 'endTime', 'timeZone', 'createdAt', 'updatedAt'] as const)),
+        availabilityExceptions: availabilityExceptions.map((item) =>
+          pick(item, [
+            'id',
+            'mentorId',
+            'startDate',
+            'endDate',
+            'startTime',
+            'endTime',
+            'timeZone',
+            'reason',
+            'createdAt',
+            'updatedAt',
+          ] as const),
+        ),
         sessionsAsMentor: sessionsAsMentor.map((item) => pick(item, ['id', 'mentorId', 'topicTags', 'scheduledAt', 'durationMin', 'timeZone', 'status', 'meetLink', 'completedAt', 'createdAt', 'updatedAt'] as const)),
         sessionsAsMentee: sessionsAsMentee.map((item) => pick(item, ['id', 'mentorId', 'menteeName', 'menteeEmail', 'menteeMemberId', 'topicTags', 'scheduledAt', 'durationMin', 'timeZone', 'status', 'meetLink', 'completedAt', 'rating', 'feedback', 'cancelReason', 'guestConsentAt', 'createdAt', 'updatedAt'] as const)),
       },

@@ -1,5 +1,5 @@
 /**
- * Aba "Assinaturas Recorrentes" do dashboard.
+ * Aba "Assinaturas recorrentes" do dashboard.
  * Port do `SubscriptionList` + `TabPanel index={2}` de `src/pages/membro/index.tsx`.
  */
 import { useState } from "react";
@@ -73,7 +73,7 @@ function SubscriptionList({
   }
   if (subscriptions.length === 0) {
     return (
-      <Box sx={{ textAlign: "center", py: 3, mb: 2 }}>
+      <Box sx={{ textAlign: "center", py: 3 }}>
         <Typography variant="body2" color="text.secondary">
           Nenhuma assinatura ativa.
         </Typography>
@@ -81,7 +81,7 @@ function SubscriptionList({
     );
   }
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5, mb: 4 }}>
+    <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
       {subscriptions.map((sub) => (
         <Card
           key={sub.id}
@@ -102,7 +102,8 @@ function SubscriptionList({
               }}
             >
               <Box>
-                <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 0.5 }}>
+                {/* flexWrap: no celular os chips não cabem numa linha e o cartão cortava o último. */}
+                <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1, mb: 0.5 }}>
                   <AutorenewIcon fontSize="small" color={sub.cancelAtPeriodEnd ? "warning" : "info"} />
                   <Typography variant="body2" sx={{ fontWeight: 700 }}>
                     {sub.communityId === "tesouro-geral" ? "Tesouro Codaqui" : sub.communityId}
@@ -228,10 +229,15 @@ export default function SubscriptionsTab({
           gap: 1,
         }}
       >
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-          <AutorenewIcon color="info" />
-          <Typography variant="h6" sx={{ fontWeight: 700 }}>
-            Assinaturas Recorrentes
+        <Box>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+            <AutorenewIcon color="info" />
+            <Typography variant="h6" component="h3" sx={{ fontWeight: 700 }}>
+              Assinaturas recorrentes
+            </Typography>
+          </Box>
+          <Typography variant="body2" color="text.secondary">
+            Cada assinatura se renova todo mês ou todo ano até ser cancelada.
           </Typography>
         </Box>
         <Button variant="outlined" size="small" href="/participe/apoiar">
@@ -258,6 +264,7 @@ export default function SubscriptionsTab({
             onChange={(_, value) => onPageChange(value)}
             color="primary"
             size="small"
+            aria-label="Páginas de assinaturas recorrentes"
           />
         </Box>
       )}

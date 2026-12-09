@@ -44,12 +44,27 @@ describe('PrivacyExportService', () => {
         },
       ]),
     };
+    const availabilityExceptionRepository = {
+      find: jest.fn().mockResolvedValue([
+        {
+          id: 'exception-1',
+          mentorId: 'profile-1',
+          startDate: '2026-12-25',
+          endDate: '2026-12-25',
+          startTime: null,
+          endTime: null,
+          timeZone: 'America/Sao_Paulo',
+          reason: 'Natal em família',
+        },
+      ]),
+    };
     const stores: Record<string, any> = {
       Member: { findOneOrFail: jest.fn().mockResolvedValue(member) },
       MemberDesignation: { find: jest.fn().mockResolvedValue([{ id: 'designation-1', memberId, designation: 'evaluator' }]) },
       EventRegistration: registrationRepository,
       MentorProfile: { findOne: jest.fn().mockResolvedValue({ id: 'profile-1', memberId, areas: ['DevOps'] }) },
       MentorAvailability: { find: jest.fn().mockResolvedValue([{ mentorId: 'profile-1', weekday: 1, startTime: '18:00', endTime: '19:00' }]) },
+      MentorAvailabilityException: availabilityExceptionRepository,
       MentorshipSession: sessionRepository,
       C4pTalk: { find: jest.fn().mockResolvedValue([{ id: 'talk-1', speakerEmail: member.email, title: 'Palestra' }]) },
       C4pVote: { find: jest.fn().mockResolvedValue([{ id: 'vote-1', evaluatorDesignationId: 'designation-1', scores: { content: 5 } }]) },
@@ -77,6 +92,16 @@ describe('PrivacyExportService', () => {
     expect(serialized).not.toContain('secret-token');
     expect(serialized).not.toContain('guest-secret');
     expect(exported.mentorship.sessionsAsMentor[0]).not.toHaveProperty('menteeEmail');
+    expect(exported.mentorship.availabilityExceptions).toEqual([
+      expect.objectContaining({
+        startDate: '2026-12-25',
+        endDate: '2026-12-25',
+        reason: 'Natal em família',
+      }),
+    ]);
+    expect(availabilityExceptionRepository.find).toHaveBeenCalledWith({
+      where: { mentorId: 'profile-1' },
+    });
     expect(exported.events.registrations[1]).not.toHaveProperty('attendeeEmail');
     expect(exported.finance.memberSubscriptions).toEqual([
       { id: 'trk-1', memberId, status: 'past_due', frozenAt: null },

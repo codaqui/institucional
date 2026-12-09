@@ -8,6 +8,7 @@ export interface MemberDataExport {
   mentorship: {
     profile: Record<string, unknown> | null;
     availability: Array<Record<string, unknown>>;
+    availabilityExceptions: Array<Record<string, unknown>>;
     sessionsAsMentor: Array<Record<string, unknown>>;
     sessionsAsMentee: Array<Record<string, unknown>>;
   };

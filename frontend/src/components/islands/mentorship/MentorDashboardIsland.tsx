@@ -14,6 +14,7 @@ import {
 import MuiIslandProvider from "../MuiIslandProvider";
 import PageContainer from "../admin/ui/PageContainer";
 import PaginationControls from "../ui/PaginationControls";
+import AvailabilityExceptionsCard from "./AvailabilityExceptionsCard";
 import MenteeLinkDialog from "./MenteeLinkDialog";
 import SessionParticipant from "./SessionParticipant";
 import {
@@ -640,6 +641,12 @@ function MentorDashboard() {
             </Stack>
           </CardContent>
         </Card>
+
+        <AvailabilityExceptionsCard
+          authFetch={authFetch}
+          timeZones={TIMEZONE_OPTIONS}
+          defaultTimeZone={DEFAULT_TIME_ZONE}
+        />
 
         <Box>
           <Typography variant="h5" component="h3" sx={{ mb: 2 }}>

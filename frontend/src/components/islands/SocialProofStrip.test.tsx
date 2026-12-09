@@ -366,6 +366,47 @@ describe("SocialProofStrip", () => {
     expect(within(region).getByRole("group", { name: "1 de 3" })).toBeInTheDocument();
   });
 
+  it("mantém os controles numa linha própria ao trocar de pessoa para empresa (#696)", async () => {
+    const user = userEvent.setup();
+    renderWithMui(
+      <SupportersCarousel slides={interleaveSupporters([donor()], [sponsor()])} />,
+    );
+    const region = screen.getByRole("region", { name: CAROUSEL_LABEL });
+    const next = screen.getByRole("button", { name: "Próximo slide" });
+    const controls = next.parentElement!;
+    const viewport = within(region).getByRole("group", { name: "1 de 2" })
+      .parentElement!;
+
+    // Slide e controles são linhas irmãs de uma coluna: a largura do slide
+    // não tem como empurrar as setas para outro lugar.
+    expect(viewport.parentElement).toBe(controls.parentElement);
+    expect(viewport.contains(next)).toBe(false);
+    expect(controls.parentElement).toHaveClass("flex-col");
+    // A área do slide reserva altura para o slide de empresa.
+    expect(viewport.className).toMatch(/\bmin-h-/);
+
+    await user.click(next);
+    expect(within(region).getByText("Teste")).toBeInTheDocument();
+    // Mesmo nó, mesmo lugar na árvore: nada foi remontado nem movido.
+    expect(screen.getByRole("button", { name: "Próximo slide" })).toBe(next);
+    expect(next.parentElement).toBe(controls);
+    expect(
+      within(region).getByRole("group", { name: "2 de 2" }).parentElement,
+    ).toBe(viewport);
+  });
+
+  it("reserva a largura do contador pelo total de slides (#696)", () => {
+    const twelve = Array.from({ length: 12 }, (_, i) =>
+      donor({ id: `member-${i}`, name: `Pessoa ${i}` }),
+    );
+    renderWithMui(
+      <SupportersCarousel slides={interleaveSupporters(twelve, [])} />,
+    );
+
+    // "12 de 12" é o maior texto: 2 dígitos + " de " + 2 dígitos.
+    expect(screen.getByText("1 de 12")).toHaveStyle({ minWidth: "8ch" });
+  });
+
   it("reinicia fila e posição quando os slides mudam", async () => {
     const initialSlides = interleaveSupporters(
       [donor(), donor({ id: "member-bruno", name: "Bruno Lima" })],
