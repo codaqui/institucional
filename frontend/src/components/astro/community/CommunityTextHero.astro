@@ -87,21 +87,17 @@ const OPEN_IN_NEW_PATH =
 </section>
 
 <style>
-  /* Fundo claro escurecido via color-mix com preto: --community-primary vem
-   * de dados do tenant e o branco do texto precisa de AA — #8DC044 (TI Social)
-   * tem só 2.15:1, #1ba250 (DevParaná) 3.32:1. O mix a 62% garante ≥5.15:1
-   * nos tenants cadastrados; uma primária ainda mais clara pede ajuste no
-   * config da comunidade.
-   * No escuro o mesmo mix a 35% mantém a identidade da marca (fundo
-   * verde-muito-escuro em vez do cinza neutro do primaryDark de alguns
-   * tenants) com contraste ≥10.8:1 do branco (medido: tisocial 10.79,
-   * devparana 13.01, elasnocodigo 16.22) — consistência com a estética
-   * "dark menos estourado" do restante do tema. */
+  /* Fundo claro na cor exata da marca (--community-primary), igual aos heros
+   * das demais páginas da comunidade (apoiar, transparência, equipe, blog) —
+   * a versão escurecida via color-mix destoava do verde da logo da T.I.
+   * Social (#8DC044). Hoje só a T.I. Social usa este hero (CommunityHomePage).
+   * No escuro usa --community-primary-dark, o mesmo fundo dos heros das
+   * demais páginas no dark. */
   .cq-hero {
-    background-color: color-mix(in srgb, var(--community-primary) 62%, black);
+    background-color: var(--community-primary);
   }
   :global([data-theme="dark"]) .cq-hero {
-    background-color: color-mix(in srgb, var(--community-primary) 35%, black);
+    background-color: var(--community-primary-dark);
   }
   /* CTA primário (ambos os temas): fundo branco com texto primaryDark
    * (≥5.4:1 sobre branco nos três tenants). O dark invertia para bg

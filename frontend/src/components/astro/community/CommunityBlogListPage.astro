@@ -63,6 +63,8 @@ const RSS_PATH =
     title={`Blog da ${config.shortName}`}
     subtitle={`Histórias, prestações de contas e novidades da comunidade ${config.name}.`}
     bgClass="cq-community-hero"
+    eyebrowClass="text-white/85"
+    subtitleClass="text-white/95"
     disableGradient
   >
     <div class="mb-4 flex flex-wrap justify-center gap-2">
@@ -158,10 +160,13 @@ const RSS_PATH =
   </section>
 
   <style>
-    .cq-community-hero {
+    /* :global — a classe vai por prop (bgClass) para o <section> do PageHero,
+     * que não carrega o data-astro-cid deste componente; seletor scoped não
+     * casaria e o hero ficava sem fundo (texto branco sobre a página clara). */
+    :global(.cq-community-hero) {
       background-color: var(--community-primary);
     }
-    :global([data-theme="dark"]) .cq-community-hero {
+    :global([data-theme="dark"] .cq-community-hero) {
       background-color: var(--community-primary-dark);
     }
   </style>
