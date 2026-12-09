@@ -46,6 +46,42 @@ export class AvailabilityRuleDto {
   timeZone?: string;
 }
 
+const EXCEPTION_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Indisponibilidade pontual do mentor: um dia ou um intervalo, inteiro ou em parte. */
+export class AvailabilityExceptionDto {
+  @Matches(EXCEPTION_DATE_PATTERN)
+  @IsISO8601({ strict: true })
+  startDate: string;
+
+  /** Sem `endDate`, a exceção vale só para `startDate`. */
+  @IsOptional()
+  @Matches(EXCEPTION_DATE_PATTERN)
+  @IsISO8601({ strict: true })
+  endDate?: string | null;
+
+  /** `startTime` e `endTime` juntos bloqueiam só essa janela; sem os dois, o dia inteiro. */
+  @IsOptional()
+  @IsString()
+  @Matches(WEEKLY_TIME_PATTERN)
+  startTime?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @Matches(WEEKLY_TIME_PATTERN)
+  endTime?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @IsTimeZone()
+  timeZone?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  reason?: string | null;
+}
+
 export class ReserveSlotDto {
   @IsUUID()
   mentorId: string;

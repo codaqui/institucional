@@ -1,4 +1,6 @@
 import { ArgumentMetadata, BadRequestException, ParseArrayPipe } from '@nestjs/common';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { MentorshipController } from './mentorship.controller';
 import { AvailabilityRuleDto } from './dto/mentorship.dto';
 import { MemberRole } from '../members/entities/member.entity';
@@ -20,7 +22,7 @@ describe('MentorshipController sessions', () => {
     cancelByToken: jest.fn(),
     listForAdmin: jest.fn(),
   };
-  const controller = new MentorshipController(mentorship as any, availability as any, sessions as any);
+  const controller = new MentorshipController(mentorship as any, availability as any, sessions as any, {} as any);
 
   beforeEach(() => jest.clearAllMocks());
 
@@ -52,7 +54,7 @@ describe('MentorshipController availability', () => {
     replaceAvailability: jest.fn(),
   };
   const sessions = {};
-  const controller = new MentorshipController(mentorship as any, availability as any, sessions as any);
+  const controller = new MentorshipController(mentorship as any, availability as any, sessions as any, {} as any);
   const mentor = {
     sub: 'mentor-1', githubId: '2', handle: 'mentor', name: 'Mentor',
     email: 'mentor@example.test', avatarUrl: '', roles: [MemberRole.MENTOR],
@@ -86,9 +88,58 @@ describe('MentorshipController availability', () => {
   });
 });
 
+describe('MentorshipController availability exceptions', () => {
+  const exceptions = {
+    listMine: jest.fn(),
+    create: jest.fn(),
+    update: jest.fn(),
+    remove: jest.fn(),
+  };
+  const controller = new MentorshipController(
+    {} as any,
+    {} as any,
+    {} as any,
+    exceptions as any,
+  );
+  const req = { user: admin };
+  const dto = { startDate: '2026-12-25' };
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('hands each route to the exceptions service with the signed-in actor', async () => {
+    await controller.listMyAvailabilityExceptions(req);
+    await controller.createAvailabilityException(dto, req);
+    await controller.updateAvailabilityException('exception-1', dto, req);
+    await controller.removeAvailabilityException('exception-1', req);
+
+    expect(exceptions.listMine).toHaveBeenCalledWith(admin);
+    expect(exceptions.create).toHaveBeenCalledWith(dto, admin);
+    expect(exceptions.update).toHaveBeenCalledWith('exception-1', dto, admin);
+    expect(exceptions.remove).toHaveBeenCalledWith('exception-1', admin);
+  });
+
+  it('requires a signed-in user on every exception route and keeps the public listing open', () => {
+    const guardsOf = (method: keyof MentorshipController) =>
+      (Reflect.getMetadata(
+        GUARDS_METADATA,
+        MentorshipController.prototype[method],
+      ) ?? []) as unknown[];
+
+    for (const method of [
+      'listMyAvailabilityExceptions',
+      'createAvailabilityException',
+      'updateAvailabilityException',
+      'removeAvailabilityException',
+    ] as const) {
+      expect(guardsOf(method)).toEqual([JwtAuthGuard]);
+    }
+    expect(guardsOf('listAvailability')).toEqual([]);
+  });
+});
+
 describe('MentorshipController publication status', () => {
   const mentorship = { getPublicationStatus: jest.fn() };
-  const controller = new MentorshipController(mentorship as any, {} as any, {} as any);
+  const controller = new MentorshipController(mentorship as any, {} as any, {} as any, {} as any);
 
   beforeEach(() => jest.clearAllMocks());
 
