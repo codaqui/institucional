@@ -1,9 +1,10 @@
 <!-- AGENT-INDEX
 purpose: Changelog consolidado do produto Codaqui desde o marco 1.0.0, com releases, PRs, migrations e pendências operacionais verificáveis.
 audience: Mantenedores, presidência, AI agents e operadores de release.
-status: Atualizado até 1.17.2 em preparação na develop; 1.14.0 publicada pela PR #674.
+status: Atualizado até 1.17.3 em preparação na develop; 1.14.0 publicada pela PR #674.
 sections:
   - Política de versão
+  - 1.17.3
   - 1.17.2
   - 1.17.1
   - 1.17.0
@@ -52,6 +53,37 @@ As mudanças são ordenadas da mais recente para a mais antiga. Até 1.2.0, as t
 - O `package.json` da raiz coordena scripts e não participa dessa regra.
 - Toda release exige entrada neste changelog; features usam bump minor e correções usam bump patch.
 - As tags e releases históricas não são reescritas para remover o sufixo `-backend`.
+
+## [1.17.3] — 2026-12-10
+
+**Estado:** implementada em `develop`; release para `main` em preparação. **Migrations:** 059 e 061. A homologação manual permanece pendente. Bump patch antecipado a critério do mantenedor, sem ocupar as minors planejadas pelas issues #678–#682.
+
+### Projetos publicados e reembolsos com PIX
+
+- Projetos `draft`, `proposed`, `active` e `finished` podem ser editados pelo mesmo ID, sem clonagem ou transição implícita de status; categoria e `canonicalUrl` permanecem protegidos (#698).
+- Editar sem mudar o nome preserva slugs importados e suas URLs públicas. Somente uma renomeação efetiva recalcula `normalizedName` e `slug`, com teste específico para `tisocial-pascoa-2025`.
+- Novas solicitações de reembolso exigem chave PIX validada, enquanto registros históricos permanecem válidos com campo nullable pela migration 059 (#703).
+- A chave usa `select: false` e aparece somente na fila administrativa de revisão. Criação, lista do membro, página pública, exportação, logs, auditoria e notificações não a expõem; ledger e idempotência ficam intactos.
+- A matriz E2E de permissões de eventos inclui uma chave fictícia e cobre os oito atores em PostgreSQL descartável.
+
+### Falha e recuperação de assinaturas
+
+- `invoice.payment_failed` grava o estado da assinatura e envia `subscription-payment-failed` uma vez por fatura ao endereço verificado, respeitando supressões transacionais e sem duplicar efeitos financeiros (#705).
+- A migration 061 cria `member_subscription_tracking`. A carência de três dias cobre `past_due` e `unpaid` sem reiniciar na transição entre eles; cancelamento congela imediatamente e retorno a `active` descongela.
+- A Área do Membro diferencia ativa, pagamento pendente e encerramento futuro. A regularização usa fatura hospedada da Stripe, entregue somente ao dono, com status pendente e fatura `open`.
+- Webhooks com falha de persistência não recebem ACK indevido; a conciliação diária cobre `past_due`/`unpaid`, com paginação, idempotência e isolamento de erro por assinatura.
+
+### Verificação
+
+- Backend: build e 2.027 testes aprovados. Frontend: `astro check` sem erros e 1.547 testes em 177 arquivos; `make astro-verify` com Pages Function, smoke e paridade de URLs 100%.
+- PostgreSQL descartável: oito atores da matriz de reembolso e quatro testes de carência, incluindo `past_due → unpaid`, congelamento após três dias, recuperação e cancelamento. Nenhum pagamento, webhook ou e-mail real foi executado.
+- Ao habilitar todas as integrações, `designations.concurrency` e `members.concurrency` apresentaram falhas preexistentes por metadata ausente de `MentorProfile`, reproduzidas também na `develop`; nenhum código não relacionado foi alterado.
+
+### Rollout
+
+- Antes do frontend, publicar o backend pelo fluxo manual e aplicar as migrations pendentes 059, 060 e 061; se o rollout anterior ainda não ocorreu, incluir também a 056.
+- Assinar `invoice.payment_failed` no endpoint Stripe e homologar falha, retry, recuperação, posse da fatura e congelamento em modo de teste antes de produção.
+- Homologar edição de projeto sem renomeação, proteção de slugs e ausência da chave PIX fora da fila administrativa. Não há evidência de homologação manual registrada até esta entrada.
 
 ## [1.17.2] — 2026-12-10
 
