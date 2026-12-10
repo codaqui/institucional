@@ -20,7 +20,10 @@ import { TicketType } from '../events/entities/ticket-type.entity';
 import { ManagedEvent } from '../events/entities/managed-event.entity';
 import { ExternalEventActivation } from '../events/entities/external-event-activation.entity';
 import { Member } from '../members/entities/member.entity';
-import { EmailService } from '../notifications/email.service';
+import {
+  EmailService,
+  type EmailTemplateContext,
+} from '../notifications/email.service';
 
 // Mock the stripe module
 jest.mock('stripe', () => {
@@ -54,6 +57,16 @@ jest.mock('stripe', () => {
 const uuid = (n: number) =>
   `${String(n).padStart(8, '0')}-0000-0000-0000-000000000000`;
 
+/** Formato do mock de `stripe` acima, para os testes não lidarem com `any`. */
+interface StripeMock {
+  checkout: { sessions: { create: jest.Mock } };
+  webhooks: { constructEvent: jest.Mock };
+  subscriptions: Record<'list' | 'retrieve' | 'search' | 'update', jest.Mock>;
+  paymentIntents: { retrieve: jest.Mock };
+  balanceTransactions: { retrieve: jest.Mock };
+  refunds: { create: jest.Mock };
+}
+
 describe('StripeService', () => {
   let service: StripeService;
   let ledgerService: Record<string, jest.Mock>;
@@ -63,7 +76,16 @@ describe('StripeService', () => {
   let ticketTypeRepo: Record<string, jest.Mock>;
   let managedEventRepo: Record<string, jest.Mock>;
   let memberRepo: Record<string, jest.Mock>;
-  let stripeInstance: any;
+  let stripeInstance: StripeMock;
+  let clubServiceMock: Record<string, jest.Mock>;
+  let companiesServiceMock: Record<string, jest.Mock>;
+  let emailServiceMock: {
+    sendRegistrationConfirmation: jest.Mock;
+    sendTemplateOnce: jest.Mock<
+      Promise<null>,
+      [string, string, EmailTemplateContext, string]
+    >;
+  };
 
   beforeEach(async () => {
     ledgerService = {
@@ -124,14 +146,22 @@ describe('StripeService', () => {
       }),
     };
 
-    const clubServiceMock = {
+    emailServiceMock = {
+      sendRegistrationConfirmation: jest.fn().mockResolvedValue(undefined),
+      sendTemplateOnce: jest
+        .fn<Promise<null>, [string, string, EmailTemplateContext, string]>()
+        .mockResolvedValue(null),
+    };
+
+    clubServiceMock = {
       creditCoins: jest.fn().mockResolvedValue({}),
       creditFromInvoice: jest.fn().mockResolvedValue({}),
       freezeCoin: jest.fn().mockResolvedValue({}),
       unfreezeCoin: jest.fn().mockResolvedValue({}),
+      trackSubscriptionStatus: jest.fn().mockResolvedValue(undefined),
     };
 
-    const companiesServiceMock = {
+    companiesServiceMock = {
       findById: jest.fn().mockResolvedValue(null),
       listBusinessMembersForCompanyIds: jest.fn().mockResolvedValue([]),
       creditToWallet: jest.fn().mockResolvedValue({}),
@@ -167,20 +197,13 @@ describe('StripeService', () => {
           },
         },
         { provide: getRepositoryToken(Member), useValue: memberRepo },
-        {
-          provide: EmailService,
-          useValue: {
-            sendRegistrationConfirmation: jest
-              .fn()
-              .mockResolvedValue(undefined),
-          },
-        },
+        { provide: EmailService, useValue: emailServiceMock },
       ],
     }).compile();
 
     service = module.get<StripeService>(StripeService);
     // Access the stripe instance created in the constructor
-    stripeInstance = (service as any).stripe;
+    stripeInstance = (service as unknown as { stripe: StripeMock }).stripe;
   });
 
   // ─── createCheckoutSession ────────────────────────────────────────────────
@@ -1193,6 +1216,7 @@ describe('StripeService', () => {
             },
           ],
         })
+        .mockResolvedValueOnce({ data: [] })
         .mockResolvedValueOnce({ data: [] });
 
       const result = await service.getMySubscriptions(uuid(5));
@@ -1200,6 +1224,45 @@ describe('StripeService', () => {
       expect(result.items).toHaveLength(1);
       expect(result.items[0].id).toBe('sub_1');
       expect(result.items[0].interval).toBe('month');
+    });
+
+    it('should return unpaid subscriptions for regularization', async () => {
+      stripeInstance.subscriptions.search
+        .mockResolvedValueOnce({ data: [] })
+        .mockResolvedValueOnce({ data: [] })
+        .mockResolvedValueOnce({
+          data: [
+            {
+              id: 'sub_unpaid',
+              status: 'unpaid',
+              cancel_at_period_end: false,
+              metadata: { communityId: 'tesouro-geral' },
+              items: {
+                data: [
+                  {
+                    price: {
+                      recurring: { interval: 'month' },
+                      unit_amount: 2500,
+                      currency: 'brl',
+                    },
+                    current_period_end: 1700000000,
+                  },
+                ],
+              },
+            },
+          ],
+        });
+
+      const result = await service.getMySubscriptions(uuid(5));
+
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0]).toMatchObject({ id: 'sub_unpaid', status: 'unpaid' });
+      expect(stripeInstance.subscriptions.search).toHaveBeenNthCalledWith(
+        3,
+        expect.objectContaining({
+          query: `metadata['memberId']:'${uuid(5)}' AND status:'unpaid'`,
+        }),
+      );
     });
 
     it('should throw for invalid memberId', async () => {
@@ -2115,8 +2178,6 @@ describe('StripeService', () => {
   // ─── Subscription lifecycle webhooks ─────────────────────────────────────
 
   describe('subscription lifecycle webhooks', () => {
-    const clubService = () => (service as any).clubService;
-    const companiesService = () => (service as any).companiesService;
 
     beforeEach(() => {
       process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test';
@@ -2131,7 +2192,7 @@ describe('StripeService', () => {
       data: { object },
     });
 
-    it('customer.subscription.deleted (PF): freezes the member wallet', async () => {
+    it('customer.subscription.deleted (PF): freezes at once and records canceled', async () => {
       stripeInstance.webhooks.constructEvent.mockReturnValue(
         webhookEvent('customer.subscription.deleted', {
           id: 'sub_pf_del',
@@ -2145,27 +2206,37 @@ describe('StripeService', () => {
       );
 
       expect(result).toEqual({ received: true });
-      expect(clubService().freezeCoin).toHaveBeenCalledWith(uuid(5));
+      expect(clubServiceMock.freezeCoin).toHaveBeenCalledWith(uuid(5));
+      expect(clubServiceMock.trackSubscriptionStatus).toHaveBeenCalledWith(
+        uuid(5),
+        'sub_pf_del',
+        'canceled',
+      );
     });
 
     it('customer.subscription.deleted (business): suspends the company', async () => {
       stripeInstance.webhooks.constructEvent.mockReturnValue(
         webhookEvent('customer.subscription.deleted', {
           id: 'sub_biz_del',
-          metadata: { entityType: 'business', companyId: uuid(3) },
+          metadata: {
+            entityType: 'business',
+            companyId: uuid(3),
+            memberId: uuid(5),
+          },
         }),
       );
 
       await service.handleWebhookEvent('sig', Buffer.from('body'));
 
       expect(
-        companiesService().suspendFromSubscriptionDeleted,
+        companiesServiceMock.suspendFromSubscriptionDeleted,
       ).toHaveBeenCalledWith('sub_biz_del');
-      expect(clubService().freezeCoin).not.toHaveBeenCalled();
+      expect(clubServiceMock.freezeCoin).not.toHaveBeenCalled();
+      expect(clubServiceMock.trackSubscriptionStatus).not.toHaveBeenCalled();
     });
 
-    it('customer.subscription.deleted: handler errors are caught (webhook still acked)', async () => {
-      clubService().freezeCoin.mockRejectedValue(new Error('db down'));
+    it('customer.subscription.deleted: persistence errors reach Stripe so it retries', async () => {
+      clubServiceMock.freezeCoin.mockRejectedValue(new Error('db down'));
       stripeInstance.webhooks.constructEvent.mockReturnValue(
         webhookEvent('customer.subscription.deleted', {
           id: 'sub_err',
@@ -2173,12 +2244,9 @@ describe('StripeService', () => {
         }),
       );
 
-      const result = await service.handleWebhookEvent(
-        'sig',
-        Buffer.from('body'),
-      );
-
-      expect(result).toEqual({ received: true });
+      await expect(
+        service.handleWebhookEvent('sig', Buffer.from('body')),
+      ).rejects.toThrow('db down');
     });
 
     it('customer.subscription.deleted without memberId/business: no side effects', async () => {
@@ -2195,68 +2263,48 @@ describe('StripeService', () => {
       );
 
       expect(result).toEqual({ received: true });
-      expect(clubService().freezeCoin).not.toHaveBeenCalled();
+      expect(clubServiceMock.freezeCoin).not.toHaveBeenCalled();
       expect(
-        companiesService().suspendFromSubscriptionDeleted,
+        companiesServiceMock.suspendFromSubscriptionDeleted,
       ).not.toHaveBeenCalled();
     });
 
-    it('customer.subscription.updated (business): tracks status for past_due freeze logic', async () => {
+    it('customer.subscription.updated (business): tracks the status fetched again from Stripe', async () => {
+      stripeInstance.subscriptions.retrieve.mockResolvedValue({
+        id: 'sub_biz_upd',
+        status: 'past_due',
+        metadata: { entityType: 'business', companyId: uuid(3) },
+      });
       stripeInstance.webhooks.constructEvent.mockReturnValue(
         webhookEvent('customer.subscription.updated', {
           id: 'sub_biz_upd',
-          status: 'past_due',
+          status: 'active',
           metadata: { entityType: 'business', companyId: uuid(3) },
         }),
       );
 
       await service.handleWebhookEvent('sig', Buffer.from('body'));
 
-      expect(companiesService().trackSubscriptionStatus).toHaveBeenCalledWith(
+      expect(stripeInstance.subscriptions.retrieve).toHaveBeenCalledWith(
+        'sub_biz_upd',
+      );
+      expect(companiesServiceMock.trackSubscriptionStatus).toHaveBeenCalledWith(
         uuid(3),
         'sub_biz_upd',
         'past_due',
       );
+      expect(clubServiceMock.trackSubscriptionStatus).not.toHaveBeenCalled();
     });
 
-    it('customer.subscription.updated (business): tracking errors are caught', async () => {
-      companiesService().trackSubscriptionStatus.mockRejectedValue(
-        new Error('db down'),
-      );
-      stripeInstance.webhooks.constructEvent.mockReturnValue(
-        webhookEvent('customer.subscription.updated', {
-          id: 'sub_biz_err',
-          status: 'active',
-          metadata: { entityType: 'business', companyId: uuid(3) },
-        }),
-      );
-
-      const result = await service.handleWebhookEvent(
-        'sig',
-        Buffer.from('body'),
-      );
-
-      expect(result).toEqual({ received: true });
-    });
-
-    it('customer.subscription.updated (PF active): unfreezes the member wallet', async () => {
+    it('customer.subscription.updated (PF): a late redelivery records the current status, not the old one', async () => {
+      stripeInstance.subscriptions.retrieve.mockResolvedValue({
+        id: 'sub_pf_upd',
+        status: 'active',
+        metadata: { memberId: uuid(5) },
+      });
       stripeInstance.webhooks.constructEvent.mockReturnValue(
         webhookEvent('customer.subscription.updated', {
           id: 'sub_pf_upd',
-          status: 'active',
-          metadata: { memberId: uuid(5) },
-        }),
-      );
-
-      await service.handleWebhookEvent('sig', Buffer.from('body'));
-
-      expect(clubService().unfreezeCoin).toHaveBeenCalledWith(uuid(5));
-    });
-
-    it('customer.subscription.updated (PF not active): does not unfreeze', async () => {
-      stripeInstance.webhooks.constructEvent.mockReturnValue(
-        webhookEvent('customer.subscription.updated', {
-          id: 'sub_pf_past_due',
           status: 'past_due',
           metadata: { memberId: uuid(5) },
         }),
@@ -2264,25 +2312,415 @@ describe('StripeService', () => {
 
       await service.handleWebhookEvent('sig', Buffer.from('body'));
 
-      expect(clubService().unfreezeCoin).not.toHaveBeenCalled();
+      expect(clubServiceMock.trackSubscriptionStatus).toHaveBeenCalledWith(
+        uuid(5),
+        'sub_pf_upd',
+        'active',
+      );
     });
 
-    it('customer.subscription.updated (PF): unfreeze errors are caught', async () => {
-      clubService().unfreezeCoin.mockRejectedValue(new Error('db down'));
+    it('customer.subscription.updated: tracking errors reach Stripe so it retries', async () => {
+      stripeInstance.subscriptions.retrieve.mockResolvedValue({
+        id: 'sub_pf_err',
+        status: 'past_due',
+        metadata: { memberId: uuid(5) },
+      });
+      clubServiceMock.trackSubscriptionStatus.mockRejectedValue(
+        new Error('db down'),
+      );
       stripeInstance.webhooks.constructEvent.mockReturnValue(
-        webhookEvent('customer.subscription.updated', {
-          id: 'sub_pf_err',
-          status: 'active',
-          metadata: { memberId: uuid(5) },
+        webhookEvent('customer.subscription.updated', { id: 'sub_pf_err' }),
+      );
+
+      await expect(
+        service.handleWebhookEvent('sig', Buffer.from('body')),
+      ).rejects.toThrow('db down');
+    });
+  });
+
+  // ─── Falha de pagamento da assinatura (#697) ─────────────────────────────
+
+  describe('invoice.payment_failed', () => {
+    const failedInvoice = (overrides: Record<string, unknown> = {}) => ({
+      id: 'in_exemplo1',
+      amount_due: 2500,
+      currency: 'brl',
+      created: Date.parse('2026-12-02T23:52:00Z') / 1000,
+      attempt_count: 1,
+      parent: { subscription_details: { subscription: 'sub_pf' } },
+      ...overrides,
+    });
+    const pastDueSubscription = (overrides: Record<string, unknown> = {}) => ({
+      id: 'sub_pf',
+      status: 'past_due',
+      metadata: { memberId: uuid(5) },
+      items: { data: [{ price: { recurring: { interval: 'month' } } }] },
+      ...overrides,
+    });
+    const member = (overrides: Record<string, unknown> = {}) => ({
+      id: uuid(5),
+      name: 'Maria Exemplo',
+      githubHandle: 'maria-exemplo',
+      email: 'maria@exemplo.example',
+      secondaryEmails: ['outro@exemplo.example', 'Maria@Exemplo.example'],
+      ...overrides,
+    });
+    const deliver = (invoice: Record<string, unknown>) => {
+      stripeInstance.webhooks.constructEvent.mockReturnValue({
+        type: 'invoice.payment_failed',
+        data: { object: invoice },
+      });
+      return service.handleWebhookEvent('sig', Buffer.from('body'));
+    };
+
+    beforeEach(() => {
+      process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test';
+      stripeInstance.subscriptions.retrieve.mockResolvedValue(
+        pastDueSubscription(),
+      );
+      memberRepo.findOne.mockResolvedValue(member());
+    });
+
+    afterEach(() => {
+      delete process.env.STRIPE_WEBHOOK_SECRET;
+    });
+
+    it('PF: records past_due and emails the verified primary address once per invoice', async () => {
+      const result = await deliver(failedInvoice());
+
+      expect(result).toEqual({ received: true });
+      expect(clubServiceMock.trackSubscriptionStatus).toHaveBeenCalledWith(
+        uuid(5),
+        'sub_pf',
+        'past_due',
+      );
+      expect(memberRepo.findOne).toHaveBeenCalledWith({
+        where: { id: uuid(5) },
+        select: {
+          id: true,
+          name: true,
+          githubHandle: true,
+          email: true,
+          secondaryEmails: true,
+        },
+      });
+      const [template, to, ctx, referenceId] =
+        emailServiceMock.sendTemplateOnce.mock.calls[0];
+      expect(template).toBe('subscription-payment-failed');
+      expect(to).toBe('Maria@Exemplo.example');
+      expect(ctx).toMatchObject({
+        attendeeName: 'Maria Exemplo',
+        subscriptionName: 'assinatura mensal (Tesouro Codaqui)',
+        eventTimeZone: 'America/Sao_Paulo',
+      });
+      expect(ctx.paymentAmount).toMatch(/^R\$\s25,00$/);
+      expect(referenceId).toBe('in_exemplo1');
+    });
+
+    it('uses the first verified address when the profile email is the GitHub fallback', async () => {
+      memberRepo.findOne.mockResolvedValue(
+        member({
+          email: 'maria-exemplo@github.com',
+          secondaryEmails: ['maria@exemplo.example'],
         }),
       );
 
-      const result = await service.handleWebhookEvent(
-        'sig',
-        Buffer.from('body'),
+      await deliver(failedInvoice());
+
+      expect(emailServiceMock.sendTemplateOnce.mock.calls[0][1]).toBe(
+        'maria@exemplo.example',
+      );
+    });
+
+    it('does not email when the member has no verified address', async () => {
+      memberRepo.findOne.mockResolvedValue(member({ secondaryEmails: [] }));
+
+      await deliver(failedInvoice());
+
+      expect(clubServiceMock.trackSubscriptionStatus).toHaveBeenCalled();
+      expect(emailServiceMock.sendTemplateOnce).not.toHaveBeenCalled();
+    });
+
+    it('does not email when the subscription already recovered before the event arrived', async () => {
+      stripeInstance.subscriptions.retrieve.mockResolvedValue(
+        pastDueSubscription({ status: 'active' }),
       );
 
-      expect(result).toEqual({ received: true });
+      await deliver(failedInvoice());
+
+      expect(clubServiceMock.trackSubscriptionStatus).toHaveBeenCalledWith(
+        uuid(5),
+        'sub_pf',
+        'active',
+      );
+      expect(emailServiceMock.sendTemplateOnce).not.toHaveBeenCalled();
+    });
+
+    it('business: tracks the company and emails the responsible member naming the company', async () => {
+      stripeInstance.subscriptions.retrieve.mockResolvedValue(
+        pastDueSubscription({
+          id: 'sub_biz',
+          metadata: {
+            entityType: 'business',
+            companyId: uuid(3),
+            memberId: uuid(5),
+          },
+          items: { data: [{ price: { recurring: { interval: 'year' } } }] },
+        }),
+      );
+      companiesServiceMock.findById.mockResolvedValue({
+        id: uuid(3),
+        name: 'Empresa Exemplo',
+      });
+
+      await deliver(failedInvoice());
+
+      expect(companiesServiceMock.trackSubscriptionStatus).toHaveBeenCalledWith(
+        uuid(3),
+        'sub_biz',
+        'past_due',
+      );
+      expect(clubServiceMock.trackSubscriptionStatus).not.toHaveBeenCalled();
+      expect(
+        emailServiceMock.sendTemplateOnce.mock.calls[0][2].subscriptionName,
+      ).toBe('assinatura anual da empresa Empresa Exemplo');
+    });
+
+    it('invoice without a subscription: nothing to do', async () => {
+      await deliver(failedInvoice({ parent: null }));
+
+      expect(stripeInstance.subscriptions.retrieve).not.toHaveBeenCalled();
+      expect(emailServiceMock.sendTemplateOnce).not.toHaveBeenCalled();
+    });
+
+    it('a redelivery asks for the same invoice reference, so the email service dedupes it', async () => {
+      await deliver(failedInvoice());
+      await deliver(failedInvoice());
+
+      const references = emailServiceMock.sendTemplateOnce.mock.calls.map(
+        (call: unknown[]) => call[3],
+      );
+      expect(references).toEqual(['in_exemplo1', 'in_exemplo1']);
+    });
+
+    it('a tracking failure reaches Stripe and no email goes out', async () => {
+      clubServiceMock.trackSubscriptionStatus.mockRejectedValue(
+        new Error('db down'),
+      );
+
+      await expect(deliver(failedInvoice())).rejects.toThrow('db down');
+      expect(emailServiceMock.sendTemplateOnce).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getSubscriptionPaymentLink', () => {
+    const subscription = (overrides: Record<string, unknown> = {}) => ({
+      id: 'sub_pf',
+      status: 'past_due',
+      metadata: { memberId: uuid(5) },
+      latest_invoice: {
+        id: 'in_exemplo1',
+        status: 'open',
+        hosted_invoice_url: 'https://invoice.stripe.com/i/exemplo',
+      },
+      ...overrides,
+    });
+
+    it('returns the hosted invoice link to the owner', async () => {
+      stripeInstance.subscriptions.retrieve.mockResolvedValue(subscription());
+
+      await expect(
+        service.getSubscriptionPaymentLink('sub_pf', uuid(5)),
+      ).resolves.toEqual({
+        url: 'https://invoice.stripe.com/i/exemplo',
+      });
+      expect(stripeInstance.subscriptions.retrieve).toHaveBeenCalledWith(
+        'sub_pf',
+        {
+          expand: ['latest_invoice'],
+        },
+      );
+    });
+
+    it('another member gets the same 404 as a missing subscription', async () => {
+      stripeInstance.subscriptions.retrieve.mockResolvedValue(subscription());
+
+      await expect(
+        service.getSubscriptionPaymentLink('sub_pf', uuid(6)),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('a Stripe resource_missing becomes 404', async () => {
+      stripeInstance.subscriptions.retrieve.mockRejectedValue(
+        Object.assign(new Error('No such subscription'), {
+          code: 'resource_missing',
+        }),
+      );
+
+      await expect(
+        service.getSubscriptionPaymentLink('sub_x', uuid(5)),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('other Stripe errors are not hidden as 404', async () => {
+      stripeInstance.subscriptions.retrieve.mockRejectedValue(
+        new Error('Stripe fora do ar'),
+      );
+
+      await expect(
+        service.getSubscriptionPaymentLink('sub_x', uuid(5)),
+      ).rejects.toThrow('Stripe fora do ar');
+    });
+
+    it('rejects an id that is not a subscription without calling Stripe', async () => {
+      await expect(
+        service.getSubscriptionPaymentLink('in_exemplo1', uuid(5)),
+      ).rejects.toThrow(NotFoundException);
+      await expect(
+        service.getSubscriptionPaymentLink('sub_a/../b', uuid(5)),
+      ).rejects.toThrow(NotFoundException);
+      expect(stripeInstance.subscriptions.retrieve).not.toHaveBeenCalled();
+    });
+
+    it('409 when nothing is pending', async () => {
+      stripeInstance.subscriptions.retrieve.mockResolvedValue(
+        subscription({ status: 'active' }),
+      );
+
+      await expect(
+        service.getSubscriptionPaymentLink('sub_pf', uuid(5)),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it.each([
+      [
+        'paid invoice',
+        {
+          id: 'in_1',
+          status: 'paid',
+          hosted_invoice_url: 'https://invoice.stripe.com/i/1',
+        },
+      ],
+      [
+        'link that is not https',
+        {
+          id: 'in_1',
+          status: 'open',
+          hosted_invoice_url: 'http://invoice.stripe.com/i/1',
+        },
+      ],
+      ['invoice not expanded', 'in_1'],
+    ])('409 for a %s', async (_label, latestInvoice) => {
+      stripeInstance.subscriptions.retrieve.mockResolvedValue(
+        subscription({ latest_invoice: latestInvoice }),
+      );
+
+      await expect(
+        service.getSubscriptionPaymentLink('sub_pf', uuid(5)),
+      ).rejects.toThrow(ConflictException);
+    });
+  });
+
+  describe('reconcilePastDueSubscriptions', () => {
+    const pastDue = (id: string, memberId: string) => ({
+      id,
+      status: 'past_due',
+      metadata: { memberId },
+      items: { data: [{ price: { recurring: { interval: 'month' } } }] },
+      latest_invoice: {
+        id: `in_${id}`,
+        amount_due: 2500,
+        currency: 'brl',
+        created: 1796000000,
+      },
+    });
+
+    beforeEach(() => {
+      memberRepo.findOne.mockResolvedValue({
+        id: uuid(5),
+        name: 'Maria Exemplo',
+        githubHandle: 'maria-exemplo',
+        email: 'maria@exemplo.example',
+        secondaryEmails: ['maria@exemplo.example'],
+      });
+    });
+
+    it('walks every page, tracks each subscription and sends the missing email', async () => {
+      stripeInstance.subscriptions.list
+        .mockResolvedValueOnce({
+          data: [pastDue('sub_a', uuid(5))],
+          has_more: true,
+        })
+        .mockResolvedValueOnce({
+          data: [pastDue('sub_b', uuid(5))],
+          has_more: false,
+        })
+        .mockResolvedValueOnce({ data: [], has_more: false });
+
+      await service.reconcilePastDueSubscriptions();
+
+      expect(stripeInstance.subscriptions.list).toHaveBeenNthCalledWith(1, {
+        status: 'past_due',
+        limit: 100,
+        expand: ['data.latest_invoice'],
+      });
+      expect(stripeInstance.subscriptions.list).toHaveBeenNthCalledWith(2, {
+        status: 'past_due',
+        limit: 100,
+        expand: ['data.latest_invoice'],
+        starting_after: 'sub_a',
+      });
+      expect(clubServiceMock.trackSubscriptionStatus).toHaveBeenCalledTimes(2);
+      expect(
+        emailServiceMock.sendTemplateOnce.mock.calls.map(
+          (call: unknown[]) => call[3],
+        ),
+      ).toEqual(['in_sub_a', 'in_sub_b']);
+    });
+
+    it('one failing subscription does not stop the others', async () => {
+      stripeInstance.subscriptions.list
+        .mockResolvedValueOnce({
+          data: [pastDue('sub_a', uuid(5)), pastDue('sub_b', uuid(5))],
+          has_more: false,
+        })
+        .mockResolvedValueOnce({ data: [], has_more: false });
+      clubServiceMock.trackSubscriptionStatus.mockRejectedValueOnce(
+        new Error('db down'),
+      );
+
+      await service.reconcilePastDueSubscriptions();
+
+      expect(clubServiceMock.trackSubscriptionStatus).toHaveBeenCalledTimes(2);
+      expect(emailServiceMock.sendTemplateOnce).toHaveBeenCalledTimes(1);
+      expect(emailServiceMock.sendTemplateOnce.mock.calls[0][3]).toBe(
+        'in_sub_b',
+      );
+    });
+
+    it('also reconciles unpaid subscriptions', async () => {
+      stripeInstance.subscriptions.list
+        .mockResolvedValueOnce({ data: [], has_more: false })
+        .mockResolvedValueOnce({
+          data: [{ ...pastDue('sub_unpaid', uuid(5)), status: 'unpaid' }],
+          has_more: false,
+        });
+
+      await service.reconcilePastDueSubscriptions();
+
+      expect(stripeInstance.subscriptions.list).toHaveBeenNthCalledWith(2, {
+        status: 'unpaid',
+        limit: 100,
+        expand: ['data.latest_invoice'],
+      });
+      expect(clubServiceMock.trackSubscriptionStatus).toHaveBeenCalledWith(
+        uuid(5),
+        'sub_unpaid',
+        'unpaid',
+      );
+      expect(emailServiceMock.sendTemplateOnce.mock.calls[0][3]).toBe(
+        'in_sub_unpaid',
+      );
     });
   });
 
@@ -3195,6 +3633,51 @@ describe('StripeService', () => {
         'pi_coin_err',
       );
     });
+
+    it.each([
+      ['PF', { memberId: uuid(5) }, true],
+      [
+        'business',
+        { entityType: 'business', companyId: uuid(3), memberId: uuid(5) },
+        false,
+      ],
+    ])(
+      '%s recovery: records the current status after the ledger',
+      async (_label, metadata, tracksMember) => {
+        stripeInstance.subscriptions.retrieve.mockResolvedValue({
+          id: 'sub_recovered',
+          status: 'active',
+          metadata,
+        });
+        txRepo.findOneBy.mockResolvedValue(null);
+        stripeInstance.paymentIntents.retrieve.mockResolvedValue({
+          id: 'pi_recovered',
+          latest_charge: null,
+        });
+        stripeInstance.webhooks.constructEvent.mockReturnValue(
+          invoiceEvent({
+            id: 'in_recovered',
+            subscription: 'sub_recovered',
+            amount_paid: 2500,
+            payment_intent: 'pi_recovered',
+          }),
+        );
+
+        await service.handleWebhookEvent('sig', Buffer.from('body'));
+
+        if (tracksMember) {
+          expect(clubServiceMock.trackSubscriptionStatus).toHaveBeenCalledWith(
+            uuid(5),
+            'sub_recovered',
+            'active',
+          );
+        } else {
+          expect(
+            clubServiceMock.trackSubscriptionStatus,
+          ).not.toHaveBeenCalled();
+        }
+      },
+    );
 
     it('warns and skips when the invoice has no resolvable subscription', async () => {
       stripeInstance.webhooks.constructEvent.mockReturnValue(

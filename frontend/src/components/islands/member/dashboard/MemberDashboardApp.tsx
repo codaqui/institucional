@@ -634,6 +634,7 @@ function MemberDashboardInner() {
               limit={subsLimit}
               onPageChange={setSubsPage}
               onCancelClick={setCancelSubId}
+              authFetch={authFetch}
             />
           </Paper>
         )}

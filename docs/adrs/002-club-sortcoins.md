@@ -31,7 +31,7 @@ Implementar um módulo `club` no backend com:
 1. **Uma wallet por membro**, com saldos em JSONB (`balances`) e tipos congeláveis (`frozenTypes: text[]`).
 2. **Conversão fixa:** 1 BRL doado = 1 SortCoin creditado.
 3. **Crédito automático** via webhook Stripe `invoice.payment_succeeded`.
-4. **Congelamento** ao cancelar assinatura (`customer.subscription.deleted`) ou após >3 dias em `past_due`.
+4. **Congelamento** ao cancelar assinatura (`customer.subscription.deleted`) ou após >3 dias em `past_due`/`unpaid`.
 5. **Sorteios** (`Raffle`) com custo fixo em SortCoins, vencedor sorteado proporcionalmente aos tickets acumulados (`coinsSpent`), com seed auditável (SHA-256).
 
 ## Regras de negócio
@@ -40,8 +40,9 @@ Implementar um módulo `club` no backend com:
 |-------|---------|
 | Taxa de conversão | 1 BRL = 1 SortCoin |
 | Crédito | `invoice.payment_succeeded` |
-| Congelamento | Cancelamento ou `past_due` > 3 dias |
-| Descongelamento | Novo `invoice.payment_succeeded` |
+| Congelamento | Na hora, no cancelamento efetivo (`customer.subscription.deleted`). Depois de mais de 3 dias em `past_due` ou `unpaid`, por um cron diário (03:10 UTC) que lê `member_subscription_tracking` |
+| Descongelamento | Volta a `active`, gravada por `customer.subscription.updated` ou por `invoice.payment_succeeded` |
+| Falha de pagamento | `invoice.payment_failed` grava o status (a carência conta a partir da primeira mudança de status) e manda o e-mail `subscription-payment-failed`, uma vez por fatura |
 | Inscrição em sorteio | Apenas wallet ativa; dedução atômica |
 | Saldo negativo | Nunca permitido |
 | Vencedor | Proporcional aos tickets; seed salvo para re-verificação |
@@ -52,6 +53,11 @@ Implementar um módulo `club` no backend com:
 - **Entidades:** `Wallet`, `WalletTransaction`, `Raffle`, `RaffleEntry`
 - **Tabelas:** `club_wallets`, `club_wallet_transactions`, `club_raffles`, `club_raffle_entries`
 - **Atualizações de saldo:** sempre em transação DB com `SELECT ... FOR UPDATE` e unique constraint `(source, referenceId, coinType)` para idempotência de webhook.
+- **Carência de pagamento pendente (PF):** `member_subscription_tracking` (Migration 061) guarda uma linha por assinatura, com `status`, `statusChangedAt` e `frozenAt`. Reentrega do mesmo status não muda `statusChangedAt`; mudar entre `past_due` e `unpaid` também preserva o início da carência. O cancelamento grava `canceled`, para a linha não voltar a congelar pela carência. Empresas seguem em `company_subscription_tracking` (ADR 003).
+- **Webhooks de assinatura:** `customer.subscription.updated` busca a assinatura de novo na Stripe antes de gravar, porque a ordem dos eventos não é garantida. Erros em `updated`, `deleted` e `invoice.payment_failed` não recebem ACK 200, e a Stripe reentrega; os passos são idempotentes.
+- **Aviso de pagamento pendente:** vai para o e-mail verificado do membro dono da assinatura (`metadata.memberId`; em empresa, o responsável). O log em `email_logs` usa o id da fatura como referência, o que evita repetição. Supressões `admin`, `complaint` e `bounce_manual` geram log `skipped`. O reenvio pelo admin não vale para esse template.
+- **Regularização:** `GET /stripe/subscriptions/:id/payment-link` devolve a fatura hospedada da Stripe só ao dono da assinatura, e só quando ela está `past_due` ou `unpaid` com fatura `open`. A Área do Membro mostra "Pagamento pendente" e o botão "Regularizar pagamento".
+- **Conciliação:** um cron diário (12:00 UTC) lista na Stripe as assinaturas `past_due` e `unpaid` e grava o acompanhamento e o e-mail que faltarem. Isso cobre webhook perdido. Para assinatura achada só pela conciliação, a carência conta da data em que foi achada.
 - **Endpoints:** `/club/wallet`, `/club/raffles`, `/club/raffles/:id/enter`, `/club/raffles` (admin), `/club/raffles/:id/draw` (admin), `/club/raffles/:id/cancel` (admin).
 
 ## Consequências

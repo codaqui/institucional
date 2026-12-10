@@ -349,7 +349,7 @@ O JSON do spec (`GET /docs-json`) é servido **sempre, inclusive em produção**
 ```bash
 # Instale a CLI: https://stripe.com/docs/stripe-cli
 stripe listen --forward-to localhost:3001/stripe/webhook \
-  --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,invoice.payment_succeeded,charge.refunded,charge.succeeded,charge.updated,customer.subscription.deleted,customer.subscription.updated
+  --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,invoice.payment_succeeded,invoice.payment_failed,charge.refunded,charge.succeeded,charge.updated,customer.subscription.deleted,customer.subscription.updated
 # A CLI imprime o STRIPE_WEBHOOK_SECRET temporário — cole no .env
 ```
 
@@ -358,7 +358,7 @@ stripe listen --forward-to localhost:3001/stripe/webhook \
 1. Acesse [dashboard.stripe.com → Webhooks](https://dashboard.stripe.com/webhooks)
 2. Clique em **"Add endpoint"**
 3. URL: `https://api.codaqui.dev/stripe/webhook`
-4. Eventos a ouvir: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `invoice.payment_succeeded`, `charge.refunded`, `charge.succeeded`, `charge.updated`, `customer.subscription.deleted`, `customer.subscription.updated`
+4. Eventos a ouvir: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `invoice.payment_succeeded`, `invoice.payment_failed`, `charge.refunded`, `charge.succeeded`, `charge.updated`, `customer.subscription.deleted`, `customer.subscription.updated`
 5. Copie o **Signing secret** (`whsec_...`) gerado e defina como `STRIPE_WEBHOOK_SECRET` no servidor de produção
 
 ---

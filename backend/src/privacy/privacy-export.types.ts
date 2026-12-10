@@ -22,6 +22,7 @@ export interface MemberDataExport {
     reimbursements: Array<Record<string, unknown>>;
     wallet: Record<string, unknown> | null;
     walletTransactions: Array<Record<string, unknown>>;
+    memberSubscriptions: Array<Record<string, unknown>>;
     companies: Array<Record<string, unknown>>;
     subscriptions: Array<Record<string, unknown>>;
   };

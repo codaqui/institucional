@@ -33,6 +33,17 @@ describe('PrivacyExportService', () => {
         ? Promise.resolve([{ id: 'mentor-session', mentorId: 'profile-1', menteeName: 'Outra pessoa', menteeEmail: 'other@example.com', topicTags: ['DevOps'], status: 'completed' }])
         : Promise.resolve([{ id: 'mentee-session', menteeMemberId: memberId, menteeName: 'Maria', menteeEmail: member.email, token: 'guest-secret', status: 'completed' }])),
     };
+    const subscriptionTrackingRepository = {
+      find: jest.fn().mockResolvedValue([
+        {
+          id: 'trk-1',
+          memberId,
+          stripeSubscriptionId: 'sub_exemplo',
+          status: 'past_due',
+          frozenAt: null,
+        },
+      ]),
+    };
     const availabilityExceptionRepository = {
       find: jest.fn().mockResolvedValue([
         {
@@ -57,6 +68,7 @@ describe('PrivacyExportService', () => {
       MentorshipSession: sessionRepository,
       C4pTalk: { find: jest.fn().mockResolvedValue([{ id: 'talk-1', speakerEmail: member.email, title: 'Palestra' }]) },
       C4pVote: { find: jest.fn().mockResolvedValue([{ id: 'vote-1', evaluatorDesignationId: 'designation-1', scores: { content: 5 } }]) },
+      MemberSubscriptionTracking: subscriptionTrackingRepository,
       ReimbursementRequest: { find: jest.fn().mockResolvedValue([{ id: 'reimbursement-1', memberId, amount: 50, pixKey: 'pix-must-not-leak@exemplo.example' }]) },
       Transaction: { find: jest.fn().mockResolvedValue([{ id: 'tx-1', description: `Doação [${memberId}]`, amount: '10.00', referenceId: 'stripe-pi:1' }]) },
     };
@@ -94,6 +106,12 @@ describe('PrivacyExportService', () => {
       where: { mentorId: 'profile-1' },
     });
     expect(exported.events.registrations[1]).not.toHaveProperty('attendeeEmail');
+    expect(exported.finance.memberSubscriptions).toEqual([
+      { id: 'trk-1', memberId, status: 'past_due', frozenAt: null },
+    ]);
+    expect(subscriptionTrackingRepository.find).toHaveBeenCalledWith({
+      where: { memberId },
+    });
     expect(registrationRepository.find).toHaveBeenCalledWith({
       where: [{ memberId }, { payerMemberId: memberId }],
     });
