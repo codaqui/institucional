@@ -63,14 +63,15 @@ const RSS_PATH =
     title={`Blog da ${config.shortName}`}
     subtitle={`Histórias, prestações de contas e novidades da comunidade ${config.name}.`}
     bgClass="cq-community-hero"
-    eyebrowClass="text-white/85"
-    subtitleClass="text-white/95"
+    contentClass="text-text-primary"
+    eyebrowClass="text-current"
+    subtitleClass="text-current"
     disableGradient
   >
     <div class="mb-4 flex flex-wrap justify-center gap-2">
       {
         metrics.map((metric) => (
-          <span class="rounded-full bg-white/15 px-3 py-1 text-sm font-bold text-white">
+          <span class="rounded-full bg-white/15 px-3 py-1 text-sm font-bold text-current">
             {metric}
           </span>
         ))
@@ -90,7 +91,7 @@ const RSS_PATH =
       </a>
       <a
         href={`${basePath}/rss.xml`}
-        class="inline-flex items-center justify-center gap-2 rounded-lg border border-white/45 px-4 py-2.5 font-bold text-white no-underline transition-colors hover:border-white hover:bg-white/10"
+        class="inline-flex items-center justify-center gap-2 rounded-lg border border-current/45 px-4 py-2.5 font-bold text-current no-underline transition-colors hover:border-current hover:bg-black/5"
       >
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" class="h-5 w-5">
           <path d={RSS_PATH}></path>
@@ -165,9 +166,18 @@ const RSS_PATH =
      * casaria e o hero ficava sem fundo (texto branco sobre a página clara). */
     :global(.cq-community-hero) {
       background-color: var(--community-primary);
+      color: var(--cq-text-primary);
     }
     :global([data-theme="dark"] .cq-community-hero) {
       background-color: var(--community-primary-dark);
+    }
+    @supports (color: contrast-color(red)) {
+      :global(.cq-community-hero) {
+        color: contrast-color(var(--community-primary));
+      }
+      :global([data-theme="dark"] .cq-community-hero) {
+        color: contrast-color(var(--community-primary-dark));
+      }
     }
   </style>
 </CommunityLayout>
