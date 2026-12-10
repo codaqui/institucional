@@ -188,6 +188,7 @@ export class PrivacyExportService {
       exclusions: [
         'Tokens OAuth/JWT, tokens de guest/check-in e hashes de descadastro',
         'Credenciais e objetos completos do Stripe',
+        'Chave PIX de solicitações de reembolso (visível somente na revisão financeira)',
         'Dados pessoais de terceiros em compras, sessões ou curadoria',
         'Logs técnicos, IPs, payloads internos e conteúdo de auditoria sobre outros atores',
       ],

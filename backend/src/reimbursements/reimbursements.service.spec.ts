@@ -17,6 +17,18 @@ import { AccountType } from '../ledger/entities/account.entity';
 const uuid = (n: number) =>
   `${String(n).padStart(8, '0')}-0000-0000-0000-000000000000`;
 
+// Chave fictícia: nenhum teste usa dado de pessoa real.
+const PIX_KEY = 'maria@exemplo.example';
+
+const createDto = (overrides = {}) => ({
+  accountId: uuid(10),
+  amount: 75,
+  description: 'Uber',
+  receiptUrl: 'https://example.com/receipt.pdf',
+  pixKey: PIX_KEY,
+  ...overrides,
+});
+
 const mockReimbursement = (overrides = {}): Partial<ReimbursementRequest> => ({
   id: uuid(1),
   memberId: uuid(5),
@@ -94,14 +106,7 @@ describe('ReimbursementsService', () => {
 
   describe('createRequest', () => {
     it('should create a pending reimbursement request', async () => {
-      const dto = {
-        accountId: uuid(10),
-        amount: 75,
-        description: 'Uber',
-        receiptUrl: 'https://example.com/receipt.pdf',
-      };
-
-      await service.createRequest(uuid(5), dto);
+      await service.createRequest(uuid(5), createDto());
 
       expect(repo.create).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -122,12 +127,7 @@ describe('ReimbursementsService', () => {
     ])(
       'preserva centavos ao criar solicitação (amount %s — %s)',
       async (amount) => {
-        await service.createRequest(uuid(5), {
-          accountId: uuid(10),
-          amount,
-          description: 'Despesa',
-          receiptUrl: 'https://example.com/receipt.pdf',
-        });
+        await service.createRequest(uuid(5), createDto({ amount }));
 
         expect(repo.create).toHaveBeenCalledWith(
           expect.objectContaining({ amount }),
@@ -140,25 +140,38 @@ describe('ReimbursementsService', () => {
 
     it('should throw when receiptUrl is empty', async () => {
       await expect(
-        service.createRequest(uuid(5), {
-          accountId: uuid(10),
-          amount: 75,
-          description: 'Test',
-          receiptUrl: '  ',
-        }),
+        service.createRequest(uuid(5), createDto({ receiptUrl: '  ' })),
       ).rejects.toThrow(BadRequestException);
     });
 
     it('should throw when amount is zero or negative', async () => {
       await expect(
-        service.createRequest(uuid(5), {
-          accountId: uuid(10),
-          amount: 0,
-          description: 'Test',
-          receiptUrl: 'https://example.com/r.pdf',
-        }),
+        service.createRequest(uuid(5), createDto({ amount: 0 })),
       ).rejects.toThrow(BadRequestException);
     });
+
+    it('guarda a chave PIX sem espaços e não a devolve na resposta', async () => {
+      const result = await service.createRequest(
+        uuid(5),
+        createDto({ pixKey: `  ${PIX_KEY} ` }),
+      );
+
+      expect(repo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ pixKey: PIX_KEY }),
+      );
+      expect(result).not.toHaveProperty('pixKey');
+      expect(JSON.stringify(result)).not.toContain(PIX_KEY);
+    });
+
+    it.each([[undefined], [''], ['   '], ['não é uma chave']])(
+      'recusa a solicitação com chave PIX %p',
+      async (pixKey) => {
+        await expect(
+          service.createRequest(uuid(5), createDto({ pixKey })),
+        ).rejects.toThrow(BadRequestException);
+        expect(repo.save).not.toHaveBeenCalled();
+      },
+    );
   });
 
   // ─── getMyRequests ────────────────────────────────────────────────────────
@@ -174,6 +187,15 @@ describe('ReimbursementsService', () => {
         expect.objectContaining({ where: { memberId: uuid(5) } }),
       );
     });
+
+    it('não pede a chave PIX: a lista do membro usa só as colunas padrão', async () => {
+      repo.find.mockResolvedValue([mockReimbursement()]);
+
+      await service.getMyRequests(uuid(5));
+
+      const [options] = repo.find.mock.calls[0] as [Record<string, unknown>];
+      expect(options).not.toHaveProperty('select');
+    });
   });
 
   // ─── getAllRequests ────────────────────────────────────────────────────────
@@ -181,12 +203,44 @@ describe('ReimbursementsService', () => {
   describe('getAllRequests', () => {
     it('should return paginated results', async () => {
       repo.findAndCount.mockResolvedValue([[mockReimbursement()], 1]);
+      repo.find.mockResolvedValue([{ id: uuid(1), pixKey: PIX_KEY }]);
 
       const result = await service.getAllRequests(1, 20);
 
       expect(result.data).toHaveLength(1);
       expect(result.total).toBe(1);
       expect(result.totalPages).toBe(1);
+    });
+
+    it('entrega a chave PIX de cada solicitação a quem revisa', async () => {
+      repo.findAndCount.mockResolvedValue([
+        [mockReimbursement(), mockReimbursement({ id: uuid(2) })],
+        2,
+      ]);
+      // A segunda solicitação é anterior ao campo: fica sem chave.
+      repo.find.mockResolvedValue([
+        { id: uuid(1), pixKey: PIX_KEY },
+        { id: uuid(2), pixKey: null },
+      ]);
+
+      const result = await service.getAllRequests(1, 20);
+
+      expect(result.data.map((request) => request.pixKey)).toEqual([
+        PIX_KEY,
+        null,
+      ]);
+      expect(repo.find).toHaveBeenCalledWith(
+        expect.objectContaining({ select: { id: true, pixKey: true } }),
+      );
+    });
+
+    it('não consulta chaves quando a página vem vazia', async () => {
+      repo.findAndCount.mockResolvedValue([[], 0]);
+
+      const result = await service.getAllRequests(1, 20);
+
+      expect(result.data).toEqual([]);
+      expect(repo.find).not.toHaveBeenCalled();
     });
   });
 
@@ -570,7 +624,8 @@ describe('ReimbursementsService', () => {
   describe('getPublicInfo', () => {
     it('should return sanitized public info', async () => {
       const request = {
-        ...mockReimbursement(),
+        // Mesmo que a consulta trouxesse a chave, a projeção pública não a repassa.
+        ...mockReimbursement({ pixKey: PIX_KEY }),
         member: { githubHandle: 'user1', name: 'User One', avatarUrl: 'url' },
         reviewedBy: {
           githubHandle: 'admin',
@@ -593,6 +648,7 @@ describe('ReimbursementsService', () => {
         avatarUrl: 'admin-url',
       });
       expect(result.amount).toBe(75);
+      expect(JSON.stringify(result)).not.toContain(PIX_KEY);
     });
 
     it('should throw when not found', async () => {

@@ -1,3 +1,4 @@
+import { getMetadataArgsStorage } from 'typeorm';
 import { ReimbursementRequest } from './reimbursement-request.entity';
 import {
   expectNumericAmountColumn,
@@ -27,5 +28,21 @@ describe('ReimbursementRequest entity — amount', () => {
     expect(transformer?.to?.(0.01)).toBe(0.01);
     expect(transformer?.to?.(10.5)).toBe(10.5);
     expect(transformer?.to?.(1234.56)).toBe(1234.56);
+  });
+});
+
+describe('ReimbursementRequest entity — pixKey', () => {
+  const pixKeyColumn = getMetadataArgsStorage().columns.find(
+    (column) =>
+      column.target === ReimbursementRequest &&
+      column.propertyName === 'pixKey',
+  );
+
+  it('fica fora das consultas padrão (select: false)', () => {
+    expect(pixKeyColumn?.options.select).toBe(false);
+  });
+
+  it('aceita nulo para preservar as solicitações anteriores ao campo', () => {
+    expect(pixKeyColumn?.options.nullable).toBe(true);
   });
 });

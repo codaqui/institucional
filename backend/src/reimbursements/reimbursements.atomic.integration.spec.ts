@@ -37,6 +37,8 @@ describePostgres('ReimbursementsService atomicidade (PostgreSQL)', () => {
   let requests: Repository<ReimbursementRequest>;
   let txs: Repository<Transaction>;
   const schema = `reimbursement_test_${randomUUID().replaceAll('-', '')}`;
+  // Chave fictícia: nenhum teste usa dado de pessoa real.
+  const PIX_KEY = 'maria@exemplo.example';
 
   const createMember = (handle: string) =>
     members.save(
@@ -81,6 +83,7 @@ describePostgres('ReimbursementsService atomicidade (PostgreSQL)', () => {
           amount,
           description: `Despesa ${label} ${i + 1}`,
           receiptUrl: 'https://example.test/receipt.pdf',
+          pixKey: PIX_KEY,
         }),
       );
     }
@@ -256,6 +259,7 @@ describePostgres('ReimbursementsService atomicidade (PostgreSQL)', () => {
       amount: 75.5,
       description: 'Valor exato do saldo',
       receiptUrl: 'https://example.test/receipt.pdf',
+      pixKey: PIX_KEY,
     });
     await expect(
       reimbursementsService.approveRequest(exact.id, reviewer, {
@@ -271,6 +275,7 @@ describePostgres('ReimbursementsService atomicidade (PostgreSQL)', () => {
       amount: 75.51,
       description: 'Um centavo acima do saldo',
       receiptUrl: 'https://example.test/receipt.pdf',
+      pixKey: PIX_KEY,
     });
     await expect(
       reimbursementsService.approveRequest(above.id, reviewer, {
@@ -282,5 +287,43 @@ describePostgres('ReimbursementsService atomicidade (PostgreSQL)', () => {
         internalReceiptUrl: 'https://drive.google.com/file/4',
       }),
     ).rejects.toThrow(/R\$ 75\.50.*R\$ 75\.51/);
+  });
+
+  it('a chave PIX só sai pela fila de revisão e sobrevive à aprovação e à reversão', async () => {
+    const { requester, created } = await setupWallet('T4', 100, [40]);
+    const [request] = created;
+    const reviewer = (await createMember('reviewer-t4')).id;
+    const reviewQueueKey = async () =>
+      (await reimbursementsService.getAllRequests(1, 100)).data.find(
+        (row) => row.id === request.id,
+      )?.pixKey;
+    const serialized = (value: unknown) => JSON.stringify(value);
+
+    // Criação, lista do membro, projeção pública e consulta padrão: sem a chave.
+    expect(serialized(request)).not.toContain(PIX_KEY);
+    expect(
+      serialized(await reimbursementsService.getMyRequests(requester.id)),
+    ).not.toContain(PIX_KEY);
+    expect(
+      serialized(await reimbursementsService.getPublicInfo(request.id)),
+    ).not.toContain(PIX_KEY);
+    expect(
+      serialized(await requests.findOneByOrFail({ id: request.id })),
+    ).not.toContain(PIX_KEY);
+
+    await expect(reviewQueueKey()).resolves.toBe(PIX_KEY);
+
+    // Aprovar e reverter salvam a linha carregada sem a chave: a coluna não pode ser apagada.
+    const approved = await reimbursementsService.approveRequest(
+      request.id,
+      reviewer,
+      { internalReceiptUrl: 'https://drive.google.com/file/5' },
+    );
+    expect(serialized(approved)).not.toContain(PIX_KEY);
+    await expect(reviewQueueKey()).resolves.toBe(PIX_KEY);
+
+    const reverted = await reimbursementsService.revertApproval(request.id);
+    expect(serialized(reverted)).not.toContain(PIX_KEY);
+    await expect(reviewQueueKey()).resolves.toBe(PIX_KEY);
   });
 });
