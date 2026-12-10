@@ -534,6 +534,33 @@ describe('EmailService', () => {
       expect(provider.send).not.toHaveBeenCalled();
       expect(emailLogRepo.save).not.toHaveBeenCalled();
     });
+
+    it('mantém check, envio e log sob o mesmo lock por destinatário e referência', async () => {
+      await service.sendTemplateOnce(
+        EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED,
+        'maria@exemplo.example',
+        paymentContext,
+        'in_exemplo1',
+      );
+
+      const lockKey = 'email-once:subscription-payment-failed:in_exemplo1:maria@exemplo.example';
+      expect(queryRunner.query).toHaveBeenNthCalledWith(
+        1,
+        'SELECT pg_advisory_lock(hashtext($1))',
+        [lockKey],
+      );
+      expect(queryRunner.query).toHaveBeenLastCalledWith(
+        'SELECT pg_advisory_unlock(hashtext($1))',
+        [lockKey],
+      );
+      expect(queryRunner.release).toHaveBeenCalled();
+      expect(queryRunner.query.mock.invocationCallOrder[0]).toBeLessThan(
+        provider.send.mock.invocationCallOrder[0],
+      );
+      expect(emailLogRepo.save.mock.invocationCallOrder[0]).toBeLessThan(
+        queryRunner.query.mock.invocationCallOrder.at(-1),
+      );
+    });
   });
 
   describe('resend', () => {

@@ -189,6 +189,18 @@ describe('exceptionBlocks', () => {
       expect(blocks(fallBack, '2026-11-02T05:00:00Z', 30)).toBe(false);
     });
 
+    it('uses the post-transition offset immediately after the clocks go back', () => {
+      const window = exception(
+        '2027-11-07',
+        '2027-11-07',
+        ['02:15', '02:45'],
+        NEW_YORK,
+      );
+
+      expect(blocks(window, '2027-11-07T06:20:00Z', 10)).toBe(false);
+      expect(blocks(window, '2027-11-07T07:20:00Z', 10)).toBe(true);
+    });
+
     it('places a partial window with the offset in force on that day', () => {
       // 09:00 às 10:00 em Nova York: 14:00Z no dia 7 (EST), 13:00Z no dia 8 (EDT).
       const window = exception(

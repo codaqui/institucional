@@ -91,7 +91,12 @@ describe('ClubService', () => {
     };
 
     dataSource = {
-      transaction: jest.fn(),
+      transaction: jest.fn(async (work) =>
+        work({
+          getRepository: (entity: unknown) =>
+            entity === Wallet ? walletRepo : trackingRepo,
+        }),
+      ),
       query: jest.fn(),
     };
 
@@ -648,13 +653,47 @@ describe('ClubService', () => {
       }
     });
 
-    it('congela a carteira e grava frozenAt na primeira vez', async () => {
-      const row = {
+    it('não congela uma assinatura recuperada antes de obter o lock', async () => {
+      const stale = {
+        id: 'trk-1',
         memberId: MEMBER_ID,
         stripeSubscriptionId: 'sub_a',
+        status: 'past_due',
+        statusChangedAt: new Date('2026-12-01T03:10:00Z'),
+        frozenAt: null,
+      };
+      trackingRepo.find.mockResolvedValue([stale]);
+      trackingRepo.findOne.mockResolvedValue({ ...stale, status: 'active' });
+      dataSource.transaction.mockImplementation(async (work) =>
+        work({
+          getRepository: (entity: unknown) =>
+            entity === Wallet ? walletRepo : trackingRepo,
+        }),
+      );
+
+      await service.freezePastDueSubscriptions(NOW);
+
+      expect(trackingRepo.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'trk-1' },
+          lock: { mode: 'pessimistic_write' },
+        }),
+      );
+      expect(walletRepo.findOne).not.toHaveBeenCalled();
+      expect(trackingRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('congela a carteira e grava frozenAt na primeira vez', async () => {
+      const row = {
+        id: 'trk-a',
+        memberId: MEMBER_ID,
+        stripeSubscriptionId: 'sub_a',
+        status: 'past_due',
+        statusChangedAt: new Date('2026-12-01T03:10:00Z'),
         frozenAt: null,
       };
       trackingRepo.find.mockResolvedValue([row]);
+      trackingRepo.findOne.mockResolvedValue(row);
       walletRepo.findOne.mockResolvedValue(makeWallet({ frozenTypes: [] }));
 
       await service.freezePastDueSubscriptions(NOW);
@@ -669,13 +708,16 @@ describe('ClubService', () => {
 
     it('congela de novo quem já tinha frozenAt, sem regravar a data', async () => {
       const earlier = new Date('2026-12-08T03:10:00Z');
-      trackingRepo.find.mockResolvedValue([
-        {
-          memberId: MEMBER_ID,
-          stripeSubscriptionId: 'sub_a',
-          frozenAt: earlier,
-        },
-      ]);
+      const row = {
+        id: 'trk-a',
+        memberId: MEMBER_ID,
+        stripeSubscriptionId: 'sub_a',
+        status: 'past_due',
+        statusChangedAt: new Date('2026-12-01T03:10:00Z'),
+        frozenAt: earlier,
+      };
+      trackingRepo.find.mockResolvedValue([row]);
+      trackingRepo.findOne.mockResolvedValue(row);
       walletRepo.findOne.mockResolvedValue(makeWallet({ frozenTypes: [] }));
 
       await service.freezePastDueSubscriptions(NOW);
@@ -687,14 +729,28 @@ describe('ClubService', () => {
     });
 
     it('uma falha não impede as demais linhas', async () => {
-      trackingRepo.find.mockResolvedValue([
+      const rows = [
         {
+          id: 'trk-a',
           memberId: 'membro-quebrado',
           stripeSubscriptionId: 'sub_a',
+          status: 'past_due',
+          statusChangedAt: new Date('2026-12-01T03:10:00Z'),
           frozenAt: null,
         },
-        { memberId: MEMBER_ID, stripeSubscriptionId: 'sub_b', frozenAt: null },
-      ]);
+        {
+          id: 'trk-b',
+          memberId: MEMBER_ID,
+          stripeSubscriptionId: 'sub_b',
+          status: 'past_due',
+          statusChangedAt: new Date('2026-12-01T03:10:00Z'),
+          frozenAt: null,
+        },
+      ];
+      trackingRepo.find.mockResolvedValue(rows);
+      trackingRepo.findOne.mockImplementation(async ({ where }: any) =>
+        rows.find((row) => row.id === where.id),
+      );
       walletRepo.findOne
         .mockRejectedValueOnce(new Error('falha de banco'))
         .mockResolvedValueOnce(makeWallet({ frozenTypes: [] }));

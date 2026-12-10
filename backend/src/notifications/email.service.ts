@@ -205,6 +205,24 @@ export class EmailService {
     return run;
   }
 
+  private async withTemplateOnceLock<T>(
+    lockKey: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const queryRunner = this.emailLogRepo.manager.connection.createQueryRunner();
+    await queryRunner.connect();
+    try {
+      await queryRunner.query('SELECT pg_advisory_lock(hashtext($1))', [lockKey]);
+      return await work();
+    } finally {
+      try {
+        await queryRunner.query('SELECT pg_advisory_unlock(hashtext($1))', [lockKey]);
+      } finally {
+        await queryRunner.release();
+      }
+    }
+  }
+
   sanitizeOperationalError(rawError: unknown): string {
     let raw = '';
     if (rawError instanceof Error) {
@@ -338,36 +356,39 @@ export class EmailService {
     ctx: EmailTemplateContext,
     referenceId: string,
   ): Promise<EmailLog | null> {
-    const alreadyHandled = await this.emailLogRepo.exists({
-      where: [
-        { template, registrationId: referenceId, status: EmailStatus.SENT },
-        { template, registrationId: referenceId, error: SUPPRESSED_ERROR },
-      ],
-    });
-    if (alreadyHandled) return null;
+    const lockKey = `email-once:${template}:${referenceId}:${to.trim().toLowerCase()}`;
+    return this.withTemplateOnceLock(lockKey, async () => {
+      const alreadyHandled = await this.emailLogRepo.exists({
+        where: [
+          { template, registrationId: referenceId, status: EmailStatus.SENT },
+          { template, registrationId: referenceId, error: SUPPRESSED_ERROR },
+        ],
+      });
+      if (alreadyHandled) return null;
 
-    // Repositório pelo manager para não mudar o construtor, que vários testes
-    // montam por posição.
-    const suppression = await this.emailLogRepo.manager
-      .getRepository(EmailSuppression)
-      .findOneBy({ emailNormalized: to.trim().toLowerCase() });
-    if (
-      suppression &&
-      TRANSACTIONAL_SUPPRESSION_SOURCES.has(suppression.source)
-    ) {
-      return this.emailLogRepo.save(
-        this.emailLogRepo.create({
-          to,
-          template,
-          eventId: null,
-          registrationId: referenceId,
-          status: EmailStatus.SKIPPED,
-          error: SUPPRESSED_ERROR,
-        }),
-      );
-    }
-    return this.sendTemplate(template, to, ctx, {
-      registrationId: referenceId,
+      // Repositório pelo manager para não mudar o construtor, que vários testes
+      // montam por posição.
+      const suppression = await this.emailLogRepo.manager
+        .getRepository(EmailSuppression)
+        .findOneBy({ emailNormalized: to.trim().toLowerCase() });
+      if (
+        suppression &&
+        TRANSACTIONAL_SUPPRESSION_SOURCES.has(suppression.source)
+      ) {
+        return this.emailLogRepo.save(
+          this.emailLogRepo.create({
+            to,
+            template,
+            eventId: null,
+            registrationId: referenceId,
+            status: EmailStatus.SKIPPED,
+            error: SUPPRESSED_ERROR,
+          }),
+        );
+      }
+      return this.sendTemplate(template, to, ctx, {
+        registrationId: referenceId,
+      });
     });
   }
 

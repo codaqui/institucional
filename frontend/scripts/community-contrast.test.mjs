@@ -1,16 +1,21 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { contrastRatio } from "../src/lib/contrast.ts";
 
 const dist = new URL("../dist/", import.meta.url).pathname;
 const read = (path) => readFileSync(join(dist, path), "utf8");
-const css = readdirSync(join(dist, "_astro"))
-  .filter((name) => name.endsWith(".css"))
-  .map((name) => read(join("_astro", name)))
-  .join("\n");
+const hasBuild =
+  existsSync(join(dist, "index.html")) && existsSync(join(dist, "_astro"));
+const css = hasBuild
+  ? readdirSync(join(dist, "_astro"))
+      .filter((name) => name.endsWith(".css"))
+      .map((name) => read(join("_astro", name)))
+      .join("\n")
+  : "";
 
-const isTisocialBuild = read("index.html").includes('class="cq-hero"');
+const isTisocialBuild =
+  hasBuild && read("index.html").includes('class="cq-hero"');
 const itTisocial = isTisocialBuild ? it : it.skip;
 
 describe("contraste do build TENANT=tisocial", () => {
@@ -23,6 +28,13 @@ describe("contraste do build TENANT=tisocial", () => {
     expect(html + css).toContain("contrast-color(var(--community-primary))");
     expect(html + css).toContain("contrast-color(var(--community-primary-dark))");
     expect(contrastRatio("#3A2F39", "#8DC044")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  itTisocial("mantém o chip da home com contraste próprio", () => {
+    const html = read("index.html");
+
+    expect(html).toContain("bg-black/40 px-3 py-1.5 text-sm font-semibold text-white");
+    expect(contrastRatio("#FFFFFF", "#557329")).toBeGreaterThanOrEqual(4.5);
   });
 
   itTisocial("faz o título do blog herdar a cor em vez de forçar branco", () => {

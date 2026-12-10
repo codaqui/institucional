@@ -71,9 +71,15 @@ As mudanças são ordenadas da mais recente para a mais antiga. Até 1.2.0, as t
 - O teste `community-contrast.test.mjs` verifica o HTML/CSS do build e roda no gate multi-tenant após o build da T.I. Social; no portal, os dois casos ficam explicitamente ignorados por não possuírem esse hero.
 - Em Chromium, home e blog em claro/escuro e 1440/390 px apresentaram textos e CTAs entre 9,76:1 e 12,76:1, todos acima de WCAG AA.
 
+### Revisão de release
+
+- A recuperação de assinaturas e o cron usam locks na tracking e na wallet, com revalidação do estado antes de congelar. O e-mail de falha usa advisory lock por template, fatura e destinatário cobrindo checagem, envio e log; falhas de SMTP continuam permitindo retry.
+- A conversão de horários locais valida o offset no instante resultante, incluindo a janela imediatamente após a virada de horário de verão. O chip da T.I. Social usa `bg-black/40` e texto branco para manter contraste próprio.
+- A leitura do teste de contraste verifica a existência de `dist/` antes de importar artefatos e o helper de texto do Markdown deixou de usar remoção de tags por regex, resolvendo o alerta do CodeQL.
+
 ### Verificação e rollout
 
-- Frontend: `astro check` sem erros, 1.549 testes aprovados e dois casos de tenant ignorados no portal; `make astro-verify` e `make astro-verify-tenants` aprovados. Backend: build e 2.027 testes aprovados sem alteração de código nesta camada.
+- Frontend: `astro check` sem erros, 1.549 testes aprovados e três casos de tenant ignorados no portal; `make astro-verify` e `make astro-verify-tenants` aprovados. Backend: build e 2.030 testes aprovados, incluindo novas provas de concorrência em PostgreSQL.
 - Nenhuma migration ou mudança de API. Publicar o frontend pela promoção normal após revisar o conteúdo das campanhas com a comunidade; nenhum deploy de produção foi executado nesta entrada.
 
 ## [1.17.3] — 2026-12-10

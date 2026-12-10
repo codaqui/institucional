@@ -131,6 +131,32 @@ describePostgres(
       expect(await frozen(memberId)).toEqual(['sort_coin']);
     });
 
+    it('recuperação concorrente com o cron termina active e descongelada', async () => {
+      const memberId = randomUUID();
+      const subId = `sub_${randomUUID().replaceAll('-', '')}`;
+      await club.getOrCreateWallet(memberId);
+      const tracking = dataSource.getRepository(MemberSubscriptionTracking);
+
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        await club.trackSubscriptionStatus(memberId, subId, 'past_due');
+        const start = (
+          await tracking.findOneByOrFail({ stripeSubscriptionId: subId })
+        ).statusChangedAt;
+        await Promise.all([
+          club.freezePastDueSubscriptions(
+            new Date(start.getTime() + 3 * DAY + 1000),
+          ),
+          club.trackSubscriptionStatus(memberId, subId, 'active'),
+        ]);
+
+        expect(await frozen(memberId)).toEqual([]);
+        expect(
+          (await tracking.findOneByOrFail({ stripeSubscriptionId: subId }))
+            .status,
+        ).toBe('active');
+      }
+    });
+
     it('assinatura cancelada não volta a congelar pela carência', async () => {
       const memberId = randomUUID();
       const subId = `sub_${randomUUID().replaceAll('-', '')}`;

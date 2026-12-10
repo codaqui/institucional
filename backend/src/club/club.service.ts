@@ -294,29 +294,33 @@ export class ClubService {
     status: string,
   ): Promise<void> {
     const now = new Date();
-    const tracking =
-      (await this.subscriptionTrackingRepo.findOne({
-        where: { stripeSubscriptionId },
-      })) ??
-      this.subscriptionTrackingRepo.create({
-        memberId,
-        stripeSubscriptionId,
-        status,
-        statusChangedAt: now,
-        frozenAt: null,
-      });
-    if (tracking.status !== status) {
-      const remainsPaymentPending =
-        PAYMENT_PENDING_STATUSES.has(tracking.status) &&
-        PAYMENT_PENDING_STATUSES.has(status);
-      tracking.status = status;
-      if (!remainsPaymentPending) tracking.statusChangedAt = now;
-    }
-    if (status === 'active') {
-      tracking.frozenAt = null;
-      await this.unfreezeCoin(memberId);
-    }
-    await this.subscriptionTrackingRepo.save(tracking);
+    await this.dataSource.transaction(async (manager) => {
+      const trackingRepo = manager.getRepository(MemberSubscriptionTracking);
+      const tracking =
+        (await trackingRepo.findOne({
+          where: { stripeSubscriptionId },
+          lock: { mode: 'pessimistic_write' },
+        })) ??
+        trackingRepo.create({
+          memberId,
+          stripeSubscriptionId,
+          status,
+          statusChangedAt: now,
+          frozenAt: null,
+        });
+      if (tracking.status !== status) {
+        const remainsPaymentPending =
+          PAYMENT_PENDING_STATUSES.has(tracking.status) &&
+          PAYMENT_PENDING_STATUSES.has(status);
+        tracking.status = status;
+        if (!remainsPaymentPending) tracking.statusChangedAt = now;
+      }
+      if (status === 'active') {
+        tracking.frozenAt = null;
+        await this.setCoinFrozen(manager, memberId, false);
+      }
+      await trackingRepo.save(tracking);
+    });
   }
 
   /**
@@ -348,17 +352,55 @@ export class ClubService {
     now: Date,
   ): Promise<void> {
     try {
-      await this.freezeCoin(tracking.memberId);
-      if (!tracking.frozenAt) {
-        tracking.frozenAt = now;
-        await this.subscriptionTrackingRepo.save(tracking);
-      }
+      await this.dataSource.transaction(async (manager) => {
+        const trackingRepo = manager.getRepository(MemberSubscriptionTracking);
+        const current = await trackingRepo.findOne({
+          where: { id: tracking.id },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!current || !PAYMENT_PENDING_STATUSES.has(current.status)) return;
+        if (
+          current.statusChangedAt.getTime() >=
+          now.getTime() - PAST_DUE_GRACE_DAYS * 86_400_000
+        ) {
+          return;
+        }
+        await this.setCoinFrozen(manager, current.memberId, true);
+        if (!current.frozenAt) {
+          current.frozenAt = now;
+          await trackingRepo.save(current);
+        }
+      });
     } catch (error: unknown) {
       const message =
         error instanceof Error ? error.message : 'Erro desconhecido';
       this.logger.error(
         `Falha ao congelar SortCoins da assinatura ${tracking.stripeSubscriptionId}: ${message}`,
       );
+    }
+  }
+
+  private async setCoinFrozen(
+    manager: EntityManager,
+    memberId: string,
+    frozen: boolean,
+  ): Promise<void> {
+    const walletRepo = manager.getRepository(Wallet);
+    let wallet = await walletRepo.findOne({
+      where: { memberId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!wallet) {
+      wallet = await walletRepo.save(
+        walletRepo.create({ memberId, balances: {}, frozenTypes: [] }),
+      );
+    }
+    const frozenTypes = frozen
+      ? [...new Set([...wallet.frozenTypes, DEFAULT_COIN])]
+      : wallet.frozenTypes.filter((coin) => coin !== DEFAULT_COIN);
+    if (frozenTypes.length !== wallet.frozenTypes.length) {
+      wallet.frozenTypes = frozenTypes;
+      await walletRepo.save(wallet);
     }
   }
 

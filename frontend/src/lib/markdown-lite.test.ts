@@ -11,8 +11,17 @@ const ESQUENTA_DESCRIPTION =
 
 const LINK_ATTRS = 'target="_blank" rel="noopener noreferrer"';
 
-/** Texto que o visitante lê: o HTML sem as tags. */
-const visibleText = (html: string) => html.replace(/<[^>]+>/g, "");
+/** Texto que o visitante lê, separando tags caractere a caractere. */
+const visibleText = (html: string) => {
+  let text = "";
+  let inTag = false;
+  for (const char of html) {
+    if (char === "<") inTag = true;
+    else if (char === ">") inTag = false;
+    else if (!inTag) text += char;
+  }
+  return text;
+};
 
 describe("markdownLiteToHtml", () => {
   it("renderiza o negrito e o itálico do evento meetup-devpr-gpuava-25-11-26", () => {

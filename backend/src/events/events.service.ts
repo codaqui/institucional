@@ -101,6 +101,18 @@ export function parseDateTimeLocal(value: string, timeZone: string): Date {
     Number(mi),
     Number(s ?? 0),
   );
+  const offsets = new Set([
+    getTimezoneOffsetMinutes(timeZone, new Date(naive)),
+    getTimezoneOffsetMinutes(timeZone, new Date(naive - 86_400_000)),
+    getTimezoneOffsetMinutes(timeZone, new Date(naive + 86_400_000)),
+  ]);
+  for (const offset of offsets) {
+    const candidate = new Date(naive - offset * 60_000);
+    const actualOffset = getTimezoneOffsetMinutes(timeZone, candidate);
+    if (candidate.getTime() + actualOffset * 60_000 === naive) {
+      return candidate;
+    }
+  }
   const offset = getTimezoneOffsetMinutes(timeZone, new Date(naive));
   return new Date(naive - offset * 60_000);
 }
