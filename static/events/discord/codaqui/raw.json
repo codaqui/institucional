@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T05:01:15.239Z",
+  "generatedAt": "2026-12-10T06:01:15.431Z",
   "events": [
     {
       "id": "1338983526858494053",
@@ -19,7 +19,7 @@
       "featured": false,
       "status": "scheduled",
       "entityType": "voice",
-      "userCount": 16,
+      "userCount": 17,
       "creatorName": "Enderson Menezes",
       "creatorId": "265457153257635850",
       "organizers": [
