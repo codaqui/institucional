@@ -1216,6 +1216,7 @@ describe('StripeService', () => {
             },
           ],
         })
+        .mockResolvedValueOnce({ data: [] })
         .mockResolvedValueOnce({ data: [] });
 
       const result = await service.getMySubscriptions(uuid(5));
@@ -1223,6 +1224,45 @@ describe('StripeService', () => {
       expect(result.items).toHaveLength(1);
       expect(result.items[0].id).toBe('sub_1');
       expect(result.items[0].interval).toBe('month');
+    });
+
+    it('should return unpaid subscriptions for regularization', async () => {
+      stripeInstance.subscriptions.search
+        .mockResolvedValueOnce({ data: [] })
+        .mockResolvedValueOnce({ data: [] })
+        .mockResolvedValueOnce({
+          data: [
+            {
+              id: 'sub_unpaid',
+              status: 'unpaid',
+              cancel_at_period_end: false,
+              metadata: { communityId: 'tesouro-geral' },
+              items: {
+                data: [
+                  {
+                    price: {
+                      recurring: { interval: 'month' },
+                      unit_amount: 2500,
+                      currency: 'brl',
+                    },
+                    current_period_end: 1700000000,
+                  },
+                ],
+              },
+            },
+          ],
+        });
+
+      const result = await service.getMySubscriptions(uuid(5));
+
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0]).toMatchObject({ id: 'sub_unpaid', status: 'unpaid' });
+      expect(stripeInstance.subscriptions.search).toHaveBeenNthCalledWith(
+        3,
+        expect.objectContaining({
+          query: `metadata['memberId']:'${uuid(5)}' AND status:'unpaid'`,
+        }),
+      );
     });
 
     it('should throw for invalid memberId', async () => {
@@ -2614,7 +2654,8 @@ describe('StripeService', () => {
         .mockResolvedValueOnce({
           data: [pastDue('sub_b', uuid(5))],
           has_more: false,
-        });
+        })
+        .mockResolvedValueOnce({ data: [], has_more: false });
 
       await service.reconcilePastDueSubscriptions();
 
@@ -2638,10 +2679,12 @@ describe('StripeService', () => {
     });
 
     it('one failing subscription does not stop the others', async () => {
-      stripeInstance.subscriptions.list.mockResolvedValueOnce({
-        data: [pastDue('sub_a', uuid(5)), pastDue('sub_b', uuid(5))],
-        has_more: false,
-      });
+      stripeInstance.subscriptions.list
+        .mockResolvedValueOnce({
+          data: [pastDue('sub_a', uuid(5)), pastDue('sub_b', uuid(5))],
+          has_more: false,
+        })
+        .mockResolvedValueOnce({ data: [], has_more: false });
       clubServiceMock.trackSubscriptionStatus.mockRejectedValueOnce(
         new Error('db down'),
       );
@@ -2652,6 +2695,31 @@ describe('StripeService', () => {
       expect(emailServiceMock.sendTemplateOnce).toHaveBeenCalledTimes(1);
       expect(emailServiceMock.sendTemplateOnce.mock.calls[0][3]).toBe(
         'in_sub_b',
+      );
+    });
+
+    it('also reconciles unpaid subscriptions', async () => {
+      stripeInstance.subscriptions.list
+        .mockResolvedValueOnce({ data: [], has_more: false })
+        .mockResolvedValueOnce({
+          data: [{ ...pastDue('sub_unpaid', uuid(5)), status: 'unpaid' }],
+          has_more: false,
+        });
+
+      await service.reconcilePastDueSubscriptions();
+
+      expect(stripeInstance.subscriptions.list).toHaveBeenNthCalledWith(2, {
+        status: 'unpaid',
+        limit: 100,
+        expand: ['data.latest_invoice'],
+      });
+      expect(clubServiceMock.trackSubscriptionStatus).toHaveBeenCalledWith(
+        uuid(5),
+        'sub_unpaid',
+        'unpaid',
+      );
+      expect(emailServiceMock.sendTemplateOnce.mock.calls[0][3]).toBe(
+        'in_sub_unpaid',
       );
     });
   });

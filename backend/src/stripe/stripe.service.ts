@@ -832,27 +832,32 @@ export class StripeService {
   }
 
   /**
-   * Conciliação diária: pega na Stripe as assinaturas em `past_due` e grava o
-   * acompanhamento e o aviso que faltarem (webhook perdido, endpoint sem o
-   * evento assinado). Os dois passos são idempotentes. Uma assinatura com
-   * erro não impede as outras.
+   * Conciliação diária: pega na Stripe as assinaturas em `past_due` ou
+   * `unpaid` e grava o acompanhamento e o aviso que faltarem (webhook perdido,
+   * endpoint sem o evento assinado). Os dois passos são idempotentes. Uma
+   * assinatura com erro não impede as outras.
    */
   @Cron('0 12 * * *') // 12:00 UTC, 09:00 em São Paulo
   async reconcilePastDueSubscriptions(): Promise<void> {
-    let startingAfter: string | undefined;
-    do {
-      const page = await this.listPastDueSubscriptions(startingAfter); // NOSONAR -- cada página depende do cursor da anterior.
-      for (const subscription of page.data) {
-        await this.reconcileSubscription(subscription); // NOSONAR -- uma assinatura por vez, para não estourar o limite de requisições da Stripe.
-      }
-      startingAfter = page.has_more ? page.data.at(-1)?.id : undefined;
-    } while (startingAfter);
+    for (const status of ['past_due', 'unpaid'] as const) {
+      let startingAfter: string | undefined;
+      do {
+        const page = await this.listPaymentPendingSubscriptions(status, startingAfter); // NOSONAR -- cada página depende do cursor da anterior.
+        for (const subscription of page.data) {
+          await this.reconcileSubscription(subscription); // NOSONAR -- uma assinatura por vez, para não estourar o limite de requisições da Stripe.
+        }
+        startingAfter = page.has_more ? page.data.at(-1)?.id : undefined;
+      } while (startingAfter);
+    }
   }
 
-  /** Uma página das assinaturas `past_due`, com a última fatura expandida. */
-  private listPastDueSubscriptions(startingAfter?: string) {
+  /** Uma página das assinaturas com pagamento pendente, com a última fatura expandida. */
+  private listPaymentPendingSubscriptions(
+    status: 'past_due' | 'unpaid',
+    startingAfter?: string,
+  ) {
     return this.stripe.subscriptions.list({
-      status: 'past_due',
+      status,
       limit: 100,
       expand: ['data.latest_invoice'],
       ...(startingAfter ? { starting_after: startingAfter } : {}),
@@ -2328,13 +2333,17 @@ export class StripeService {
       limit: 20,
     });
 
-    // Inclui também past_due (assinaturas com falha de pagamento mas ainda ativas)
+    // Inclui também os estados que exigem regularização do pagamento.
     const pastDue = await this.stripe.subscriptions.search({
       query: `metadata['memberId']:'${safeMemberId}' AND status:'past_due'`,
       limit: 20,
     });
+    const unpaid = await this.stripe.subscriptions.search({
+      query: `metadata['memberId']:'${safeMemberId}' AND status:'unpaid'`,
+      limit: 20,
+    });
 
-    const all = [...result.data, ...pastDue.data];
+    const all = [...result.data, ...pastDue.data, ...unpaid.data];
     const deduped = Array.from(
       new Map(all.map((sub) => [sub.id, sub])).values(),
     );

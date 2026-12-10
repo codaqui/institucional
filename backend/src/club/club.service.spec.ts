@@ -591,6 +591,19 @@ describe('ClubService', () => {
       );
     });
 
+    it('não reinicia a carência ao mudar de past_due para unpaid', async () => {
+      trackingRepo.findOne.mockResolvedValue(tracked());
+
+      await service.trackSubscriptionStatus(MEMBER_ID, SUB_ID, 'unpaid');
+
+      expect(trackingRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'unpaid',
+          statusChangedAt: new Date('2026-12-01T00:00:00Z'),
+        }),
+      );
+    });
+
     it('volta a active: descongela e limpa frozenAt', async () => {
       trackingRepo.findOne.mockResolvedValue(tracked({ frozenAt: new Date() }));
       walletRepo.findOne.mockResolvedValue(
@@ -617,16 +630,22 @@ describe('ClubService', () => {
   describe('freezePastDueSubscriptions', () => {
     const NOW = new Date('2026-12-10T03:10:00Z');
 
-    it('busca só past_due com mais de 3 dias', async () => {
+    it('busca past_due e unpaid com mais de 3 dias', async () => {
       await service.freezePastDueSubscriptions(NOW);
 
       const [{ where }] = trackingRepo.find.mock.lastCall as [
-        { where: { status: string; statusChangedAt: { value: Date } } },
+        { where: Array<{ status: string; statusChangedAt: { value: Date } }> },
       ];
-      expect(where.status).toBe('past_due');
-      expect(where.statusChangedAt.value).toEqual(
-        new Date('2026-12-07T03:10:00Z'),
-      );
+      expect(where).toHaveLength(2);
+      expect(where.map((condition) => condition.status)).toEqual([
+        'past_due',
+        'unpaid',
+      ]);
+      for (const condition of where) {
+        expect(condition.statusChangedAt.value).toEqual(
+          new Date('2026-12-07T03:10:00Z'),
+        );
+      }
     });
 
     it('congela a carteira e grava frozenAt na primeira vez', async () => {

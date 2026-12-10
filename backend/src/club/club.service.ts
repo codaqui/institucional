@@ -27,8 +27,9 @@ import { resolveProfileVisibility } from '../members/profile-visibility';
 /** Quantos SortCoins por real (pode virar config de banco no futuro) */
 const SORT_COINS_PER_REAL = 1;  // 1 real = 1 SortCoin
 const DEFAULT_COIN = 'sort_coin';
-/** Dias em `past_due` antes de congelar os SortCoins (ADR 002). */
+/** Dias com pagamento pendente antes de congelar os SortCoins (ADR 002). */
 const PAST_DUE_GRACE_DAYS = 3;
+const PAYMENT_PENDING_STATUSES = new Set(['past_due', 'unpaid']);
 
 @Injectable()
 export class ClubService {
@@ -305,8 +306,11 @@ export class ClubService {
         frozenAt: null,
       });
     if (tracking.status !== status) {
+      const remainsPaymentPending =
+        PAYMENT_PENDING_STATUSES.has(tracking.status) &&
+        PAYMENT_PENDING_STATUSES.has(status);
       tracking.status = status;
-      tracking.statusChangedAt = now;
+      if (!remainsPaymentPending) tracking.statusChangedAt = now;
     }
     if (status === 'active') {
       tracking.frozenAt = null;
@@ -316,11 +320,11 @@ export class ClubService {
   }
 
   /**
-   * Congela os SortCoins de quem está há mais de 3 dias em `past_due`. Roda
-   * uma vez por dia e congela de novo quem já estava congelado (`freezeCoin`
-   * não muda nada nesse caso): se outra assinatura do mesmo membro voltar a
-   * `active` e descongelar a carteira, a inadimplência desta volta a valer no
-   * dia seguinte.
+   * Congela os SortCoins de quem está há mais de 3 dias com pagamento
+   * pendente (`past_due` ou `unpaid`). Roda uma vez por dia e congela de novo
+   * quem já estava congelado (`freezeCoin` não muda nada nesse caso): se outra
+   * assinatura do mesmo membro voltar a `active` e descongelar a carteira, a
+   * inadimplência desta volta a valer no dia seguinte.
    */
   @Cron('10 3 * * *') // 03:10 UTC, depois do congelamento das empresas
   async freezePastDueSubscriptions(now = new Date()): Promise<void> {
@@ -328,7 +332,10 @@ export class ClubService {
       now.getTime() - PAST_DUE_GRACE_DAYS * 86_400_000,
     );
     const overdue = await this.subscriptionTrackingRepo.find({
-      where: { status: 'past_due', statusChangedAt: LessThan(threshold) },
+      where: ['past_due', 'unpaid'].map((status) => ({
+        status,
+        statusChangedAt: LessThan(threshold),
+      })),
     });
     for (const tracking of overdue) {
       await this.freezeOverdue(tracking, now); // NOSONAR -- uma carteira por vez; cada uma trava a própria linha.
