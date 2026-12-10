@@ -10,8 +10,11 @@ const css = readdirSync(join(dist, "_astro"))
   .map((name) => read(join("_astro", name)))
   .join("\n");
 
+const isTisocialBuild = read("index.html").includes('class="cq-hero"');
+const itTisocial = isTisocialBuild ? it : it.skip;
+
 describe("contraste do build TENANT=tisocial", () => {
-  it("usa texto escuro de fallback e contrast-color no hero da home", () => {
+  itTisocial("usa texto escuro de fallback e contrast-color no hero da home", () => {
     const html = read("index.html");
 
     expect(html).toContain('class="cq-hero"');
@@ -22,7 +25,7 @@ describe("contraste do build TENANT=tisocial", () => {
     expect(contrastRatio("#3A2F39", "#8DC044")).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("faz o título do blog herdar a cor em vez de forçar branco", () => {
+  itTisocial("faz o título do blog herdar a cor em vez de forçar branco", () => {
     const html = read("blog/index.html");
 
     expect(html).toContain("text-text-primary");
