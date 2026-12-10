@@ -1,9 +1,10 @@
 <!-- AGENT-INDEX
 purpose: Changelog consolidado do produto Codaqui desde o marco 1.0.0, com releases, PRs, migrations e pendências operacionais verificáveis.
 audience: Mantenedores, presidência, AI agents e operadores de release.
-status: Atualizado até 1.17.3 em preparação na develop; 1.14.0 publicada pela PR #674.
+status: Atualizado até 1.17.4 em preparação na develop; 1.14.0 publicada pela PR #674.
 sections:
   - Política de versão
+  - 1.17.4
   - 1.17.3
   - 1.17.2
   - 1.17.1
@@ -53,6 +54,27 @@ As mudanças são ordenadas da mais recente para a mais antiga. Até 1.2.0, as t
 - O `package.json` da raiz coordena scripts e não participa dessa regra.
 - Toda release exige entrada neste changelog; features usam bump minor e correções usam bump patch.
 - As tags e releases históricas não são reescritas para remover o sufixo `-backend`.
+
+## [1.17.4] — 2026-12-10
+
+**Estado:** implementada em `develop`; release para `main` em preparação. **Migration:** nenhuma. Patch de conteúdo, tema e acessibilidade da T.I. Social (#706).
+
+### Campanhas e identidade da comunidade
+
+- O histórico de 2026 inclui Corrida Colorida do Hospital da Criança, Workshop de Segurança Digital, Campanha do Agasalho e as ações de Natal com chocotones e cartinhas.
+- `theme.brandDesignTokens` é opt-in e, na T.I. Social, deriva links, chips e botões da verde da marca sem afetar os demais tenants. Autores do blog aceitam `image_url_dark`, usando a logo branca no tema escuro.
+- O hero do blog volta a receber o fundo correto no modo claro; títulos e subtítulos não ficam brancos sobre a página clara.
+
+### Contraste do tema
+
+- Home e blog usam `contrast-color()` para escolher texto preto/branco sobre a cor dinâmica da marca, com fallback pelo token `--cq-text-primary`. O título do `PageHero` herda a cor em vez de forçar branco.
+- O teste `community-contrast.test.mjs` verifica o HTML/CSS do build e roda no gate multi-tenant após o build da T.I. Social; no portal, os dois casos ficam explicitamente ignorados por não possuírem esse hero.
+- Em Chromium, home e blog em claro/escuro e 1440/390 px apresentaram textos e CTAs entre 9,76:1 e 12,76:1, todos acima de WCAG AA.
+
+### Verificação e rollout
+
+- Frontend: `astro check` sem erros, 1.549 testes aprovados e dois casos de tenant ignorados no portal; `make astro-verify` e `make astro-verify-tenants` aprovados. Backend: build e 2.027 testes aprovados sem alteração de código nesta camada.
+- Nenhuma migration ou mudança de API. Publicar o frontend pela promoção normal após revisar o conteúdo das campanhas com a comunidade; nenhum deploy de produção foi executado nesta entrada.
 
 ## [1.17.3] — 2026-12-10
 
