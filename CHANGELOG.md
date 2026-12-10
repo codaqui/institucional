@@ -1,10 +1,10 @@
 <!-- AGENT-INDEX
 purpose: Changelog consolidado do produto Codaqui desde o marco 1.0.0, com releases, PRs, migrations e pendências operacionais verificáveis.
 audience: Mantenedores, presidência, AI agents e operadores de release.
-status: Atualizado até 1.18.0 em preparação na develop; 1.14.0 publicada pela PR #674.
+status: Atualizado até 1.17.2 em preparação na develop; 1.14.0 publicada pela PR #674.
 sections:
   - Política de versão
-  - 1.18.0
+  - 1.17.2
   - 1.17.1
   - 1.17.0
   - 1.16.1
@@ -53,9 +53,9 @@ As mudanças são ordenadas da mais recente para a mais antiga. Até 1.2.0, as t
 - Toda release exige entrada neste changelog; features usam bump minor e correções usam bump patch.
 - As tags e releases históricas não são reescritas para remover o sufixo `-backend`.
 
-## [1.18.0] — 2026-12-10
+## [1.17.2] — 2026-12-10
 
-**Estado:** implementada em `develop`; release para `main` em preparação. **Migration:** 060. A homologação manual das jornadas permanece pendente.
+**Estado:** implementada em `develop`; release para `main` em preparação. **Migration:** 060. A homologação manual das jornadas permanece pendente. Bump patch antecipado a critério do mantenedor, reunindo as correções e as indisponibilidades de mentoria sem ocupar a 1.18.0 planejada pela issue #678.
 
 ### Indisponibilidades de mentoria
 
