@@ -11,6 +11,8 @@ export interface CommunityBlogAuthor {
   title?: string;
   url?: string;
   image_url?: string;
+  /** Variante para o tema escuro (ex.: logo branca da comunidade). */
+  image_url_dark?: string;
 }
 
 export const COMMUNITY_BLOG_AUTHORS: Record<string, CommunityBlogAuthor> = {
@@ -19,6 +21,7 @@ export const COMMUNITY_BLOG_AUTHORS: Record<string, CommunityBlogAuthor> = {
     title: "Equipe de Impacto",
     url: "https://www.instagram.com/tisocialmaringa",
     image_url: "/img/tisocial.png",
+    image_url_dark: "/img/tisocial-white.png",
   },
 };
 

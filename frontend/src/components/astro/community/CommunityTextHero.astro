@@ -1,10 +1,8 @@
 ---
 // Port de comunidades/shared/components/CommunityTextHero.tsx (MUI →
-// Astro + Tailwind, zero JS), com desvios de contraste AA: o fundo claro é
-// --community-primary escurecido via color-mix (o texto branco depende da
-// cor de dados do tenant) e o CTA primário usa fundo branco com texto
-// primaryDark em ambos os temas. Alternância claro/escuro via seletor
-// [data-theme="dark"].
+// Astro + Tailwind, zero JS). O fundo usa a cor do tenant e o texto usa
+// contrast-color() com fallback pelo token do tema; o CTA primário mantém
+// fundo branco e texto primaryDark nos dois temas.
 import type { CommunitySiteConfig } from "../../../../../comunidades/shared/types";
 import { tenantNavHref } from "../../../lib/community";
 import { getTenant } from "../../../lib/tenant";
@@ -34,7 +32,7 @@ const OPEN_IN_NEW_PATH =
   "M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3z";
 ---
 
-<section class="cq-hero text-white">
+<section class="cq-hero">
   <div class="mx-auto max-w-6xl px-4 py-12 md:py-20">
     <div class="max-w-[760px] space-y-6">
       <span class="inline-block w-fit rounded-full bg-black/25 px-3 py-1.5 text-sm font-semibold">
@@ -67,7 +65,7 @@ const OPEN_IN_NEW_PATH =
               href={config.hero.ctaSecondary.href}
               target="_blank"
               rel="noopener noreferrer"
-              class="inline-flex items-center justify-center gap-2 rounded-md border border-white/70 px-5 py-2.5 text-sm font-bold text-white no-underline transition-colors hover:border-white hover:bg-white/5"
+              class="inline-flex items-center justify-center gap-2 rounded-md border border-current/70 px-5 py-2.5 text-sm font-bold text-current no-underline transition-colors hover:border-current hover:bg-black/5"
             >
               {config.hero.ctaSecondary.label}
               <svg
@@ -87,21 +85,22 @@ const OPEN_IN_NEW_PATH =
 </section>
 
 <style>
-  /* Fundo claro escurecido via color-mix com preto: --community-primary vem
-   * de dados do tenant e o branco do texto precisa de AA — #8DC044 (TI Social)
-   * tem só 2.15:1, #1ba250 (DevParaná) 3.32:1. O mix a 62% garante ≥5.15:1
-   * nos tenants cadastrados; uma primária ainda mais clara pede ajuste no
-   * config da comunidade.
-   * No escuro o mesmo mix a 35% mantém a identidade da marca (fundo
-   * verde-muito-escuro em vez do cinza neutro do primaryDark de alguns
-   * tenants) com contraste ≥10.8:1 do branco (medido: tisocial 10.79,
-   * devparana 13.01, elasnocodigo 16.22) — consistência com a estética
-   * "dark menos estourado" do restante do tema. */
+  /* Fundo na cor da marca; o texto usa o token do tema como fallback e o
+   * navegador escolhe preto/branco quando contrast-color() está disponível. */
   .cq-hero {
-    background-color: color-mix(in srgb, var(--community-primary) 62%, black);
+    background-color: var(--community-primary);
+    color: var(--cq-text-primary);
   }
   :global([data-theme="dark"]) .cq-hero {
-    background-color: color-mix(in srgb, var(--community-primary) 35%, black);
+    background-color: var(--community-primary-dark);
+  }
+  @supports (color: contrast-color(red)) {
+    .cq-hero {
+      color: contrast-color(var(--community-primary));
+    }
+    :global([data-theme="dark"]) .cq-hero {
+      color: contrast-color(var(--community-primary-dark));
+    }
   }
   /* CTA primário (ambos os temas): fundo branco com texto primaryDark
    * (≥5.4:1 sobre branco nos três tenants). O dark invertia para bg
