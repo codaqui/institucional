@@ -274,6 +274,7 @@ describe('Permissões de eventos — matriz ROLES.md (PostgreSQL real)', () => {
             amount: 10,
             description: 'Despesa E2E de permissões',
             receiptUrl: 'https://example.com/recibo.pdf',
+            pixKey: 'e2e-permissoes@example.com',
           })
           .expect(expectedReimbursement);
       },

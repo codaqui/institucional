@@ -69,6 +69,7 @@ describe('PrivacyExportService', () => {
       C4pTalk: { find: jest.fn().mockResolvedValue([{ id: 'talk-1', speakerEmail: member.email, title: 'Palestra' }]) },
       C4pVote: { find: jest.fn().mockResolvedValue([{ id: 'vote-1', evaluatorDesignationId: 'designation-1', scores: { content: 5 } }]) },
       MemberSubscriptionTracking: subscriptionTrackingRepository,
+      ReimbursementRequest: { find: jest.fn().mockResolvedValue([{ id: 'reimbursement-1', memberId, amount: 50, pixKey: 'pix-must-not-leak@exemplo.example' }]) },
       Transaction: { find: jest.fn().mockResolvedValue([{ id: 'tx-1', description: `Doação [${memberId}]`, amount: '10.00', referenceId: 'stripe-pi:1' }]) },
     };
     const defaultRepository = () => ({
@@ -91,6 +92,8 @@ describe('PrivacyExportService', () => {
     expect(serialized).not.toContain('must-not-leak');
     expect(serialized).not.toContain('secret-token');
     expect(serialized).not.toContain('guest-secret');
+    expect(exported.finance.reimbursements).toHaveLength(1);
+    expect(serialized).not.toContain('pix-must-not-leak');
     expect(exported.mentorship.sessionsAsMentor[0]).not.toHaveProperty('menteeEmail');
     expect(exported.mentorship.availabilityExceptions).toEqual([
       expect.objectContaining({

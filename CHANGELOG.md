@@ -1,9 +1,10 @@
 <!-- AGENT-INDEX
 purpose: Changelog consolidado do produto Codaqui desde o marco 1.0.0, com releases, PRs, migrations e pendências operacionais verificáveis.
 audience: Mantenedores, presidência, AI agents e operadores de release.
-status: Atualizado até 1.17.1 em preparação na develop; 1.14.0 publicada pela PR #674.
+status: Atualizado até 1.17.2 em preparação na develop; 1.14.0 publicada pela PR #674.
 sections:
   - Política de versão
+  - 1.17.2
   - 1.17.1
   - 1.17.0
   - 1.16.1
@@ -51,6 +52,34 @@ As mudanças são ordenadas da mais recente para a mais antiga. Até 1.2.0, as t
 - O `package.json` da raiz coordena scripts e não participa dessa regra.
 - Toda release exige entrada neste changelog; features usam bump minor e correções usam bump patch.
 - As tags e releases históricas não são reescritas para remover o sufixo `-backend`.
+
+## [1.17.2] — 2026-12-10
+
+**Estado:** implementada em `develop`; release para `main` em preparação. **Migration:** 060. A homologação manual das jornadas permanece pendente. Bump patch antecipado a critério do mantenedor, reunindo as correções e as indisponibilidades de mentoria sem ocupar a 1.18.0 planejada pela issue #678.
+
+### Indisponibilidades de mentoria
+
+- Mentores podem criar, editar, listar e remover exceções por data ou intervalo, com dia inteiro ou janela parcial e fuso IANA. As exceções prevalecem sobre a agenda semanal sem apagá-la, bloqueiam novas reservas e preservam sessões já agendadas (#704).
+- A concorrência entre bloqueio e reserva é serializada por locks; o motivo da indisponibilidade aparece somente ao próprio mentor e na exportação de Meus dados, nunca na disponibilidade pública ou no snapshot.
+- A migration 060 cria `mentor_availability_exceptions`; a entidade declara o mesmo índice `IDX_mentor_availability_exceptions_mentor` da migration, evitando um `DROP INDEX` espúrio em futuras gerações de migration (#707).
+
+### Correções de navegação, conteúdo e Admin
+
+- O carrossel de apoiadores mantém controles e indicadores estáveis entre perfis CPF/CNPJ e em telas estreitas, sem deslocar as setas ou criar rolagem horizontal (#699).
+- A visão financeira “Tudo” separa doações avulsas e assinaturas recorrentes em regiões com títulos, contexto e paginação independente, sem alterar contratos de API (#700).
+- A descrição pública de eventos renderiza o mesmo subconjunto de Markdown da prévia administrativa, com HTML escapado, links restritos a HTTP(S), headings ajustados e cobertura contra XSS (#701).
+- A atribuição de responsável por comunidade oferece busca por nome ou GitHub handle, usa o UUID da opção selecionada, descarta respostas fora de ordem e preserva revogação/substituição e permissões (#702).
+
+### Verificação
+
+- Backend: build e 1.948 testes aprovados; 8 suítes e 29 testes ignorados pela configuração, sem ocultar falhas. Frontend: `astro check` sem erros, 1.505 testes em 174 arquivos, `make astro-verify` com Pages Function, smoke e paridade de URLs 100%.
+- Os PRs de forks passaram nos checks funcionais, Trivy e SonarCloud. O job `Coverage Report` falhou somente ao publicar comentário com token read-only de fork; Backend CI e geração da cobertura passaram.
+- Não houve homologação manual registrada nas issues nem validação com dados de produção. Os roteiros de aceite estão nos comentários das issues #687, #688, #689, #690 e #696.
+
+### Rollout
+
+- Publicar o backend pelo fluxo manual e validar a migration 060 antes do frontend. Se o rollout anterior ainda não tiver ocorrido, aplicar também a migration 056 da 1.16.1.
+- Validar em homologação as cinco jornadas e a concorrência de mentoria antes de promover `develop` para `main`. Nenhuma sincronização de snapshot é exigida por estes PRs.
 
 ## [1.17.1] — 2026-11-30
 

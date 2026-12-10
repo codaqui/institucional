@@ -125,6 +125,29 @@ describe("EventReimbursementDialog", () => {
     return { authFetch, ...utils };
   }
 
+  // Chave fictícia: nenhum teste usa dado de pessoa real.
+  const PIX_KEY = "maria@exemplo.example";
+
+  /** Escolhe a conta Codaqui e preenche a despesa; campo com valor vazio fica em branco. */
+  async function fillExpense(fields: { amount: string; description: string; receiptUrl: string; pixKey: string }) {
+    await userEvent.click(await screen.findByRole("combobox"));
+    await userEvent.click(await screen.findByRole("option", { name: /Codaqui/ }));
+    const inputs: Array<[RegExp, string]> = [
+      [/valor/i, fields.amount],
+      [/descrição/i, fields.description],
+      [/link do comprovante/i, fields.receiptUrl],
+      [/chave pix/i, fields.pixKey],
+    ];
+    for (const [label, text] of inputs) {
+      if (text) await userEvent.type(screen.getByLabelText(label), text);
+    }
+  }
+
+  const submitExpense = () => userEvent.click(screen.getByRole("button", { name: /lançar despesa/i }));
+
+  const sentBody = (authFetch: { mock: { calls: unknown[][] } }) =>
+    JSON.parse((authFetch.mock.calls[0][1] as RequestInit).body as string) as Record<string, unknown>;
+
   it("não monta o dialog nem busca saldos quando open=false", () => {
     renderDialog({ open: false });
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -173,19 +196,20 @@ describe("EventReimbursementDialog", () => {
       />,
     );
 
-    await userEvent.click(await screen.findByRole("combobox"));
-    await userEvent.click(await screen.findByRole("option", { name: /Codaqui/ }));
-
-    await userEvent.type(screen.getByLabelText(/valor/i), "50");
-    await userEvent.type(screen.getByLabelText(/descrição/i), "Coffee do evento");
-    await userEvent.type(screen.getByLabelText(/link do comprovante/i), "https://drive.google.com/x");
-    await userEvent.click(screen.getByRole("button", { name: /lançar despesa/i }));
+    await fillExpense({
+      amount: "50",
+      description: "Coffee do evento",
+      receiptUrl: "https://drive.google.com/x",
+      pixKey: `  ${PIX_KEY} `,
+    });
+    await submitExpense();
 
     expect(await screen.findByText(/Solicitação #abcdef12/)).toBeInTheDocument();
     expect(authFetch).toHaveBeenCalledWith(
       "https://api.test/events/evt-1/reimbursements",
       expect.objectContaining({ method: "POST" }),
     );
+    expect(sentBody(authFetch)).toMatchObject({ amount: 50, pixKey: PIX_KEY });
     await vi.waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1), { timeout: 3000 });
   });
 
@@ -204,18 +228,44 @@ describe("EventReimbursementDialog", () => {
       />,
     );
 
-    await userEvent.click(await screen.findByRole("combobox"));
-    await userEvent.click(await screen.findByRole("option", { name: /Codaqui/ }));
-    await userEvent.type(screen.getByLabelText(/valor/i), "10");
-    await userEvent.type(screen.getByLabelText(/descrição/i), "Kit");
-    await userEvent.type(screen.getByLabelText(/link do comprovante/i), "https://imgur.com/x");
-    await userEvent.click(screen.getByRole("button", { name: /lançar despesa/i }));
+    await fillExpense({ amount: "10", description: "Kit", receiptUrl: "https://imgur.com/x", pixKey: PIX_KEY });
+    await submitExpense();
 
     expect(await screen.findByText("Saldo insuficiente")).toBeInTheDocument();
     expect(authFetch).toHaveBeenCalledWith(
       "https://api.test/events/external/meetup%3Adevparana%3A123/reimbursements",
       expect.objectContaining({ method: "POST" }),
     );
+  });
+
+  it.each([
+    ["em branco", ""],
+    ["fora do formato", "minha chave"],
+  ])("não lança a despesa com a chave PIX %s", async (_label, pixKey) => {
+    const { authFetch } = renderDialog({ eventId: "evt-1" });
+
+    await fillExpense({ amount: "50", description: "Coffee", receiptUrl: "https://drive.google.com/x", pixKey });
+    await submitExpense();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Informe uma chave PIX válida");
+    expect(authFetch).not.toHaveBeenCalled();
+  });
+
+  it("avisa no próprio campo quando a chave digitada está fora do formato", async () => {
+    renderDialog({ eventId: "evt-1" });
+    const field = await screen.findByLabelText(/chave pix/i);
+    expect(field).toBeRequired();
+    expect(field).toHaveAccessibleDescription(/Só a equipe financeira vê esta chave/);
+
+    await userEvent.type(field, "minha chave");
+    await userEvent.tab();
+
+    expect(field).toBeInvalid();
+    expect(field).toHaveAccessibleDescription(/Informe uma chave PIX válida/);
+
+    await userEvent.clear(field);
+    await userEvent.type(field, PIX_KEY);
+    expect(field).toBeValid();
   });
 });
 

@@ -2,6 +2,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
@@ -11,6 +12,7 @@ import {
  * por cima das regras semanais, sem apagá-las, e só para reservas novas.
  */
 @Entity('mentor_availability_exceptions')
+@Index('IDX_mentor_availability_exceptions_mentor', ['mentorId', 'endDate'])
 export class MentorAvailabilityException {
   @PrimaryGeneratedColumn('uuid')
   id: string;
