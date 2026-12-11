@@ -304,6 +304,30 @@ describe('ProjectsService', () => {
     expect(updated.canonicalUrl).toBe('https://tisocial.org.br/blog/campanha');
   });
 
+  it('preserves the imported slug when an edit keeps the same name', async () => {
+    repo.findOne.mockResolvedValue({
+      id: 'project-1',
+      category: 'campaign',
+      entityId: 'entity-1',
+      status: 'finished',
+      createdById: director.sub,
+      name: 'Páscoa 2025: 632 Sorrisos',
+      normalizedName: 'pascoa 2025 632 sorrisos',
+      slug: 'tisocial-pascoa-2025',
+      summary: 'Resumo original',
+    });
+
+    const updated = await service.update('project-1', {
+      name: 'Páscoa 2025: 632 Sorrisos',
+      summary: 'Resumo corrigido',
+    } as any, director);
+
+    expect(updated).toMatchObject({
+      slug: 'tisocial-pascoa-2025',
+      summary: 'Resumo corrigido',
+    });
+  });
+
   it('proposes a campaign draft without extension-specific fields', async () => {
     repo.findOne.mockResolvedValue({
       id: 'project-1', category: 'campaign', entityId: 'entity-1', status: 'draft', createdById: director.sub,

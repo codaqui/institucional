@@ -13,10 +13,19 @@ interface Props {
   bgClass?: string;
   /** Desabilita os brilhos radiais — útil para heróis com cor sólida de comunidade */
   disableGradient?: boolean;
+  /** Classe de cor do eyebrow — padrão text-primary-400 (sobre o fundo escuro padrão) */
+  eyebrowClass?: string;
+  /** Classe de cor do subtítulo — padrão text-white/65 */
+  subtitleClass?: string;
+  /** Cor do conteúdo — padrão branco sobre o fundo escuro */
+  contentClass?: string;
 }
 
 const {
   eyebrow,
+  eyebrowClass = "text-primary-400",
+  subtitleClass = "text-white/65",
+  contentClass = "text-white",
   title,
   subtitle,
   align = "center",
@@ -29,7 +38,8 @@ const isCenter = align === "center";
 
 <section
   class:list={[
-    "relative overflow-hidden py-14 text-white md:py-22",
+    "relative overflow-hidden py-14 md:py-22",
+    contentClass,
     bgClass ?? "bg-neutral-900",
     isCenter ? "text-center" : "text-left",
   ]}
@@ -39,14 +49,14 @@ const isCenter = align === "center";
   <div class="relative z-10 mx-auto max-w-3xl px-4">
     {
       eyebrow && (
-        <p class="mb-3 block text-xs font-semibold uppercase tracking-[0.15em] text-primary-400">
+        <p class:list={["mb-3 block text-xs font-semibold uppercase tracking-[0.15em]", eyebrowClass]}>
           {eyebrow}
         </p>
       )
     }
 
     <h1
-      class="mb-4 text-[2rem] leading-[1.15] font-extrabold text-white sm:text-[2.5rem] md:text-[3rem]"
+      class="mb-4 text-[2rem] leading-[1.15] font-extrabold text-current sm:text-[2.5rem] md:text-[3rem]"
     >
       {title}
     </h1>
@@ -55,7 +65,8 @@ const isCenter = align === "center";
       subtitle && (
         <p
           class:list={[
-            "mt-1 max-w-[580px] text-base leading-[1.7] text-white/65 md:text-[1.1rem]",
+            "mt-1 max-w-[580px] text-base leading-[1.7] md:text-[1.1rem]",
+            subtitleClass,
             isCenter && "mx-auto",
           ]}
         >

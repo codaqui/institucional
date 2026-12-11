@@ -20,6 +20,8 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { parseAuthJson, extractErrorMessage } from "../../../../lib/auth-fetch-helpers";
 import { parseBrlInput } from "../../../../lib/transaction";
+import { looksLikePixKey, PIX_KEY_ERROR } from "../../../../lib/pix-key";
+import PixKeyField from "../../PixKeyField";
 
 interface CommunityBalance {
   id: string;
@@ -65,6 +67,7 @@ export default function EventReimbursementDialog({
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
   const [receiptUrl, setReceiptUrl] = useState("");
+  const [pixKey, setPixKey] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -88,6 +91,7 @@ export default function EventReimbursementDialog({
       setAmount("");
       setDescription("");
       setReceiptUrl("");
+      setPixKey("");
       setError("");
       setSuccess("");
       return;
@@ -124,6 +128,10 @@ export default function EventReimbursementDialog({
       setError("Informe o link do comprovante.");
       return;
     }
+    if (!looksLikePixKey(pixKey)) {
+      setError(PIX_KEY_ERROR);
+      return;
+    }
 
     const endpoint = eventId
       ? `${apiUrl}/events/${eventId}/reimbursements`
@@ -138,6 +146,7 @@ export default function EventReimbursementDialog({
           amount: amountValue,
           description: description.trim(),
           receiptUrl: receiptUrl.trim(),
+          pixKey: pixKey.trim(),
         }),
       });
       if (!res.ok) {
@@ -220,6 +229,8 @@ export default function EventReimbursementDialog({
             onChange={(e) => setReceiptUrl(e.target.value)}
             helperText="URL pública do comprovante (Drive, Dropbox, OneDrive, Imgur...)"
           />
+
+          <PixKeyField value={pixKey} onChange={setPixKey} size="small" />
         </Stack>
       </DialogContent>
       <DialogActions>

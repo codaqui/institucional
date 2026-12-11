@@ -1,9 +1,12 @@
 <!-- AGENT-INDEX
 purpose: Changelog consolidado do produto Codaqui desde o marco 1.0.0, com releases, PRs, migrations e pendências operacionais verificáveis.
 audience: Mantenedores, presidência, AI agents e operadores de release.
-status: Atualizado até 1.17.1 em preparação na develop; 1.14.0 publicada pela PR #674.
+status: Atualizado até 1.17.4 em preparação na develop; 1.14.0 publicada pela PR #674.
 sections:
   - Política de versão
+  - 1.17.4
+  - 1.17.3
+  - 1.17.2
   - 1.17.1
   - 1.17.0
   - 1.16.1
@@ -51,6 +54,92 @@ As mudanças são ordenadas da mais recente para a mais antiga. Até 1.2.0, as t
 - O `package.json` da raiz coordena scripts e não participa dessa regra.
 - Toda release exige entrada neste changelog; features usam bump minor e correções usam bump patch.
 - As tags e releases históricas não são reescritas para remover o sufixo `-backend`.
+
+## [1.17.4] — 2026-12-10
+
+**Estado:** implementada em `develop`; release para `main` em preparação. **Migration:** nenhuma. Patch de conteúdo, tema e acessibilidade da T.I. Social (#706).
+
+### Campanhas e identidade da comunidade
+
+- O histórico de 2026 inclui Corrida Colorida do Hospital da Criança, Workshop de Segurança Digital, Campanha do Agasalho e as ações de Natal com chocotones e cartinhas.
+- `theme.brandDesignTokens` é opt-in e, na T.I. Social, deriva links, chips e botões da verde da marca sem afetar os demais tenants. Autores do blog aceitam `image_url_dark`, usando a logo branca no tema escuro.
+- O hero do blog volta a receber o fundo correto no modo claro; títulos e subtítulos não ficam brancos sobre a página clara.
+
+### Contraste do tema
+
+- Home e blog usam `contrast-color()` para escolher texto preto/branco sobre a cor dinâmica da marca, com fallback pelo token `--cq-text-primary`. O título do `PageHero` herda a cor em vez de forçar branco.
+- O teste `community-contrast.test.mjs` verifica o HTML/CSS do build e roda no gate multi-tenant após o build da T.I. Social; no portal, os dois casos ficam explicitamente ignorados por não possuírem esse hero.
+- Em Chromium, home e blog em claro/escuro e 1440/390 px apresentaram textos e CTAs entre 9,76:1 e 12,76:1, todos acima de WCAG AA.
+
+### Revisão de release
+
+- A recuperação de assinaturas e o cron usam locks na tracking e na wallet, com revalidação do estado antes de congelar. O e-mail de falha usa advisory lock por template, fatura e destinatário cobrindo checagem, envio e log; falhas de SMTP continuam permitindo retry.
+- A conversão de horários locais valida o offset no instante resultante, incluindo a janela imediatamente após a virada de horário de verão. O chip da T.I. Social usa `bg-black/40` e texto branco para manter contraste próprio.
+- A leitura do teste de contraste verifica a existência de `dist/` antes de importar artefatos e o helper de texto do Markdown deixou de usar remoção de tags por regex, resolvendo o alerta do CodeQL.
+
+### Verificação e rollout
+
+- Frontend: `astro check` sem erros, 1.549 testes aprovados e três casos de tenant ignorados no portal; `make astro-verify` e `make astro-verify-tenants` aprovados. Backend: build e 2.030 testes aprovados, incluindo novas provas de concorrência em PostgreSQL.
+- Nenhuma migration ou mudança de API. Publicar o frontend pela promoção normal após revisar o conteúdo das campanhas com a comunidade; nenhum deploy de produção foi executado nesta entrada.
+
+## [1.17.3] — 2026-12-10
+
+**Estado:** implementada em `develop`; release para `main` em preparação. **Migrations:** 059 e 061. A homologação manual permanece pendente. Bump patch antecipado a critério do mantenedor, sem ocupar as minors planejadas pelas issues #678–#682.
+
+### Projetos publicados e reembolsos com PIX
+
+- Projetos `draft`, `proposed`, `active` e `finished` podem ser editados pelo mesmo ID, sem clonagem ou transição implícita de status; categoria e `canonicalUrl` permanecem protegidos (#698).
+- Editar sem mudar o nome preserva slugs importados e suas URLs públicas. Somente uma renomeação efetiva recalcula `normalizedName` e `slug`, com teste específico para `tisocial-pascoa-2025`.
+- Novas solicitações de reembolso exigem chave PIX validada, enquanto registros históricos permanecem válidos com campo nullable pela migration 059 (#703).
+- A chave usa `select: false` e aparece somente na fila administrativa de revisão. Criação, lista do membro, página pública, exportação, logs, auditoria e notificações não a expõem; ledger e idempotência ficam intactos.
+- A matriz E2E de permissões de eventos inclui uma chave fictícia e cobre os oito atores em PostgreSQL descartável.
+
+### Falha e recuperação de assinaturas
+
+- `invoice.payment_failed` grava o estado da assinatura e envia `subscription-payment-failed` uma vez por fatura ao endereço verificado, respeitando supressões transacionais e sem duplicar efeitos financeiros (#705).
+- A migration 061 cria `member_subscription_tracking`. A carência de três dias cobre `past_due` e `unpaid` sem reiniciar na transição entre eles; cancelamento congela imediatamente e retorno a `active` descongela.
+- A Área do Membro diferencia ativa, pagamento pendente e encerramento futuro. A regularização usa fatura hospedada da Stripe, entregue somente ao dono, com status pendente e fatura `open`.
+- Webhooks com falha de persistência não recebem ACK indevido; a conciliação diária cobre `past_due`/`unpaid`, com paginação, idempotência e isolamento de erro por assinatura.
+
+### Verificação
+
+- Backend: build e 2.027 testes aprovados. Frontend: `astro check` sem erros e 1.547 testes em 177 arquivos; `make astro-verify` com Pages Function, smoke e paridade de URLs 100%.
+- PostgreSQL descartável: oito atores da matriz de reembolso e quatro testes de carência, incluindo `past_due → unpaid`, congelamento após três dias, recuperação e cancelamento. Nenhum pagamento, webhook ou e-mail real foi executado.
+- Ao habilitar todas as integrações, `designations.concurrency` e `members.concurrency` apresentaram falhas preexistentes por metadata ausente de `MentorProfile`, reproduzidas também na `develop`; nenhum código não relacionado foi alterado.
+
+### Rollout
+
+- Antes do frontend, publicar o backend pelo fluxo manual e aplicar as migrations pendentes 059, 060 e 061; se o rollout anterior ainda não ocorreu, incluir também a 056.
+- Assinar `invoice.payment_failed` no endpoint Stripe e homologar falha, retry, recuperação, posse da fatura e congelamento em modo de teste antes de produção.
+- Homologar edição de projeto sem renomeação, proteção de slugs e ausência da chave PIX fora da fila administrativa. Não há evidência de homologação manual registrada até esta entrada.
+
+## [1.17.2] — 2026-12-10
+
+**Estado:** implementada em `develop`; release para `main` em preparação. **Migration:** 060. A homologação manual das jornadas permanece pendente. Bump patch antecipado a critério do mantenedor, reunindo as correções e as indisponibilidades de mentoria sem ocupar a 1.18.0 planejada pela issue #678.
+
+### Indisponibilidades de mentoria
+
+- Mentores podem criar, editar, listar e remover exceções por data ou intervalo, com dia inteiro ou janela parcial e fuso IANA. As exceções prevalecem sobre a agenda semanal sem apagá-la, bloqueiam novas reservas e preservam sessões já agendadas (#704).
+- A concorrência entre bloqueio e reserva é serializada por locks; o motivo da indisponibilidade aparece somente ao próprio mentor e na exportação de Meus dados, nunca na disponibilidade pública ou no snapshot.
+- A migration 060 cria `mentor_availability_exceptions`; a entidade declara o mesmo índice `IDX_mentor_availability_exceptions_mentor` da migration, evitando um `DROP INDEX` espúrio em futuras gerações de migration (#707).
+
+### Correções de navegação, conteúdo e Admin
+
+- O carrossel de apoiadores mantém controles e indicadores estáveis entre perfis CPF/CNPJ e em telas estreitas, sem deslocar as setas ou criar rolagem horizontal (#699).
+- A visão financeira “Tudo” separa doações avulsas e assinaturas recorrentes em regiões com títulos, contexto e paginação independente, sem alterar contratos de API (#700).
+- A descrição pública de eventos renderiza o mesmo subconjunto de Markdown da prévia administrativa, com HTML escapado, links restritos a HTTP(S), headings ajustados e cobertura contra XSS (#701).
+- A atribuição de responsável por comunidade oferece busca por nome ou GitHub handle, usa o UUID da opção selecionada, descarta respostas fora de ordem e preserva revogação/substituição e permissões (#702).
+
+### Verificação
+
+- Backend: build e 1.948 testes aprovados; 8 suítes e 29 testes ignorados pela configuração, sem ocultar falhas. Frontend: `astro check` sem erros, 1.505 testes em 174 arquivos, `make astro-verify` com Pages Function, smoke e paridade de URLs 100%.
+- Os PRs de forks passaram nos checks funcionais, Trivy e SonarCloud. O job `Coverage Report` falhou somente ao publicar comentário com token read-only de fork; Backend CI e geração da cobertura passaram.
+- Não houve homologação manual registrada nas issues nem validação com dados de produção. Os roteiros de aceite estão nos comentários das issues #687, #688, #689, #690 e #696.
+
+### Rollout
+
+- Publicar o backend pelo fluxo manual e validar a migration 060 antes do frontend. Se o rollout anterior ainda não tiver ocorrido, aplicar também a migration 056 da 1.16.1.
+- Validar em homologação as cinco jornadas e a concorrência de mentoria antes de promover `develop` para `main`. Nenhuma sincronização de snapshot é exigida por estes PRs.
 
 ## [1.17.1] — 2026-11-30
 

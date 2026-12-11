@@ -49,7 +49,7 @@ const Heading = isPostPage ? "h1" : "h2";
 <header class="mb-6">
   <div class="mb-2 flex flex-wrap gap-2">
     <span
-      class="rounded-full border border-green-700/70 px-2 py-0.5 text-xs font-bold text-green-700"
+      class="rounded-full border border-link/70 px-2 py-0.5 text-xs font-bold text-link"
     >
       {isPostPage ? "Post do blog" : "Leitura recomendada"}
     </span>
@@ -110,7 +110,17 @@ const Heading = isPostPage ? "h1" : "h2";
                   alt={author.name}
                   width="40"
                   height="40"
-                  class="h-8 w-8 rounded-full object-cover"
+                  class:list={["h-8 w-8 rounded-full object-cover", author.image_url_dark && "cq-avatar-light"]}
+                />
+              )}
+              {author.image_url_dark && (
+                <img
+                  src={author.image_url_dark}
+                  alt=""
+                  aria-hidden="true"
+                  width="40"
+                  height="40"
+                  class="cq-avatar-dark h-8 w-8 rounded-full object-cover"
                 />
               )}
               <div>
@@ -138,3 +148,18 @@ const Heading = isPostPage ? "h1" : "h2";
     )
   }
 </header>
+
+<style>
+  /* Avatar por tema: autores com image_url_dark (ex.: logo branca da T.I.
+   * Social) trocam de imagem no dark — mesmo padrão cq-logo-light/dark do
+   * CommunityLayout. */
+  .cq-avatar-dark {
+    display: none;
+  }
+  :global([data-theme="dark"]) .cq-avatar-light {
+    display: none;
+  }
+  :global([data-theme="dark"]) .cq-avatar-dark {
+    display: block;
+  }
+</style>

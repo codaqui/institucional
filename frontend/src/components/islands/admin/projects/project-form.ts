@@ -339,15 +339,21 @@ function definedValues(
   ) as Record<string, string | number>;
 }
 
+/**
+ * `status` nulo é a edição de um projeto já publicado (ativo ou finalizado):
+ * o payload sai sem `status`, então esse fluxo não tem como disparar uma
+ * transição — ativar, finalizar e cancelar continuam nas ações próprias.
+ */
 export function buildProjectPayload(
   values: ProjectFormValues,
-  status: "draft" | "proposed",
+  status: "draft" | "proposed" | null,
 ): Record<string, unknown> {
+  const statusField = status ? { status } : {};
   if (values.category !== "extension") {
     return {
       name: values.name.trim(),
       entityId: values.entityId,
-      status,
+      ...statusField,
       category: values.category,
       kind: values.kind,
       summary: values.summary.trim(),
@@ -387,7 +393,7 @@ export function buildProjectPayload(
   return {
     name: values.name.trim(),
     entityId: values.entityId,
-    status,
+    ...statusField,
     category: values.category,
     kind: values.kind,
     summary: values.summary.trim(),

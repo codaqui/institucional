@@ -13,7 +13,12 @@
 // data-theme/localStorage "cq-theme", a mesma chave do anti-FOUC do <head>).
 import "../../../styles/global.css";
 import type { CommunitySiteConfig } from "../../../../../comunidades/shared/types";
-import { tenantCssVars, tenantNav, tenantNavHref } from "../../../lib/community";
+import {
+  brandDesignTokenVars,
+  tenantCssVars,
+  tenantNav,
+  tenantNavHref,
+} from "../../../lib/community";
 import { getTenant } from "../../../lib/tenant";
 import { resolveCodaquiUrl } from "../../../lib/api-url";
 import ThemeToggle from "../../islands/ThemeToggle";
@@ -65,9 +70,16 @@ const headerNav = config.navMenu.map((item) => ({
   items: item.items?.map((sub) => ({ label: sub.label, to: navHref(sub.to) })) ?? [],
 }));
 const cssVars = tenantCssVars(config);
-const varsStyle = `:root {\n${Object.entries(cssVars)
-  .map(([name, value]) => `  ${name}: ${value};`)
-  .join("\n")}\n}`;
+const toDecls = (vars: Record<string, string>) =>
+  Object.entries(vars)
+    .map(([name, value]) => `  ${name}: ${value};`)
+    .join("\n");
+// Escala primária da marca (opt-in): `html:root` ganha em especificidade do
+// `:root` do tokens.css, independente da ordem das folhas no <head>.
+const brandVars = brandDesignTokenVars(config);
+const varsStyle =
+  `:root {\n${toDecls(cssVars)}\n}` +
+  (Object.keys(brandVars).length > 0 ? `\nhtml:root {\n${toDecls(brandVars)}\n}` : "");
 
 // Chip "← Codaqui": só faz sentido em builds tenant (no portal codaqui o
 // próprio site é a Codaqui). ATENÇÃO: este layout é pré-renderizado em SSR

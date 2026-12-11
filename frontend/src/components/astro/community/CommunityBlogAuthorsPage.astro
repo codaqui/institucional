@@ -47,7 +47,17 @@ const { config, site, homeHref, title, yearGroups, authors } = Astro.props;
                     alt={author.name}
                     width="64"
                     height="64"
-                    class="h-16 w-16 rounded-full object-cover"
+                    class:list={["h-16 w-16 rounded-full object-cover", author.image_url_dark && "cq-avatar-light"]}
+                  />
+                )}
+                {author.image_url_dark && (
+                  <img
+                    src={author.image_url_dark}
+                    alt=""
+                    aria-hidden="true"
+                    width="64"
+                    height="64"
+                    class="cq-avatar-dark h-16 w-16 rounded-full object-cover"
                   />
                 )}
                 <div>
@@ -78,4 +88,18 @@ const { config, site, homeHref, title, yearGroups, authors } = Astro.props;
       </div>
     </main>
   </div>
+  <style>
+    /* Avatar por tema: autores com image_url_dark (ex.: logo branca da T.I.
+     * Social) trocam de imagem no dark — mesmo padrão cq-logo-light/dark do
+     * CommunityLayout. */
+    .cq-avatar-dark {
+      display: none;
+    }
+    :global([data-theme="dark"]) .cq-avatar-light {
+      display: none;
+    }
+    :global([data-theme="dark"]) .cq-avatar-dark {
+      display: block;
+    }
+  </style>
 </CommunityLayout>

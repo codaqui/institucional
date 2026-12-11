@@ -2,10 +2,20 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, FindOptionsWhere, IsNull, Repository } from 'typeorm';
+import {
+  DataSource,
+  EntityManager,
+  FindOptionsWhere,
+  IsNull,
+  LessThan,
+  Repository,
+} from 'typeorm';
+import { MemberSubscriptionTracking } from './entities/member-subscription-tracking.entity';
 import { Wallet } from './entities/wallet.entity';
 import {
   WalletTransaction,
@@ -17,6 +27,9 @@ import { resolveProfileVisibility } from '../members/profile-visibility';
 /** Quantos SortCoins por real (pode virar config de banco no futuro) */
 const SORT_COINS_PER_REAL = 1;  // 1 real = 1 SortCoin
 const DEFAULT_COIN = 'sort_coin';
+/** Dias com pagamento pendente antes de congelar os SortCoins (ADR 002). */
+const PAST_DUE_GRACE_DAYS = 3;
+const PAYMENT_PENDING_STATUSES = new Set(['past_due', 'unpaid']);
 
 @Injectable()
 export class ClubService {
@@ -28,7 +41,11 @@ export class ClubService {
     @InjectRepository(Member)
     private readonly memberRepo: Repository<Member>,
     private readonly dataSource: DataSource,
+    @InjectRepository(MemberSubscriptionTracking)
+    private readonly subscriptionTrackingRepo: Repository<MemberSubscriptionTracking>,
   ) {}
+
+  private readonly logger = new Logger(ClubService.name);
 
   /** Retorna ou cria a carteira de um membro */
   async getOrCreateWallet(memberId: string): Promise<Wallet> {
@@ -262,6 +279,129 @@ export class ClubService {
     const wallet = await this.getOrCreateWallet(memberId);
     wallet.frozenTypes = wallet.frozenTypes.filter((t) => t !== coinType);
     await this.walletRepo.save(wallet);
+  }
+
+  // ── Carência de past_due das assinaturas pessoais ─────────────────────────
+
+  /**
+   * Grava o status de uma assinatura pessoal. `statusChangedAt` só muda quando
+   * o status muda, então reentregas do mesmo evento não reiniciam a carência.
+   * Voltar a `active` descongela os SortCoins.
+   */
+  async trackSubscriptionStatus(
+    memberId: string,
+    stripeSubscriptionId: string,
+    status: string,
+  ): Promise<void> {
+    const now = new Date();
+    await this.dataSource.transaction(async (manager) => {
+      const trackingRepo = manager.getRepository(MemberSubscriptionTracking);
+      const tracking =
+        (await trackingRepo.findOne({
+          where: { stripeSubscriptionId },
+          lock: { mode: 'pessimistic_write' },
+        })) ??
+        trackingRepo.create({
+          memberId,
+          stripeSubscriptionId,
+          status,
+          statusChangedAt: now,
+          frozenAt: null,
+        });
+      if (tracking.status !== status) {
+        const remainsPaymentPending =
+          PAYMENT_PENDING_STATUSES.has(tracking.status) &&
+          PAYMENT_PENDING_STATUSES.has(status);
+        tracking.status = status;
+        if (!remainsPaymentPending) tracking.statusChangedAt = now;
+      }
+      if (status === 'active') {
+        tracking.frozenAt = null;
+        await this.setCoinFrozen(manager, memberId, false);
+      }
+      await trackingRepo.save(tracking);
+    });
+  }
+
+  /**
+   * Congela os SortCoins de quem está há mais de 3 dias com pagamento
+   * pendente (`past_due` ou `unpaid`). Roda uma vez por dia e congela de novo
+   * quem já estava congelado (`freezeCoin` não muda nada nesse caso): se outra
+   * assinatura do mesmo membro voltar a `active` e descongelar a carteira, a
+   * inadimplência desta volta a valer no dia seguinte.
+   */
+  @Cron('10 3 * * *') // 03:10 UTC, depois do congelamento das empresas
+  async freezePastDueSubscriptions(now = new Date()): Promise<void> {
+    const threshold = new Date(
+      now.getTime() - PAST_DUE_GRACE_DAYS * 86_400_000,
+    );
+    const overdue = await this.subscriptionTrackingRepo.find({
+      where: ['past_due', 'unpaid'].map((status) => ({
+        status,
+        statusChangedAt: LessThan(threshold),
+      })),
+    });
+    for (const tracking of overdue) {
+      await this.freezeOverdue(tracking, now); // NOSONAR -- uma carteira por vez; cada uma trava a própria linha.
+    }
+  }
+
+  /** Congela uma assinatura vencida. Erro vai para o log e não para o cron. */
+  private async freezeOverdue(
+    tracking: MemberSubscriptionTracking,
+    now: Date,
+  ): Promise<void> {
+    try {
+      await this.dataSource.transaction(async (manager) => {
+        const trackingRepo = manager.getRepository(MemberSubscriptionTracking);
+        const current = await trackingRepo.findOne({
+          where: { id: tracking.id },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!current || !PAYMENT_PENDING_STATUSES.has(current.status)) return;
+        if (
+          current.statusChangedAt.getTime() >=
+          now.getTime() - PAST_DUE_GRACE_DAYS * 86_400_000
+        ) {
+          return;
+        }
+        await this.setCoinFrozen(manager, current.memberId, true);
+        if (!current.frozenAt) {
+          current.frozenAt = now;
+          await trackingRepo.save(current);
+        }
+      });
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error ? error.message : 'Erro desconhecido';
+      this.logger.error(
+        `Falha ao congelar SortCoins da assinatura ${tracking.stripeSubscriptionId}: ${message}`,
+      );
+    }
+  }
+
+  private async setCoinFrozen(
+    manager: EntityManager,
+    memberId: string,
+    frozen: boolean,
+  ): Promise<void> {
+    const walletRepo = manager.getRepository(Wallet);
+    let wallet = await walletRepo.findOne({
+      where: { memberId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!wallet) {
+      wallet = await walletRepo.save(
+        walletRepo.create({ memberId, balances: {}, frozenTypes: [] }),
+      );
+    }
+    const frozenTypes = frozen
+      ? [...new Set([...wallet.frozenTypes, DEFAULT_COIN])]
+      : wallet.frozenTypes.filter((coin) => coin !== DEFAULT_COIN);
+    if (frozenTypes.length !== wallet.frozenTypes.length) {
+      wallet.frozenTypes = frozenTypes;
+      await walletRepo.save(wallet);
+    }
   }
 
   // ── helpers privados ──────────────────────────────────────────────────────

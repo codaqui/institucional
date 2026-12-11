@@ -32,6 +32,11 @@ export interface CommunitySiteConfig {
     accent: string;
     /** Background color for the community footer */
     footerBg: string;
+    /**
+     * Deriva a escala `--cq-color-primary-*` do app (links, botões, chips) a
+     * partir de `primary`, trocando o verde da Codaqui pela cor da marca.
+     */
+    brandDesignTokens?: boolean;
   };
   basePath: string;
   externalLinks: { label: string; href: string }[];
