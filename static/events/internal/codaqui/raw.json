@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T21:01:11.926Z",
+  "generatedAt": "2026-12-14T22:01:09.485Z",
   "events": [
     {
       "id": "f61aad40-8d23-4833-afcf-2ad020027bdf",
@@ -43,6 +43,26 @@
       "venueType": "auditorio",
       "institutionId": null,
       "userCount": 26
+    },
+    {
+      "id": "aa971863-9acb-478e-823e-9019ecf5340e",
+      "slug": "gpuava-dez-2026",
+      "title": "[DevPR Guarapuava] Happy Hour",
+      "summary": "Vamos reunir a galera da tecnologia para fechar o ano com boas conversas, troca de experiências e muita descontração!\n\nA ideia é aproveitar a noite para conhecer pessoas, compartilhar histórias, conversar sobre tecnologia e celebrar o encerramento de mais um ano.",
+      "description": "🍻 *Happy Hour DevParaná Guarapuava – Especial de Final de Ano!*\n\nVamos reunir a galera da tecnologia para fechar o ano com boas conversas, troca de experiências e muita descontração!\n\nA ideia é aproveitar a noite para conhecer pessoas, compartilhar histórias, conversar sobre tecnologia e celebrar o encerramento de mais um ano.\n\nNão precisa ser desenvolvedor ou especialista, todo mundo que curte tecnologia é bem-vindo! 🚀\n\n📅 *Quinta-feira, 17 de dezembro*\n\n🍻 Venha participar, encontrar a galera e curtir esse momento com a comunidade DevParaná!\n\nEsperamos vocês! 🚀\n\n#devparana #happyhour #comunidade #tecnologia",
+      "startAt": "2026-12-17T22:00:00.000Z",
+      "timezone": "America/Sao_Paulo",
+      "platform": "Site Codaqui",
+      "host": "Codaqui",
+      "location": "Macedônia Bar",
+      "href": "/eventos/gpuava-dez-2026",
+      "tags": [],
+      "ctaLabel": "Inscrever-se",
+      "status": "scheduled",
+      "adultOnly": true,
+      "venueType": "bar",
+      "institutionId": null,
+      "userCount": 0
     }
   ]
 }
