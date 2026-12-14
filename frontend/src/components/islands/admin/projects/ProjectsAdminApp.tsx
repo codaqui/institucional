@@ -153,14 +153,16 @@ function ProjectsAdminInner() {
     setFormOpen(true);
   };
 
-  const handleSaved = async (nextStatus: "draft" | "proposed") => {
+  const handleSaved = async (nextStatus: "draft" | "proposed" | null) => {
     setFormOpen(false);
+    const saved = {
+      draft: "Rascunho salvo.",
+      proposed: "Projeto completo salvo como proposta.",
+      published: "Alterações salvas.",
+    }[nextStatus ?? "published"];
     setFeedback({
       severity: "success",
-      message:
-        nextStatus === "draft"
-          ? "Rascunho salvo. A publicação no portal ocorre na próxima sincronização do snapshot (manual ou diária)."
-          : "Projeto completo salvo como proposta. A publicação no portal ocorre na próxima sincronização do snapshot (manual ou diária).",
+      message: `${saved} A publicação no portal ocorre na próxima sincronização do snapshot (manual ou diária).`,
     });
     await loadProjects();
   };
@@ -448,7 +450,7 @@ function ProjectsAdminInner() {
                               Abrir destino
                             </Button>
                           )}
-                          {["draft", "proposed"].includes(project.status) && (
+                          {project.status !== "canceled" && (
                             <Button
                               size="small"
                               onClick={() => openProject(project)}

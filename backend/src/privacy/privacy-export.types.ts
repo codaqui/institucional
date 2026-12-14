@@ -8,6 +8,7 @@ export interface MemberDataExport {
   mentorship: {
     profile: Record<string, unknown> | null;
     availability: Array<Record<string, unknown>>;
+    availabilityExceptions: Array<Record<string, unknown>>;
     sessionsAsMentor: Array<Record<string, unknown>>;
     sessionsAsMentee: Array<Record<string, unknown>>;
   };
@@ -21,6 +22,7 @@ export interface MemberDataExport {
     reimbursements: Array<Record<string, unknown>>;
     wallet: Record<string, unknown> | null;
     walletTransactions: Array<Record<string, unknown>>;
+    memberSubscriptions: Array<Record<string, unknown>>;
     companies: Array<Record<string, unknown>>;
     subscriptions: Array<Record<string, unknown>>;
   };

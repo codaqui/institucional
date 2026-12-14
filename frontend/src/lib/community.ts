@@ -51,6 +51,34 @@ export function tenantCssVars(
   };
 }
 
+/**
+ * Escala `--cq-color-primary-*` derivada de `theme.primary` (opt-in via
+ * `theme.brandDesignTokens`): troca o verde da Codaqui de links, botões e
+ * chips pela cor da marca. Tons claros = mix com branco; escuros = mix com
+ * preto. Os escuros seguem a régua de contraste do tokens.css — para o
+ * #8DC044 da T.I. Social: 700 ≈ 5.4:1 e 800 ≈ 7.1:1 sobre branco. Como
+ * `--cq-link`/`--cq-action-*` apontam para a escala, claro e escuro herdam.
+ */
+export function brandDesignTokenVars(
+  config: CommunitySiteConfig
+): Record<string, string> {
+  if (!config.theme.brandDesignTokens) return {};
+  const mix = (pct: number, base: "white" | "black") =>
+    `color-mix(in srgb, var(--community-primary) ${pct}%, ${base})`;
+  return {
+    "--cq-color-primary-50": mix(10, "white"),
+    "--cq-color-primary-100": mix(20, "white"),
+    "--cq-color-primary-200": mix(40, "white"),
+    "--cq-color-primary-300": mix(60, "white"),
+    "--cq-color-primary-400": mix(80, "white"),
+    "--cq-color-primary-500": "var(--community-primary)",
+    "--cq-color-primary-600": mix(75, "black"),
+    "--cq-color-primary-700": mix(60, "black"),
+    "--cq-color-primary-800": mix(50, "black"),
+    "--cq-color-primary-900": mix(35, "black"),
+  };
+}
+
 export interface TenantNavLink {
   label: string;
   to: string;

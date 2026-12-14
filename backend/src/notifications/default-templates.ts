@@ -22,6 +22,8 @@ export const EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_MENTOR =
   'mentorship-confirmed-mentor';
 export const EMAIL_TEMPLATE_MENTORSHIP_CANCELLED_MENTOR =
   'mentorship-cancelled-mentor';
+export const EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED =
+  'subscription-payment-failed';
 
 export interface DefaultTemplateDefinition {
   subject: string;
@@ -64,6 +66,8 @@ function sampleContext(): EmailTemplateContext {
     calendarUrl:
       'https://calendar.google.com/calendar/render?action=TEMPLATE&text=Sess%C3%A3o',
     menteeName: SAMPLE.attendeeName,
+    subscriptionName: 'assinatura mensal (Tesouro Codaqui)',
+    paymentAmount: 'R$ 25,00',
   };
 }
 
@@ -348,6 +352,29 @@ export const DEFAULT_TEMPLATES: Record<string, DefaultTemplateDefinition> = {
       '{{c4pActionUrl}}',
       '',
       'Obrigado por contribuir com a comunidade!',
+      '',
+      '— Equipe Codaqui',
+    ].join('\n'),
+  },
+  [EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED]: {
+    subject: 'Pagamento pendente na sua assinatura Codaqui',
+    variables: [
+      'attendeeName',
+      'subscriptionName',
+      'paymentAmount',
+      'subscriptionsUrl',
+    ],
+    sample: sampleContext,
+    bodyMarkdown: [
+      'Olá, {{attendeeName}}!',
+      '',
+      'A cobrança de {{paymentAmount}} da sua {{subscriptionName}} não foi aprovada.',
+      '',
+      'A assinatura continua ativa e a Stripe vai tentar cobrar de novo nos próximos dias. Para resolver agora, abra a Área do Membro e use o botão **Regularizar pagamento**.',
+      '',
+      'Se o pagamento ficar pendente por mais de 3 dias, os SortCoins ligados à assinatura ficam congelados até a cobrança ser paga.',
+      '',
+      '[Ver minhas assinaturas]({{subscriptionsUrl}})',
       '',
       '— Equipe Codaqui',
     ].join('\n'),

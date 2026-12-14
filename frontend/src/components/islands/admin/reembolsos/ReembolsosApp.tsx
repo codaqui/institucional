@@ -49,6 +49,8 @@ interface ReimbursementRequest {
   description: string;
   receiptUrl: string;
   internalReceiptUrl: string | null;
+  /** Só esta fila recebe a chave; nula nas solicitações anteriores ao campo. */
+  pixKey: string | null;
   status: "pending" | "approved" | "rejected";
   reviewNote: string | null;
   reviewedBy: { name: string } | null;
@@ -296,6 +298,11 @@ function ReembolsosInner(): React.JSX.Element {
 
                 <Typography variant="body2" sx={{ mb: 1 }}>
                   {req.description}
+                </Typography>
+
+                <Typography variant="body2" sx={{ mb: 1, overflowWrap: "anywhere" }}>
+                  <strong>Chave PIX:</strong>{" "}
+                  {req.pixKey ?? "não informada (solicitação anterior ao campo)"}
                 </Typography>
 
                 <Box

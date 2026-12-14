@@ -62,12 +62,14 @@ export class ReimbursementsController {
     summary: '🔒 Solicitar reembolso',
     description:
       'Membro cria uma solicitação de reembolso. ' +
-      '`receiptUrl` é obrigatório (URL pública do comprovante, ex: Google Drive público).',
+      '`receiptUrl` é obrigatório (URL pública do comprovante, ex: Google Drive público). ' +
+      '`pixKey` é obrigatória (e-mail, telefone, CPF, CNPJ ou chave aleatória) e não volta na resposta: ' +
+      'só `GET /reimbursements` a devolve.',
   })
   @ApiResponse({ status: 201, description: 'Solicitação criada.' })
   @ApiResponse({
     status: 400,
-    description: 'Dados inválidos ou receiptUrl ausente.',
+    description: 'Dados inválidos, receiptUrl ausente ou pixKey inválida.',
   })
   createRequest(
     @Req() req: { user: JwtPayload },
@@ -92,6 +94,8 @@ export class ReimbursementsController {
   @ApiBearerAuth('jwt')
   @ApiOperation({
     summary: '🔒 Listar todas as solicitações [finance-analyzer | admin]',
+    description:
+      'Única rota que devolve `pixKey` (nula nas solicitações anteriores ao campo).',
   })
   getAllRequests(@Query('page') page?: number, @Query('limit') limit?: number) {
     return this.service.getAllRequests(page ?? 1, limit ?? 20);

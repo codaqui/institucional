@@ -43,7 +43,22 @@ interface ProjectFormDialogProps {
   readonly project: ManagedProject | null;
   readonly entities: EntityOption[];
   readonly onClose: () => void;
-  readonly onSaved: (status: "draft" | "proposed") => Promise<void>;
+  readonly onSaved: (status: "draft" | "proposed" | null) => Promise<void>;
+}
+
+function formHint(isPublished: boolean, isExtension: boolean): string {
+  if (isPublished) {
+    return "Este projeto já está publicado. As alterações são salvas no mesmo registro, sem mudar o status nem a categoria.";
+  }
+  if (isExtension) {
+    return "Salve o rascunho com nome e entidade. Para propor, preencha todos os campos obrigatórios e designe o mentor principal.";
+  }
+  return "Salve o rascunho com nome e entidade. Para propor, informe o resumo e, se houver, a URL canônica.";
+}
+
+function submitLabel(saving: boolean, isPublished: boolean): string {
+  if (saving) return "Salvando…";
+  return isPublished ? "Salvar alterações" : "Salvar proposta";
 }
 
 export default function ProjectFormDialog({
@@ -60,6 +75,10 @@ export default function ProjectFormDialog({
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
   const isExtension = form.category === "extension";
+  // Ativo e finalizado já estão no portal: a edição corrige os dados no mesmo
+  // registro e não oferece mudança de status.
+  const isPublished =
+    project?.status === "active" || project?.status === "finished";
 
   useEffect(() => {
     if (!open) return;
@@ -74,8 +93,8 @@ export default function ProjectFormDialog({
     setForm((current) => ({ ...current, [key]: value }));
   };
 
-  const save = async (status: "draft" | "proposed") => {
-    if (status === "proposed") {
+  const save = async (status: "draft" | "proposed" | null) => {
+    if (status !== "draft") {
       const errors = validateProjectForm(form);
       if (errors.length > 0) {
         setFormError(errors.join(" "));
@@ -122,9 +141,7 @@ export default function ProjectFormDialog({
           <Stack spacing={2} sx={{ pt: 1 }}>
             {formError && <Alert severity="error">{formError}</Alert>}
             <Alert severity="info">
-              {isExtension
-                ? "Salve o rascunho com nome e entidade. Para propor, preencha todos os campos obrigatórios e designe o mentor principal."
-                : "Salve o rascunho com nome e entidade. Para propor, informe o resumo e, se houver, a URL canônica."}
+              {formHint(isPublished, isExtension)}
             </Alert>
             <TextField
               label="Categoria"
@@ -522,10 +539,10 @@ export default function ProjectFormDialog({
             disabled={saving}
             onClick={(event) => {
               event.preventDefault();
-              void save("proposed");
+              void save(isPublished ? null : "proposed");
             }}
           >
-            {saving ? "Salvando…" : "Salvar proposta"}
+            {submitLabel(saving, isPublished)}
           </Button>
         </DialogActions>
       </form>

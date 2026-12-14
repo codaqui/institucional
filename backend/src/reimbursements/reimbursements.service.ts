@@ -5,7 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository, InjectDataSource } from '@nestjs/typeorm';
-import { Repository, DataSource } from 'typeorm';
+import { Repository, DataSource, In } from 'typeorm';
 import {
   ReimbursementRequest,
   ReimbursementStatus,
@@ -13,6 +13,7 @@ import {
 import { LedgerService } from '../ledger/ledger.service';
 import { Account, AccountType } from '../ledger/entities/account.entity';
 import { toCents, formatReais, hasMoreThanTwoDecimals } from '../common/money';
+import { isPixKey, PIX_KEY_MESSAGE } from '../common/pix-key';
 import { CreateReimbursementDto } from './dto/create-reimbursement.dto';
 import { ApproveReimbursementDto } from './dto/approve-reimbursement.dto';
 import { RejectReimbursementDto } from './dto/reject-reimbursement.dto';
@@ -50,6 +51,9 @@ export class ReimbursementsService {
         'O valor deve ter no máximo duas casas decimais.',
       );
     }
+    if (!isPixKey(dto.pixKey)) {
+      throw new BadRequestException(PIX_KEY_MESSAGE);
+    }
 
     const request = this.repo.create({
       memberId,
@@ -57,13 +61,17 @@ export class ReimbursementsService {
       amount: dto.amount,
       description: dto.description,
       receiptUrl: dto.receiptUrl,
+      pixKey: dto.pixKey.trim(),
       status: ReimbursementStatus.PENDING,
       eventId: dto.eventId ?? null,
       externalActivationId: dto.externalActivationId ?? null,
       eventMetadata: dto.eventMetadata ?? null,
     });
 
-    return this.repo.save(request);
+    const saved = await this.repo.save(request);
+    // A chave PIX só sai pela fila de revisão; a resposta da criação não a repete.
+    delete (saved as Partial<ReimbursementRequest>).pixKey;
+    return saved;
   }
 
   /**
@@ -91,7 +99,10 @@ export class ReimbursementsService {
     });
   }
 
-  /** Finance-analyzer / Admin vê todas as solicitações */
+  /**
+   * Finance-analyzer / Admin vê todas as solicitações. É a única leitura da
+   * chave PIX: quem revisa precisa dela para devolver o valor.
+   */
   async getAllRequests(
     page = 1,
     limit = 20,
@@ -106,6 +117,18 @@ export class ReimbursementsService {
       skip: (page - 1) * limit,
       take: limit,
     });
+    // pixKey é `select: false`: precisa ser pedida pelo nome, numa consulta à parte.
+    const keys = data.length
+      ? await this.repo.find({
+          select: { id: true, pixKey: true },
+          where: { id: In(data.map((request) => request.id)) },
+          loadEagerRelations: false,
+        })
+      : [];
+    const pixKeyById = new Map(keys.map((row) => [row.id, row.pixKey]));
+    for (const request of data) {
+      request.pixKey = pixKeyById.get(request.id) ?? null;
+    }
     return { data, total, page, totalPages: Math.ceil(total / limit) };
   }
 

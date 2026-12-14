@@ -97,6 +97,33 @@ function lastCall(path: string, method = "GET") {
 
 type TestUser = ReturnType<typeof userEvent.setup>;
 
+/** Membro devolvido pela busca do diálogo de responsável (dados fictícios). */
+const newMember = {
+  id: "f5f7a67c-b0b1-487f-b45d-f189e1dc65cf",
+  name: "Nova Responsável",
+  githubHandle: "nova",
+  avatarUrl: null,
+};
+const NEW_MEMBER_LABEL = "Nova Responsável (@nova)";
+
+const isMemberSearch = (path: string) => path.startsWith("/mentorship/member-options");
+
+/** Busca "nova" no campo do diálogo e escolhe o membro na lista. */
+async function pickNewMember(user: TestUser) {
+  await user.type(screen.getByLabelText(/Novo responsável/), "nova");
+  await user.click(await screen.findByRole("option", { name: NEW_MEMBER_LABEL }));
+}
+
+async function openResponsibleDialog(user: TestUser) {
+  await user.click(await screen.findByRole("button", { name: "Mais ações" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Responsável" }));
+}
+
+const grantCalls = () =>
+  mocks.authFetch.mock.calls.filter(
+    ([url, init]) => url === "/designations" && init?.method === "POST",
+  );
+
 /** Aviso exibido após mutações que dependem da sincronização do snapshot. */
 async function expectSnapshotSyncNotice() {
   expect(
@@ -115,11 +142,10 @@ async function expectSnapshotSyncAfter(
 }
 
 /** Fluxo de atribuição quando a comunidade não tem responsável ativo. */
-async function assignResponsible(user: TestUser, memberId: string) {
-  await user.click(await screen.findByRole("button", { name: "Mais ações" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Responsável" }));
+async function assignResponsible(user: TestUser) {
+  await openResponsibleDialog(user);
   expect(await screen.findByText(/Nenhum responsável ativo/i)).toBeInTheDocument();
-  await user.type(screen.getByLabelText(/ID do membro/), memberId);
+  await pickNewMember(user);
   await user.click(screen.getByRole("button", { name: "Atribuir responsável" }));
   await user.click(await screen.findByRole("button", { name: "Confirmar atribuição" }));
 }
@@ -156,6 +182,7 @@ function mockResponsibleReplacement(
     if (path.startsWith("/communities/manage") && !init?.method) {
       return manageResponse();
     }
+    if (isMemberSearch(path)) return jsonResponse([newMember]);
     if (path.startsWith("/designations?")) {
       return jsonResponse({ data: [current], total: 1, page: 1, totalPages: 1 });
     }
@@ -166,9 +193,9 @@ function mockResponsibleReplacement(
   });
 }
 
-/** Preenche o novo membro e avança para a confirmação da substituição. */
-async function submitResponsibleReplacement(user: TestUser, memberId: string) {
-  await user.type(screen.getByLabelText(/ID do membro/), memberId);
+/** Escolhe o novo membro e avança para a confirmação da substituição. */
+async function submitResponsibleReplacement(user: TestUser) {
+  await pickNewMember(user);
   await user.click(screen.getByRole("button", { name: "Substituir responsável" }));
 }
 
@@ -185,6 +212,7 @@ describe("CommunitiesAdminApp", () => {
       if (path.startsWith("/communities/manage") && !init?.method) {
         return manageResponse();
       }
+      if (isMemberSearch(path)) return jsonResponse([newMember]);
       return jsonResponse(community, { status: init?.method === "POST" ? 201 : 200 });
     });
     fetchMock.current.mockResolvedValue(
@@ -373,7 +401,7 @@ describe("CommunitiesAdminApp", () => {
 
   it("informa a próxima sincronização ao atualizar o responsável", async () => {
     await expectSnapshotSyncAfter(async (user) => {
-      await assignResponsible(user, "f5f7a67c-b0b1-487f-b45d-f189e1dc65cf");
+      await assignResponsible(user);
     });
   });
 
@@ -466,17 +494,117 @@ describe("CommunitiesAdminApp", () => {
   it("assigns a responsible member when none is active", async () => {
     const user = userEvent.setup();
     renderWithMui(<CommunitiesAdminApp />);
-    await assignResponsible(user, "f5f7a67c-b0b1-487f-b45d-f189e1dc65cf");
+    await assignResponsible(user);
 
     await waitFor(() => expect(mocks.refreshDesignations).toHaveBeenCalled());
     expect(mocks.refreshUser).toHaveBeenCalled();
+    expect(mocks.authFetch).toHaveBeenCalledWith("/mentorship/member-options?search=nova");
     const call = lastCall("/designations", "POST");
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({
-      memberId: "f5f7a67c-b0b1-487f-b45d-f189e1dc65cf",
+      memberId: newMember.id,
       targetType: "community",
       targetId: community.id,
       designation: "responsible",
     });
+  });
+
+  it("mostra na confirmação o membro escolhido na busca", async () => {
+    const user = userEvent.setup();
+    renderWithMui(<CommunitiesAdminApp />);
+    await openResponsibleDialog(user);
+    await pickNewMember(user);
+
+    expect(screen.getByLabelText(/Novo responsável/)).toHaveValue(NEW_MEMBER_LABEL);
+    await user.click(screen.getByRole("button", { name: "Atribuir responsável" }));
+    expect(
+      await screen.findByText(/@nova \(Nova Responsável\) assumirá como responsible/i),
+    ).toBeInTheDocument();
+  });
+
+  it("não atribui quando o texto foi digitado mas nenhum membro foi escolhido", async () => {
+    const user = userEvent.setup();
+    renderWithMui(<CommunitiesAdminApp />);
+    await openResponsibleDialog(user);
+    await user.type(screen.getByLabelText(/Novo responsável/), "nova");
+    await screen.findByRole("option", { name: NEW_MEMBER_LABEL });
+
+    await user.click(screen.getByRole("button", { name: "Atribuir responsável" }));
+
+    expect(await screen.findByText("Selecione um membro da lista.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirmar atribuição" })).toBeNull();
+    expect(grantCalls()).toHaveLength(0);
+  });
+
+  it("não atribui quando a busca não encontra ninguém", async () => {
+    mocks.authFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (isMemberSearch(path)) return jsonResponse([]);
+      return path.startsWith("/communities/manage") && !init?.method
+        ? manageResponse()
+        : jsonResponse(community);
+    });
+    const user = userEvent.setup();
+    renderWithMui(<CommunitiesAdminApp />);
+    await openResponsibleDialog(user);
+    await user.type(screen.getByLabelText(/Novo responsável/), "ninguem");
+
+    expect(await screen.findByText("Nenhum membro encontrado.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Atribuir responsável" }));
+    expect(await screen.findByText("Selecione um membro da lista.")).toBeInTheDocument();
+    expect(grantCalls()).toHaveLength(0);
+  });
+
+  it("descarta a resposta atrasada de uma busca anterior", async () => {
+    const slowSearch = deferred<Response>();
+    const staleMember = { ...newMember, id: "m-atrasado", name: "Resposta Atrasada", githubHandle: "atrasada" };
+    mocks.authFetch.mockImplementation((path: string, init?: RequestInit) => {
+      if (path === "/mentorship/member-options?search=a") return slowSearch.promise;
+      if (isMemberSearch(path)) return Promise.resolve(jsonResponse([newMember]));
+      return Promise.resolve(
+        path.startsWith("/communities/manage") && !init?.method
+          ? manageResponse()
+          : jsonResponse(community, { status: init?.method === "POST" ? 201 : 200 }),
+      );
+    });
+    const user = userEvent.setup();
+    renderWithMui(<CommunitiesAdminApp />);
+    await openResponsibleDialog(user);
+    const field = screen.getByLabelText(/Novo responsável/);
+
+    // A busca por "a" fica pendente; a busca seguinte, por "anova", responde antes.
+    await user.type(field, "a");
+    await waitFor(() =>
+      expect(mocks.authFetch).toHaveBeenCalledWith("/mentorship/member-options?search=a"),
+    );
+    await user.type(field, "nova");
+    expect(await screen.findByRole("option", { name: NEW_MEMBER_LABEL })).toBeInTheDocument();
+
+    await act(async () => {
+      slowSearch.resolve(jsonResponse([staleMember]));
+      await slowSearch.promise;
+    });
+    await act(async () => {});
+
+    expect(screen.queryByRole("option", { name: /Resposta Atrasada/ })).toBeNull();
+    await user.click(screen.getByRole("option", { name: NEW_MEMBER_LABEL }));
+    await user.click(screen.getByRole("button", { name: "Atribuir responsável" }));
+    await user.click(await screen.findByRole("button", { name: "Confirmar atribuição" }));
+
+    await waitFor(() => expect(grantCalls()).toHaveLength(1));
+    expect(JSON.parse(String(grantCalls()[0][1]?.body)).memberId).toBe(newMember.id);
+  });
+
+  it("cancelar descarta o membro escolhido sem atribuir", async () => {
+    const user = userEvent.setup();
+    renderWithMui(<CommunitiesAdminApp />);
+    await openResponsibleDialog(user);
+    await pickNewMember(user);
+
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByLabelText(/Novo responsável/)).toBeNull());
+    expect(grantCalls()).toHaveLength(0);
+
+    await openResponsibleDialog(user);
+    expect(await screen.findByLabelText(/Novo responsável/)).toHaveValue("");
   });
 
   it("replaces the active responsible revoking the current designation first", async () => {
@@ -494,9 +622,11 @@ describe("CommunitiesAdminApp", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Responsável" }));
 
     expect(await screen.findByText("@old")).toBeInTheDocument();
-    await submitResponsibleReplacement(user, "44444444-4444-4444-8444-444444444444");
+    await submitResponsibleReplacement(user);
     expect(
-      await screen.findByText(/O vínculo atual de @old será revogado/i),
+      await screen.findByText(
+        /O vínculo atual de @old será revogado e @nova \(Nova Responsável\) assumirá/i,
+      ),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Confirmar substituição" }));
 
@@ -527,16 +657,14 @@ describe("CommunitiesAdminApp", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Responsável" }));
 
     await screen.findByText("@old");
-    await submitResponsibleReplacement(user, "44444444-4444-4444-8444-444444444444");
+    await submitResponsibleReplacement(user);
     await user.click(await screen.findByRole("button", { name: "Confirmar substituição" }));
 
     expect(
       await screen.findByText("Já existe uma designação ativa para este destino."),
     ).toBeInTheDocument();
     // O diálogo permanece aberto para retry com o formulário preservado.
-    expect(screen.getByLabelText(/ID do membro/)).toHaveValue(
-      "44444444-4444-4444-8444-444444444444",
-    );
+    expect(screen.getByLabelText(/Novo responsável/)).toHaveValue(NEW_MEMBER_LABEL);
   });
 
   it("ignora a resposta antiga de outra comunidade antes de revogar", async () => {
@@ -574,6 +702,7 @@ describe("CommunitiesAdminApp", () => {
           }),
         );
       }
+      if (isMemberSearch(path)) return Promise.resolve(jsonResponse([newMember]));
       if (path.startsWith("/designations?")) {
         if (path.includes(`targetId=${community.id}`)) return pendingA.promise;
         return Promise.resolve(
@@ -647,7 +776,7 @@ describe("CommunitiesAdminApp", () => {
     expect(screen.queryByText("@old-a")).not.toBeInTheDocument();
 
     // Confirmar a substituição revoga o vínculo de B — nunca o de A.
-    await submitResponsibleReplacement(user, "44444444-4444-4444-8444-444444444444");
+    await submitResponsibleReplacement(user);
     await user.click(await screen.findByRole("button", { name: "Confirmar substituição" }));
 
     await waitFor(() => expect(lastCall("/designations", "POST")).toBeDefined());

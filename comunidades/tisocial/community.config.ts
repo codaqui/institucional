@@ -43,6 +43,7 @@ const config: CommunitySiteConfig = {
     primaryLight: "#a6d16a",
     accent: "#424143",
     footerBg: "#424143",
+    brandDesignTokens: true,
   },
   basePath: "/comunidades/tisocial",
   externalLinks: [

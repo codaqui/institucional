@@ -111,6 +111,26 @@ export class StripeController {
   }
 
   /**
+   * Link da fatura pendente na Stripe, para o membro regularizar o pagamento.
+   * Só o dono da assinatura recebe o link.
+   */
+  @Get('subscriptions/:id/payment-link')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('jwt')
+  @ApiOperation({
+    summary: '🔒 Link para pagar a fatura pendente da assinatura',
+  })
+  getSubscriptionPaymentLink(
+    @Param('id') subscriptionId: string,
+    @Req() req: { user: JwtPayload },
+  ) {
+    return this.stripeService.getSubscriptionPaymentLink(
+      subscriptionId,
+      req.user.sub,
+    );
+  }
+
+  /**
    * Cria sessão de checkout Stripe para assinatura mensal de empresa (CLUB Business).
    * Requer autenticação — apenas o responsável pela empresa pode iniciar o checkout.
    */

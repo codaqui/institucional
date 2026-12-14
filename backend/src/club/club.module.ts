@@ -1,5 +1,6 @@
 import { forwardRef, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { MemberSubscriptionTracking } from './entities/member-subscription-tracking.entity';
 import { Wallet } from './entities/wallet.entity';
 import { WalletTransaction } from './entities/wallet-transaction.entity';
 import { Raffle } from './entities/raffle.entity';
@@ -17,6 +18,7 @@ import { CompaniesModule } from '../companies/companies.module';
     TypeOrmModule.forFeature([
       Wallet,
       WalletTransaction,
+      MemberSubscriptionTracking,
       Raffle,
       RaffleEntry,
       // Entidades de companies necessárias ao RaffleService

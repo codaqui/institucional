@@ -200,11 +200,11 @@ export class ProjectsService {
         }
       }
       const { mentorMemberId, coMentors, ...fields } = dto;
-      Object.assign(project, fields);
-      if (dto.name !== undefined) {
+      if (dto.name !== undefined && dto.name !== project.name) {
         project.normalizedName = normalizeProjectName(dto.name);
         project.slug = projectSlug(dto.name);
       }
+      Object.assign(project, fields);
       if (
         ['proposed', 'active'].includes(project.status) &&
         (project.category ?? 'extension') === 'extension'

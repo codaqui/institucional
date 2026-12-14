@@ -258,6 +258,26 @@ describe("project categories", () => {
 });
 
 describe("buildProjectPayload", () => {
+  it("omits the status when saving a published project in place", () => {
+    const extension = buildProjectPayload(validForm(), null);
+    expect(extension).toMatchObject({ name: validForm().name });
+    expect(extension).not.toHaveProperty("status");
+
+    const catalog = buildProjectPayload(
+      {
+        ...validForm(),
+        category: "open_source",
+        canonicalUrl: "https://github.com/codaqui/institucional",
+      },
+      null,
+    );
+    expect(catalog).toMatchObject({
+      category: "open_source",
+      canonicalUrl: "https://github.com/codaqui/institucional",
+    });
+    expect(catalog).not.toHaveProperty("status");
+  });
+
   it("builds the complete proposal with mentor IDs and computed resources", () => {
     const form: ProjectFormValues = {
       ...validForm(),

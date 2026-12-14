@@ -12,6 +12,7 @@ import {
   resolveEventImageUrl,
   truncateEventSummary,
 } from "../../lib/event-path";
+import { markdownLiteToHtml } from "../../lib/markdown-lite";
 
 export function getStaticPaths() {
   const { calls } = loadC4pIndex();
@@ -30,6 +31,9 @@ const { event, c4pCall } = Astro.props;
 const absoluteUrl = new URL(buildEventPublicPath(event), Astro.site).toString();
 const jsonLd = buildEventJsonLd(event, absoluteUrl);
 const description = truncateEventSummary(event.summary ?? "");
+// A descrição chega no markdown do editor do admin; sai daqui com o mesmo
+// renderer da pré-visualização, já com o texto escapado (#687).
+const descriptionHtml = markdownLiteToHtml(event.description ?? "");
 // .origin (sem barra final): resolveEventImageUrl concatena `${siteUrl}${path}`.
 const ogImage = resolveEventImageUrl(event.imageUrl, Astro.site?.origin ?? "");
 
@@ -110,10 +114,10 @@ const isPast = event.status === "completed" || event.status === "canceled";
       </section>
     )}
 
-    {event.description && (
+    {descriptionHtml && (
       <section class="prose mt-10 max-w-none text-text-primary">
         <h2>Sobre o evento</h2>
-        <p style="white-space: pre-line">{event.description}</p>
+        <div class="prose-cq" set:html={descriptionHtml} />
       </section>
     )}
   </article>

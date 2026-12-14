@@ -304,7 +304,7 @@ astro-verify-tenants: ## Verificação dos builds multi-tenant: 4 builds (codaqu
 	        (cd $(ASTRO_DIR) && env -u TENANT npm run build) || exit 1; \
 	    else \
 	        printf "$(CYAN)→  Build tenant $$t + gate tenant-urls...$(RESET)\n"; \
-	        (cd $(ASTRO_DIR) && TENANT=$$t npm run build && node scripts/tenant-urls.mjs dist $$t) || exit 1; \
+	        (cd $(ASTRO_DIR) && TENANT=$$t npm run build && node scripts/tenant-urls.mjs dist $$t && if [ "$$t" = "tisocial" ]; then npx vitest run scripts/community-contrast.test.mjs; fi) || exit 1; \
 	    fi; \
 	done
 	@printf "$(GREEN)✔  Builds multi-tenant verificados (codaqui + $(ASTRO_TENANTS))$(RESET)\n"

@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Raw, Repository } from 'typeorm';
+import { In, MoreThanOrEqual, Raw, Repository } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import type { JwtPayload } from '../auth/jwt.strategy';
 import { EmailService } from '../notifications/email.service';
@@ -8,10 +8,12 @@ import { EMAIL_TEMPLATE_MENTORSHIP_REQUESTED_MENTOR } from '../notifications/def
 import { parseDateTimeLocal } from '../events/events.service';
 import { Member } from '../members/entities/member.entity';
 import { MentorAvailability } from './entities/mentor-availability.entity';
+import { MentorAvailabilityException } from './entities/mentor-availability-exception.entity';
 import { MentorProfile } from './entities/mentor-profile.entity';
 import { MentorshipSession, MentorshipSessionStatus } from './entities/mentorship-session.entity';
 import { AvailabilityRuleDto, ReserveSlotDto } from './dto/mentorship.dto';
 import { buildMentorshipCalendar } from './calendar';
+import { exceptionBlocks, firstRelevantDate } from './availability-exceptions';
 
 export interface AvailabilitySlot {
   scheduledAt: string;
@@ -31,6 +33,8 @@ export class AvailabilityService {
     private readonly emailService: EmailService,
     @InjectRepository(Member)
     private readonly memberRepo: Repository<Member>,
+    @InjectRepository(MentorAvailabilityException)
+    private readonly exceptionRepo: Repository<MentorAvailabilityException>,
   ) {}
 
   async replaceAvailability(weekday: number, rules: AvailabilityRuleDto[], actor: JwtPayload) {
@@ -88,6 +92,10 @@ export class AvailabilityService {
         scheduledAt: Raw((alias) => `${alias} >= :from AND ${alias} < :until`, { from, until }),
       },
     });
+    // Indisponibilidades pontuais do mentor: valem por cima das regras semanais.
+    const exceptions = await this.exceptionRepo.find({
+      where: { mentorId, endDate: MoreThanOrEqual(firstRelevantDate(from)) },
+    });
     const slots: AvailabilitySlot[] = [];
     const weekdays: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
     for (const rule of rules) {
@@ -104,7 +112,11 @@ export class AvailabilityService {
         const endAt = new Date(startAt.getTime() + durationMin * 60_000);
         const occupied = sessions.some((session) => session.scheduledAt < endAt
           && new Date(session.scheduledAt.getTime() + session.durationMin * 60_000) > startAt);
-        if (!occupied) slots.push({ scheduledAt, durationMin, timeZone: rule.timeZone });
+        const blocked = exceptions.some((exception) =>
+          exceptionBlocks(exception, startAt, endAt),
+        );
+        if (!occupied && !blocked)
+          slots.push({ scheduledAt, durationMin, timeZone: rule.timeZone });
       }
     }
     return slots;
@@ -133,6 +145,23 @@ export class AvailabilityService {
         const startAt = parseDateTimeLocal(input.scheduledAt, rule.timeZone);
         if (startAt <= new Date()) throw new ConflictException('Escolha um horário futuro.');
         const endAt = new Date(startAt.getTime() + input.durationMin * 60_000);
+        // Lida depois do lock da regra: uma exceção gravada em paralelo trava as
+        // regras do mentor, então aqui ela já está visível ou ainda não existe.
+        const exceptions = await manager
+          .getRepository(MentorAvailabilityException)
+          .find({
+            where: {
+              mentorId: input.mentorId,
+              endDate: MoreThanOrEqual(firstRelevantDate(startAt)),
+            },
+          });
+        if (
+          exceptions.some((exception) =>
+            exceptionBlocks(exception, startAt, endAt),
+          )
+        ) {
+          throw new ConflictException('Este horário não está disponível.');
+        }
         const conflict = await repo.findOne({
           where: {
             mentorId: input.mentorId,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  brandDesignTokenVars,
   communityBasePath,
   loadTenantConfig,
   tenantCssVars,
@@ -41,6 +42,23 @@ describe("tenantCssVars", () => {
       "--community-accent": "#424143",
       "--community-footer-bg": "#424143",
     });
+  });
+});
+
+describe("brandDesignTokenVars", () => {
+  it("deriva a escala --cq-color-primary-* da cor da marca quando opt-in", async () => {
+    const config = await loadTenantConfig("tisocial");
+    const vars = brandDesignTokenVars(config);
+    expect(Object.keys(vars)).toHaveLength(10);
+    expect(vars["--cq-color-primary-500"]).toBe("var(--community-primary)");
+    expect(vars["--cq-color-primary-700"]).toBe(
+      "color-mix(in srgb, var(--community-primary) 60%, black)",
+    );
+  });
+
+  it("não sobrescreve tokens sem opt-in", async () => {
+    const config = await loadTenantConfig("devparana");
+    expect(brandDesignTokenVars(config)).toEqual({});
   });
 });
 

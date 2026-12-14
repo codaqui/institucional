@@ -36,6 +36,8 @@ import {
   type AdminDesignation,
 } from "../../../../lib/admin-designations";
 import ModalConfirm from "../ui/ModalConfirm";
+import ResponsibleMemberField from "./ResponsibleMemberField";
+import type { MemberOption } from "../../../../lib/use-member-options";
 import {
   extractErrorMessage,
   parseAuthJson,
@@ -289,8 +291,8 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
   const [sealError, setSealError] = useState("");
 
   const [responsibleTarget, setResponsibleTarget] = useState<ManagedCommunity | null>(null);
-  const [memberId, setMemberId] = useState("");
-  const [memberIdError, setMemberIdError] = useState("");
+  const [responsibleMember, setResponsibleMember] = useState<MemberOption | null>(null);
+  const [responsibleMemberError, setResponsibleMemberError] = useState("");
   const [responsibleError, setResponsibleError] = useState("");
   const [currentResponsible, setCurrentResponsible] =
     useState<AdminDesignation | null>(null);
@@ -532,8 +534,8 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
     const controller = new AbortController();
     responsibleRequestRef.current = controller;
     setResponsibleTarget(community);
-    setMemberId("");
-    setMemberIdError("");
+    setResponsibleMember(null);
+    setResponsibleMemberError("");
     setResponsibleError("");
     setResponsibleConfirmError("");
     setResponsibleConfirmOpen(false);
@@ -585,9 +587,9 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
   const submitResponsible = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!responsibleTarget) return;
-    if (!memberId.trim()) {
-      setMemberIdError("Informe o ID do membro.");
-      document.getElementById("responsible-member-id")?.focus();
+    if (!responsibleMember) {
+      setResponsibleMemberError("Selecione um membro da lista.");
+      document.getElementById("responsible-member")?.focus();
       return;
     }
     setResponsibleConfirmError("");
@@ -595,7 +597,7 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
   };
 
   const executeResponsibleChange = async () => {
-    if (!responsibleTarget) return;
+    if (!responsibleTarget || !responsibleMember) return;
     setSaving(true);
     setResponsibleConfirmError("");
     try {
@@ -620,7 +622,7 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
       const grantResponse = await authFetch("/designations", {
         method: "POST",
         body: JSON.stringify({
-          memberId: memberId.trim(),
+          memberId: responsibleMember.id,
           targetType: "community",
           targetId: responsibleTarget.id,
           designation: "responsible",
@@ -647,6 +649,11 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
       setSaving(false);
     }
   };
+
+  // A confirmação nomeia quem foi escolhido, para o admin conferir antes do grant.
+  const responsibleMemberName = responsibleMember
+    ? `@${responsibleMember.githubHandle} (${responsibleMember.name})`
+    : "";
 
   if (!ready || designationsLoading) {
     return (
@@ -1014,21 +1021,15 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
             <Stack spacing={2} sx={{ pt: 1 }}>
               {renderResponsibleStatus(currentLoading, currentResponsible)}
               {responsibleError && <Alert severity="error">{responsibleError}</Alert>}
-              <TextField
-                id="responsible-member-id"
-                label="ID do membro"
-                required
-                autoFocus
-                value={memberId}
-                onChange={(event) => {
-                  setMemberId(event.target.value);
-                  setMemberIdError("");
+              <ResponsibleMemberField
+                authFetch={authFetch}
+                value={responsibleMember}
+                onChange={(member) => {
+                  setResponsibleMember(member);
+                  setResponsibleMemberError("");
                 }}
-                onBlur={() => {
-                  if (!memberId.trim()) setMemberIdError("Informe o ID do membro.");
-                }}
-                error={Boolean(memberIdError)}
-                helperText={memberIdError ?? "UUID do membro que receberá a designation responsible."}
+                error={responsibleMemberError}
+                disabled={saving}
               />
             </Stack>
           </DialogContent>
@@ -1051,8 +1052,8 @@ function CommunitiesAdminInner(): React.JSX.Element | null {
         }
         description={
           currentResponsible
-            ? `O vínculo atual de @${currentResponsible.memberHandle ?? currentResponsible.memberId} será revogado e o novo membro assumirá como responsible.`
-            : "O membro informado assumirá como responsible desta comunidade."
+            ? `O vínculo atual de @${currentResponsible.memberHandle ?? currentResponsible.memberId} será revogado e ${responsibleMemberName} assumirá como responsible.`
+            : `${responsibleMemberName} assumirá como responsible desta comunidade.`
         }
         variant={currentResponsible ? "warning" : "info"}
         confirmLabel={

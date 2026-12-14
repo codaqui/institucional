@@ -6,6 +6,9 @@ import { AuditService } from '../audit/audit.service';
 const uuid = (n: number) =>
   `${String(n).padStart(8, '0')}-0000-0000-0000-000000000000`;
 
+// Chave fictícia: nenhum teste usa dado de pessoa real.
+const PIX_KEY = 'maria@exemplo.example';
+
 describe('ReimbursementsController', () => {
   let controller: ReimbursementsController;
   let service: Record<string, jest.Mock>;
@@ -67,6 +70,7 @@ describe('ReimbursementsController', () => {
         amount: 75,
         description: 'Uber',
         receiptUrl: 'https://example.com/r.pdf',
+        pixKey: PIX_KEY,
       };
 
       await controller.createRequest(req, dto);
@@ -168,6 +172,34 @@ describe('ReimbursementsController', () => {
           action: 'reimbursement.rejected',
           details: { reviewNote: 'Invalid receipt' },
         }),
+      );
+    });
+  });
+
+  describe('auditoria e chave PIX', () => {
+    it('não grava a chave PIX em nenhum registro de auditoria da revisão', async () => {
+      // Pior caso: o serviço devolve a solicitação com a chave carregada.
+      const reviewed = {
+        id: uuid(1),
+        amount: 75,
+        description: 'Uber',
+        pixKey: PIX_KEY,
+      };
+      service.approveRequest.mockResolvedValue(reviewed);
+      service.rejectRequest.mockResolvedValue(reviewed);
+      service.revertApproval.mockResolvedValue(reviewed);
+      service.deleteRequest.mockResolvedValue(undefined);
+
+      await controller.approveRequest(uuid(1), req, {
+        internalReceiptUrl: 'https://drive.google.com/file/123',
+      });
+      await controller.rejectRequest(uuid(1), req, { reviewNote: 'Recibo' });
+      await controller.revertApproval(uuid(1), req);
+      await controller.deleteRequest(uuid(1), req);
+
+      expect(auditService.log).toHaveBeenCalledTimes(4);
+      expect(JSON.stringify(auditService.log.mock.calls)).not.toContain(
+        PIX_KEY,
       );
     });
   });

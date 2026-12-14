@@ -775,8 +775,13 @@ export class CompaniesService {
     companyId: string,
     stripeSubscriptionId: string | null,
     status: string,
+    manager?: EntityManager,
   ): Promise<void> {
-    let tracking = await this.subscriptionTrackingRepo.findOne({
+    const trackingRepo =
+      manager?.getRepository(CompanySubscriptionTracking) ??
+      this.subscriptionTrackingRepo;
+    const companyRepo = manager?.getRepository(Company) ?? this.companyRepo;
+    let tracking = await trackingRepo.findOne({
       where: { companyId },
     });
 
@@ -784,7 +789,7 @@ export class CompaniesService {
     const isActive = status === 'active';
 
     if (!tracking) {
-      tracking = this.subscriptionTrackingRepo.create({
+      tracking = trackingRepo.create({
         companyId,
         stripeSubscriptionId,
         status,
@@ -803,20 +808,20 @@ export class CompaniesService {
 
     if (isActive) {
       tracking.frozenAt = null;
-      await this.unfreezeWallet(companyId);
-      const company = await this.companyRepo.findOne({
+      await this.unfreezeWallet(companyId, DEFAULT_COIN, manager);
+      const company = await companyRepo.findOne({
         where: { id: companyId },
       });
       if (company && company.status !== CompanyStatus.ACTIVE) {
         // Ativação manual continua sendo a única forma de virar ACTIVE.
         // Removemos estados degragados deixando a empresa como PENDING.
-        await this.companyRepo.update(companyId, {
+        await companyRepo.update(companyId, {
           status: CompanyStatus.PENDING,
         });
       }
     }
 
-    await this.subscriptionTrackingRepo.save(tracking);
+    await trackingRepo.save(tracking);
   }
 
   /**
@@ -860,11 +865,17 @@ export class CompaniesService {
   private async unfreezeWallet(
     companyId: string,
     coinType = DEFAULT_COIN,
+    manager?: EntityManager,
   ): Promise<void> {
-    const wallet = await this.getOrCreateWallet(companyId);
+    const walletRepo = manager?.getRepository(CompanyWallet) ?? this.walletRepo;
+    const wallet =
+      (await walletRepo.findOne({ where: { companyId } })) ??
+      (await walletRepo.save(
+        walletRepo.create({ companyId, balances: {}, frozenTypes: [] }),
+      ));
     if (wallet.frozenTypes.includes(coinType)) {
       wallet.frozenTypes = wallet.frozenTypes.filter((t) => t !== coinType);
-      await this.walletRepo.save(wallet);
+      await walletRepo.save(wallet);
     }
   }
 

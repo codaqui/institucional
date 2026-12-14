@@ -130,6 +130,8 @@ describe("MentorDashboardIsland", () => {
         if (path === "/mentorship/sessions") return jsonResponse([session]);
         if (path === "/mentorship/availability/mine")
           return jsonResponse(availabilityRules);
+        if (path === "/mentorship/availability/exceptions/mine")
+          return jsonResponse([]);
         const availabilityPut = path.match(AVAILABILITY_PUT_PATH);
         if (availabilityPut && init?.method === "PUT") {
           const weekday = Number(availabilityPut[1]);
@@ -235,6 +237,8 @@ describe("MentorDashboardIsland", () => {
         return jsonResponse([session, confirmed, completed, canceled]);
       if (path === "/mentorship/availability/mine")
         return jsonResponse(availabilityRules);
+      if (path === "/mentorship/availability/exceptions/mine")
+        return jsonResponse([]);
       return jsonResponse({});
     });
 
@@ -497,6 +501,8 @@ describe("MentorDashboardIsland", () => {
         if (path === "/mentorship/sessions") return jsonResponse([session]);
         if (path === "/mentorship/availability/mine")
           return jsonResponse(availabilityRules);
+        if (path === "/mentorship/availability/exceptions/mine")
+          return jsonResponse([]);
         if (AVAILABILITY_PUT_PATH.test(path))
           return jsonResponse(
             { message: "Horário sobrepõe outra janela." },

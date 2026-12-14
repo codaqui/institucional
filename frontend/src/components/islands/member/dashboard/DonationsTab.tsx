@@ -98,8 +98,11 @@ export default function DonationsTab({
 }: Readonly<DonationsTabProps>): React.JSX.Element {
   return (
     <Box>
-      <Typography variant="h6" sx={{ fontWeight: 700 }} gutterBottom>
+      <Typography variant="h6" component="h3" sx={{ fontWeight: 700 }}>
         Doações avulsas
+      </Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+        Cada apoio desta lista foi cobrado uma única vez.
       </Typography>
       <DonationList loading={loading} donations={donations} />
       {total > limit && (
@@ -110,6 +113,7 @@ export default function DonationsTab({
             onChange={(_, value) => onPageChange(value)}
             color="primary"
             size="small"
+            aria-label="Páginas de doações avulsas"
           />
         </Box>
       )}

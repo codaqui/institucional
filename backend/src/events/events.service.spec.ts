@@ -2507,6 +2507,22 @@ describe('EventsService', () => {
         ).resolves.toEqual({ id: uuid(80), status: 'pending' });
       });
 
+      it('repassa a chave PIX ao reembolso e responde só com id e status', async () => {
+        // Chave fictícia.
+        const pixKey = 'maria@exemplo.example';
+        const withPixKey = { ...(dto as object), pixKey } as never;
+
+        await expect(
+          service.createEventReimbursement(uuid(10), withPixKey, adminUser),
+        ).resolves.toEqual({ id: uuid(80), status: 'pending' });
+        expect(
+          reimbursementsService.createEventReimbursement,
+        ).toHaveBeenCalledWith(
+          adminUser.sub,
+          expect.objectContaining({ pixKey }),
+        );
+      });
+
       it.each([
         ['event_finance global', financeGlobalUser],
         ['event_checker global', checkerGlobalUser],

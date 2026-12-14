@@ -83,4 +83,38 @@ describe("/admin/reembolsos", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("mostra a quem revisa a chave PIX de cada solicitação, e avisa quando ela não existe", async () => {
+    // Dados fictícios: nenhum teste usa chave de pessoa real.
+    const pending = (id: string, description: string, pixKey: string | null) => ({
+      id,
+      member: { name: "Maria Exemplo", avatarUrl: "", githubHandle: "maria" },
+      account: { id: "acc-1", name: "Codaqui" },
+      amount: 75.5,
+      description,
+      receiptUrl: "https://example.com/recibo.pdf",
+      internalReceiptUrl: null,
+      pixKey,
+      status: "pending",
+      reviewNote: null,
+      reviewedBy: null,
+      reviewedAt: null,
+      createdAt: "2026-12-01T12:00:00.000Z",
+    });
+    authState.authFetch = vi.fn(async () =>
+      jsonResponse({
+        data: [
+          pending("r-1", "Material do encontro", "maria@exemplo.example"),
+          pending("r-2", "Pedido antigo", null),
+        ],
+      }),
+    );
+    mockLoggedIn(["membro", "finance-analyzer"]);
+
+    renderWithMui(<ReembolsosApp />);
+
+    expect(await screen.findByText("maria@exemplo.example")).toBeInTheDocument();
+    expect(screen.getByText(/não informada \(solicitação anterior ao campo\)/)).toBeInTheDocument();
+    expect(screen.getAllByText("Chave PIX:")).toHaveLength(2);
+  });
 });

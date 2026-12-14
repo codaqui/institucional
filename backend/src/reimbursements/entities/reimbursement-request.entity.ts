@@ -21,6 +21,7 @@ export enum ReimbursementStatus {
  *
  * Fluxo:
  *   1. Membro cria → status=pending, receiptUrl obrigatório (URL pública do comprovante)
+ *      e pixKey obrigatória (para onde devolver o valor)
  *   2. Finance-analyzer / admin revisa:
  *      - APPROVED: verifica saldo da conta → cria tx no ledger
  *                  internalReceiptUrl obrigatório (cópia no Drive: 1z8wP1XzfuTZs8Qp40mVm74UPBbHUWQUY)
@@ -76,6 +77,17 @@ export class ReimbursementRequest {
    */
   @Column({ type: 'varchar', nullable: true })
   internalReceiptUrl: string | null;
+
+  // ── Pagamento ─────────────────────────────────────────────────────────────
+  /**
+   * Chave PIX informada pelo solicitante para a devolução. Dado sensível:
+   * `select: false` a deixa fora de toda consulta padrão (lista do membro,
+   * respostas de revisão, exportação); só a fila de revisão a busca, em
+   * `ReimbursementsService.getAllRequests`. Nula nas solicitações anteriores
+   * ao campo.
+   */
+  @Column({ type: 'varchar', length: 77, nullable: true, select: false })
+  pixKey: string | null;
 
   // ── Revisão ───────────────────────────────────────────────────────────────
   @Column({

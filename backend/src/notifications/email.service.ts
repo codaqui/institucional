@@ -16,9 +16,11 @@ import {
   LessThan,
   LessThanOrEqual,
   MoreThanOrEqual,
+  type QueryRunner,
   Repository,
 } from 'typeorm';
 import { toCsv } from '../common/csv';
+import { EmailSuppression } from '../campaigns/entities/email-suppression.entity';
 import {
   ManagedEvent,
   ManagedEventStatus,
@@ -39,6 +41,7 @@ import {
   EMAIL_TEMPLATE_REGISTRATION_CANCELLED,
   EMAIL_TEMPLATE_REGISTRATION_CONFIRMATION,
   EMAIL_TEMPLATE_REMINDER_D1,
+  EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED,
 } from './default-templates';
 import { EmailLog, EmailStatus } from './entities/email-log.entity';
 
@@ -63,6 +66,14 @@ export {
 
 export const EMAIL_LOG_RETENTION_DAYS = 365;
 
+/** Supressões que bloqueiam também o e-mail transacional (ADR 018). */
+const TRANSACTIONAL_SUPPRESSION_SOURCES = new Set<string>([
+  'admin',
+  'complaint',
+  'bounce_manual',
+]);
+const SUPPRESSED_ERROR = 'SUPPRESSED';
+
 export interface EmailTemplateContext {
   attendeeName: string;
   eventTitle: string;
@@ -84,6 +95,10 @@ export interface EmailTemplateContext {
   calendarUrl?: string | null;
   /** Nome do mentorando (e-mails dirigidos ao mentor). */
   menteeName?: string | null;
+  /** Assinatura com cobrança recusada, ex.: "assinatura mensal (Tesouro Codaqui)". */
+  subscriptionName?: string | null;
+  /** Valor já formatado em reais, ex.: "R$ 25,00". */
+  paymentAmount?: string | null;
 }
 
 export interface RegistrationEmailEvent {
@@ -156,12 +171,17 @@ export class EmailService {
     return new Promise((resolve) => setTimeout(resolve, delay));
   }
 
-  private async sendWithPostgresLock(message: EmailMessage): Promise<void> {
-    const queryRunner = this.emailLogRepo.manager.connection.createQueryRunner();
+  private async sendWithPostgresLock(
+    message: EmailMessage,
+    reservedQueryRunner?: QueryRunner,
+  ): Promise<void> {
+    const queryRunner =
+      reservedQueryRunner ??
+      this.emailLogRepo.manager.connection.createQueryRunner();
     const lockParams = [0x436f6461, 1];
     let locked = false;
     try {
-      await queryRunner.connect();
+      if (!reservedQueryRunner) await queryRunner.connect();
       await queryRunner.query('SELECT pg_advisory_lock($1, $2)', lockParams);
       locked = true;
       try {
@@ -178,17 +198,38 @@ export class EmailService {
           );
         }
       } finally {
-        await queryRunner.release();
+        if (!reservedQueryRunner) await queryRunner.release();
       }
     }
   }
 
-  private scheduleSmtpSend(message: EmailMessage): Promise<void> {
+  private scheduleSmtpSend(
+    message: EmailMessage,
+    queryRunner?: QueryRunner,
+  ): Promise<void> {
     const run = EmailService.smtpChain.then(() =>
-      this.sendWithPostgresLock(message),
+      this.sendWithPostgresLock(message, queryRunner),
     );
     EmailService.smtpChain = run.catch(() => undefined);
     return run;
+  }
+
+  private async withTemplateOnceLock<T>(
+    lockKey: string,
+    work: (queryRunner: QueryRunner) => Promise<T>,
+  ): Promise<T> {
+    const queryRunner = this.emailLogRepo.manager.connection.createQueryRunner();
+    await queryRunner.connect();
+    try {
+      await queryRunner.query('SELECT pg_advisory_lock(hashtext($1))', [lockKey]);
+      return await work(queryRunner);
+    } finally {
+      try {
+        await queryRunner.query('SELECT pg_advisory_unlock(hashtext($1))', [lockKey]);
+      } finally {
+        await queryRunner.release();
+      }
+    }
   }
 
   sanitizeOperationalError(rawError: unknown): string {
@@ -285,8 +326,20 @@ export class EmailService {
     attachments?: EmailAttachment[],
   ): Promise<EmailLog> {
     const rendered = await this.templateService.render(template, ctx);
+    return this.sendRenderedTemplate(template, to, rendered, refs, attachments);
+  }
+
+  private async sendRenderedTemplate(
+    template: string,
+    to: string,
+    rendered: { subject: string; text: string; html: string },
+    refs: { eventId?: string | null; registrationId?: string | null } = {},
+    attachments?: EmailAttachment[],
+    emailLogRepo: Repository<EmailLog> = this.emailLogRepo,
+    queryRunner?: QueryRunner,
+  ): Promise<EmailLog> {
     const configured = this.provider.isConfigured();
-    const log = this.emailLogRepo.create({
+    const log = emailLogRepo.create({
       to,
       template,
       eventId: refs.eventId ?? null,
@@ -294,21 +347,79 @@ export class EmailService {
       status: configured ? EmailStatus.SENT : EmailStatus.SKIPPED,
       error: configured ? null : 'SMTP_NOT_CONFIGURED',
     });
-    if (!configured) return this.emailLogRepo.save(log);
+    if (!configured) return emailLogRepo.save(log);
     try {
-      await this.scheduleSmtpSend({
-        to,
-        subject: rendered.subject,
-        text: rendered.text,
-        html: rendered.html,
-        attachments,
-      });
+      await this.scheduleSmtpSend(
+        {
+          to,
+          subject: rendered.subject,
+          text: rendered.text,
+          html: rendered.html,
+          attachments,
+        },
+        queryRunner,
+      );
     } catch (error) {
       log.status = EmailStatus.FAILED;
       log.error = error instanceof Error ? error.message : String(error);
       this.logger.warn(`Falha ao enviar ${template} para ${to}: ${log.error}`);
     }
-    return this.emailLogRepo.save(log);
+    return emailLogRepo.save(log);
+  }
+
+  /**
+   * Envia no máximo uma vez por `referenceId` e template e devolve null quando
+   * não há nada a fazer. Serve para webhooks reentregues e para a conciliação
+   * diária, que podem pedir o mesmo e-mail mais de uma vez. Falha de SMTP ou
+   * SMTP ausente não contam como enviado, então a próxima tentativa envia.
+   * Destinatário com supressão transacional ganha um log SKIPPED, uma vez só.
+   */
+  async sendTemplateOnce(
+    template: string,
+    to: string,
+    ctx: EmailTemplateContext,
+    referenceId: string,
+  ): Promise<EmailLog | null> {
+    const rendered = await this.templateService.render(template, ctx);
+    const lockKey = `email-once:${template}:${referenceId}:${to.trim().toLowerCase()}`;
+    return this.withTemplateOnceLock(lockKey, async (queryRunner) => {
+      const emailLogRepo = queryRunner.manager.getRepository(EmailLog);
+      const alreadyHandled = await emailLogRepo.exists({
+        where: [
+          { template, registrationId: referenceId, status: EmailStatus.SENT },
+          { template, registrationId: referenceId, error: SUPPRESSED_ERROR },
+        ],
+      });
+      if (alreadyHandled) return null;
+
+      const suppression = await queryRunner.manager
+        .getRepository(EmailSuppression)
+        .findOneBy({ emailNormalized: to.trim().toLowerCase() });
+      if (
+        suppression &&
+        TRANSACTIONAL_SUPPRESSION_SOURCES.has(suppression.source)
+      ) {
+        return emailLogRepo.save(
+          emailLogRepo.create({
+            to,
+            template,
+            eventId: null,
+            registrationId: referenceId,
+            status: EmailStatus.SKIPPED,
+            error: SUPPRESSED_ERROR,
+          }),
+        );
+      }
+      return this.sendRenderedTemplate(
+        template,
+        to,
+        rendered,
+        { registrationId: referenceId },
+        undefined,
+        emailLogRepo,
+        queryRunner,
+      );
+    });
   }
 
   async sendProjectEmail(input: ProjectEmailInput): Promise<EmailLog> {
@@ -673,7 +784,12 @@ export class EmailService {
     }
     const log = await this.emailLogRepo.findOneBy({ id: logId });
     if (!log) throw new NotFoundException('Log de e-mail não encontrado.');
-    if (!log.registrationId) {
+    // O aviso de pagamento guarda o id da fatura da Stripe em registrationId,
+    // que não é uma inscrição.
+    if (
+      !log.registrationId ||
+      log.template === EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED
+    ) {
       throw new BadRequestException(
         'Reenvio só é suportado para e-mails vinculados a uma inscrição.',
       );

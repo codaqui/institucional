@@ -108,5 +108,60 @@
     "animalsImpacted": 0,
     "status": "Finalizada",
     "isFinalized": true
+  },
+  {
+    "slug": "corrida-colorida-hospital-da-crianca-2026",
+    "date": "03/2026",
+    "action": "Corrida Colorida do Hospital da Criança",
+    "details": "Inscrições subsidiadas para os colaboradores da empresa. Valor arrecadado revertido em melhorias para o Hospital da Criança de Maringá.",
+    "raised": 0,
+    "peopleImpacted": 0,
+    "animalsImpacted": 0,
+    "status": "Finalizada",
+    "isFinalized": true
+  },
+  {
+    "slug": "workshop-seguranca-digital-2026",
+    "date": "06/2026",
+    "action": "Workshop Educação e Segurança Digital",
+    "details": "Nova edição, agora com 35 idosos do CAC. Parceria com a Prefeitura de Maringá.",
+    "raised": 0,
+    "peopleImpacted": 35,
+    "animalsImpacted": 0,
+    "status": "Finalizada",
+    "isFinalized": true
+  },
+  {
+    "slug": "campanha-do-agasalho-2026",
+    "date": "07/2026",
+    "action": "Campanha do Agasalho 2026",
+    "details": "723kg de roupas doadas para o Instituto ACIM (estimativa de ~1.800 peças).",
+    "raised": 0,
+    "peopleImpacted": 360,
+    "animalsImpacted": 0,
+    "status": "Finalizada",
+    "isFinalized": true
+  },
+  {
+    "slug": "natal-chocotones-apae-2026",
+    "date": "12/2026",
+    "action": "Natal 2026 — Chocotones",
+    "details": "162 caixas de chocotone doadas para a APAE.",
+    "raised": 0,
+    "peopleImpacted": 162,
+    "animalsImpacted": 0,
+    "status": "Finalizada",
+    "isFinalized": true
+  },
+  {
+    "slug": "natal-cartinhas-correios-2026",
+    "date": "12/2026",
+    "action": "Natal 2026 — Cartinhas dos Correios",
+    "details": "47 cartinhas do Papai Noel dos Correios adotadas, com compra dos presentes.",
+    "raised": 0,
+    "peopleImpacted": 47,
+    "animalsImpacted": 0,
+    "status": "Finalizada",
+    "isFinalized": true
   }
 ]
