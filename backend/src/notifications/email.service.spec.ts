@@ -16,7 +16,7 @@ import {
   EMAIL_TEMPLATE_CERTIFICATE_PENDING,
   EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED,
 } from './default-templates';
-import { EmailStatus } from './entities/email-log.entity';
+import { EmailLog, EmailStatus } from './entities/email-log.entity';
 
 const uuid = (n: number) =>
   `${String(n).padStart(8, '0')}-0000-0000-0000-000000000000`;
@@ -56,7 +56,12 @@ describe('EmailService', () => {
   let ticketTypeRepo: Record<string, jest.Mock>;
   let provider: Record<string, jest.Mock>;
   let templateService: EmailTemplateService;
-  let queryRunner: Record<string, jest.Mock>;
+  let queryRunner: {
+    connect: jest.Mock;
+    query: jest.Mock;
+    release: jest.Mock;
+    manager: { getRepository: jest.Mock };
+  };
   let dataSource: Record<string, jest.Mock>;
 
   beforeEach(() => {
@@ -64,6 +69,7 @@ describe('EmailService', () => {
       connect: jest.fn().mockResolvedValue(undefined),
       query: jest.fn().mockResolvedValue([]),
       release: jest.fn().mockResolvedValue(undefined),
+      manager: { getRepository: jest.fn() },
     };
     dataSource = {
       createQueryRunner: jest.fn().mockReturnValue(queryRunner),
@@ -83,6 +89,9 @@ describe('EmailService', () => {
         getRepository: jest.fn(() => suppressionRepo),
       },
     };
+    queryRunner.manager.getRepository.mockImplementation((entity) =>
+      entity === EmailLog ? emailLogRepo : suppressionRepo,
+    );
     eventRepo = {
       findOneBy: jest.fn().mockResolvedValue(makeEvent()),
       findBy: jest.fn().mockResolvedValue([makeEvent()]),

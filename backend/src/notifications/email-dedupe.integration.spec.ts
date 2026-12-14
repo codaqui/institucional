@@ -19,6 +19,7 @@ describePostgres('EmailService.sendTemplateOnce (PostgreSQL)', () => {
       url: process.env.TEST_POSTGRES_URL,
       schema,
       entities: [EmailLog, EmailTemplate, EmailSuppression],
+      extra: { max: 1, connectionTimeoutMillis: 250 },
     });
     await dataSource.initialize();
     await dataSource.query(`CREATE SCHEMA "${schema}"`);

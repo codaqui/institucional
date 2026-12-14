@@ -292,9 +292,10 @@ export class ClubService {
     memberId: string,
     stripeSubscriptionId: string,
     status: string,
+    existingManager?: EntityManager,
   ): Promise<void> {
     const now = new Date();
-    await this.dataSource.transaction(async (manager) => {
+    const track = async (manager: EntityManager) => {
       const trackingRepo = manager.getRepository(MemberSubscriptionTracking);
       const tracking =
         (await trackingRepo.findOne({
@@ -320,7 +321,12 @@ export class ClubService {
         await this.setCoinFrozen(manager, memberId, false);
       }
       await trackingRepo.save(tracking);
-    });
+    };
+    if (existingManager) {
+      await track(existingManager);
+    } else {
+      await this.dataSource.transaction(track);
+    }
   }
 
   /**

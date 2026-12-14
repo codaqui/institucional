@@ -86,11 +86,19 @@ const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
  * "2026-07-30T15:30" para 15:30 UTC ao invés de 15:30 BRT (18:30 UTC).
  */
 export function parseDateTimeLocal(value: string, timeZone: string): Date {
+  return parseDateTimeLocalCandidates(value, timeZone)[0];
+}
+
+/** Todas as ocorrências UTC de um horário local, inclusive as repetidas na volta do horário de verão. */
+export function parseDateTimeLocalCandidates(
+  value: string,
+  timeZone: string,
+): Date[] {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(
     value,
   );
   if (!m) {
-    return new Date(value);
+    return [new Date(value)];
   }
   const [_, y, mo, d, h, mi, s] = m;
   const naive = Date.UTC(
@@ -106,15 +114,19 @@ export function parseDateTimeLocal(value: string, timeZone: string): Date {
     getTimezoneOffsetMinutes(timeZone, new Date(naive - 86_400_000)),
     getTimezoneOffsetMinutes(timeZone, new Date(naive + 86_400_000)),
   ]);
-  for (const offset of offsets) {
-    const candidate = new Date(naive - offset * 60_000);
-    const actualOffset = getTimezoneOffsetMinutes(timeZone, candidate);
-    if (candidate.getTime() + actualOffset * 60_000 === naive) {
-      return candidate;
-    }
-  }
+  const candidates = [...offsets]
+    .map((offset) => new Date(naive - offset * 60_000))
+    .filter(
+      (candidate) =>
+        candidate.getTime() +
+          getTimezoneOffsetMinutes(timeZone, candidate) * 60_000 ===
+        naive,
+    )
+    .sort((a, b) => a.getTime() - b.getTime());
+  if (candidates.length > 0) return candidates;
+
   const offset = getTimezoneOffsetMinutes(timeZone, new Date(naive));
-  return new Date(naive - offset * 60_000);
+  return [new Date(naive - offset * 60_000)];
 }
 
 function getTimezoneOffsetMinutes(timeZone: string, date: Date): number {

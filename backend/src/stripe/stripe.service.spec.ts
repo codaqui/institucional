@@ -76,6 +76,16 @@ describe('StripeService', () => {
   let ticketTypeRepo: Record<string, jest.Mock>;
   let managedEventRepo: Record<string, jest.Mock>;
   let memberRepo: Record<string, jest.Mock>;
+  let subscriptionManager: { query: jest.Mock };
+  let subscriptionQueryRunner: {
+    connect: jest.Mock;
+    query: jest.Mock;
+    release: jest.Mock;
+    startTransaction: jest.Mock;
+    commitTransaction: jest.Mock;
+    rollbackTransaction: jest.Mock;
+    manager: { query: jest.Mock };
+  };
   let stripeInstance: StripeMock;
   let clubServiceMock: Record<string, jest.Mock>;
   let companiesServiceMock: Record<string, jest.Mock>;
@@ -144,6 +154,23 @@ describe('StripeService', () => {
         andWhere: jest.fn().mockReturnThis(),
         getMany: jest.fn().mockResolvedValue([]),
       }),
+    };
+    memberRepo.manager = jest.fn();
+    subscriptionManager = { query: jest.fn().mockResolvedValue([]) };
+    memberRepo.manager.transaction = jest.fn(async (callback) =>
+      callback(subscriptionManager),
+    );
+    subscriptionQueryRunner = {
+      connect: jest.fn().mockResolvedValue(undefined),
+      query: jest.fn().mockResolvedValue([]),
+      release: jest.fn().mockResolvedValue(undefined),
+      startTransaction: jest.fn().mockResolvedValue(undefined),
+      commitTransaction: jest.fn().mockResolvedValue(undefined),
+      rollbackTransaction: jest.fn().mockResolvedValue(undefined),
+      manager: subscriptionManager,
+    };
+    memberRepo.manager.connection = {
+      createQueryRunner: jest.fn().mockReturnValue(subscriptionQueryRunner),
     };
 
     emailServiceMock = {
@@ -2287,11 +2314,14 @@ describe('StripeService', () => {
 
       expect(stripeInstance.subscriptions.retrieve).toHaveBeenCalledWith(
         'sub_biz_upd',
+        { expand: ['latest_invoice'] },
+        { timeout: 5_000, maxNetworkRetries: 1 },
       );
       expect(companiesServiceMock.trackSubscriptionStatus).toHaveBeenCalledWith(
         uuid(3),
         'sub_biz_upd',
         'past_due',
+        expect.anything(),
       );
       expect(clubServiceMock.trackSubscriptionStatus).not.toHaveBeenCalled();
     });
@@ -2316,6 +2346,7 @@ describe('StripeService', () => {
         uuid(5),
         'sub_pf_upd',
         'active',
+        expect.anything(),
       );
     });
 
@@ -2393,6 +2424,7 @@ describe('StripeService', () => {
         uuid(5),
         'sub_pf',
         'past_due',
+        expect.anything(),
       );
       expect(memberRepo.findOne).toHaveBeenCalledWith({
         where: { id: uuid(5) },
@@ -2452,6 +2484,7 @@ describe('StripeService', () => {
         uuid(5),
         'sub_pf',
         'active',
+        expect.anything(),
       );
       expect(emailServiceMock.sendTemplateOnce).not.toHaveBeenCalled();
     });
@@ -2479,6 +2512,7 @@ describe('StripeService', () => {
         uuid(3),
         'sub_biz',
         'past_due',
+        expect.anything(),
       );
       expect(clubServiceMock.trackSubscriptionStatus).not.toHaveBeenCalled();
       expect(
@@ -2643,6 +2677,17 @@ describe('StripeService', () => {
         email: 'maria@exemplo.example',
         secondaryEmails: ['maria@exemplo.example'],
       });
+      stripeInstance.subscriptions.retrieve.mockImplementation(
+        (id: string, options?: { expand?: string[] }) => {
+          const current = pastDue(id, uuid(5));
+          return Promise.resolve({
+            ...current,
+            latest_invoice: options?.expand?.includes('latest_invoice')
+              ? current.latest_invoice
+              : `in_${id}`,
+          });
+        },
+      );
     });
 
     it('walks every page, tracks each subscription and sends the missing email', async () => {
@@ -2698,6 +2743,46 @@ describe('StripeService', () => {
       );
     });
 
+    it('keeps a subscription recovered after the pending list as active', async () => {
+      const stale = pastDue('sub_recovered', uuid(5));
+      stripeInstance.subscriptions.list
+        .mockResolvedValueOnce({ data: [stale], has_more: false })
+        .mockResolvedValueOnce({ data: [], has_more: false });
+      stripeInstance.subscriptions.retrieve.mockResolvedValue({
+        ...stale,
+        status: 'active',
+      });
+
+      await service.reconcilePastDueSubscriptions();
+
+      expect(stripeInstance.subscriptions.retrieve).toHaveBeenCalledWith(
+        'sub_recovered',
+        { expand: ['latest_invoice'] },
+        { timeout: 5_000, maxNetworkRetries: 1 },
+      );
+      expect(subscriptionQueryRunner.query).toHaveBeenCalledWith(
+        'SELECT pg_advisory_lock(hashtext($1))',
+        ['stripe-subscription:sub_recovered'],
+      );
+      expect(
+        subscriptionQueryRunner.startTransaction.mock.invocationCallOrder[0],
+      ).toBeGreaterThan(
+        stripeInstance.subscriptions.retrieve.mock.invocationCallOrder[0],
+      );
+      expect(subscriptionQueryRunner.query).toHaveBeenLastCalledWith(
+        'SELECT pg_advisory_unlock(hashtext($1))',
+        ['stripe-subscription:sub_recovered'],
+      );
+      expect(subscriptionQueryRunner.release).toHaveBeenCalledTimes(1);
+      expect(clubServiceMock.trackSubscriptionStatus).toHaveBeenCalledWith(
+        uuid(5),
+        'sub_recovered',
+        'active',
+        expect.anything(),
+      );
+      expect(emailServiceMock.sendTemplateOnce).not.toHaveBeenCalled();
+    });
+
     it('also reconciles unpaid subscriptions', async () => {
       stripeInstance.subscriptions.list
         .mockResolvedValueOnce({ data: [], has_more: false })
@@ -2705,6 +2790,10 @@ describe('StripeService', () => {
           data: [{ ...pastDue('sub_unpaid', uuid(5)), status: 'unpaid' }],
           has_more: false,
         });
+      stripeInstance.subscriptions.retrieve.mockResolvedValue({
+        ...pastDue('sub_unpaid', uuid(5)),
+        status: 'unpaid',
+      });
 
       await service.reconcilePastDueSubscriptions();
 
@@ -2717,6 +2806,7 @@ describe('StripeService', () => {
         uuid(5),
         'sub_unpaid',
         'unpaid',
+        expect.anything(),
       );
       expect(emailServiceMock.sendTemplateOnce.mock.calls[0][3]).toBe(
         'in_sub_unpaid',
@@ -3670,11 +3760,20 @@ describe('StripeService', () => {
             uuid(5),
             'sub_recovered',
             'active',
+            expect.anything(),
           );
         } else {
           expect(
             clubServiceMock.trackSubscriptionStatus,
           ).not.toHaveBeenCalled();
+          expect(
+            companiesServiceMock.trackSubscriptionStatus,
+          ).toHaveBeenCalledWith(
+            uuid(3),
+            'sub_recovered',
+            'active',
+            expect.anything(),
+          );
         }
       },
     );

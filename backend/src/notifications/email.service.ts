@@ -16,6 +16,7 @@ import {
   LessThan,
   LessThanOrEqual,
   MoreThanOrEqual,
+  type QueryRunner,
   Repository,
 } from 'typeorm';
 import { toCsv } from '../common/csv';
@@ -170,12 +171,17 @@ export class EmailService {
     return new Promise((resolve) => setTimeout(resolve, delay));
   }
 
-  private async sendWithPostgresLock(message: EmailMessage): Promise<void> {
-    const queryRunner = this.emailLogRepo.manager.connection.createQueryRunner();
+  private async sendWithPostgresLock(
+    message: EmailMessage,
+    reservedQueryRunner?: QueryRunner,
+  ): Promise<void> {
+    const queryRunner =
+      reservedQueryRunner ??
+      this.emailLogRepo.manager.connection.createQueryRunner();
     const lockParams = [0x436f6461, 1];
     let locked = false;
     try {
-      await queryRunner.connect();
+      if (!reservedQueryRunner) await queryRunner.connect();
       await queryRunner.query('SELECT pg_advisory_lock($1, $2)', lockParams);
       locked = true;
       try {
@@ -192,14 +198,17 @@ export class EmailService {
           );
         }
       } finally {
-        await queryRunner.release();
+        if (!reservedQueryRunner) await queryRunner.release();
       }
     }
   }
 
-  private scheduleSmtpSend(message: EmailMessage): Promise<void> {
+  private scheduleSmtpSend(
+    message: EmailMessage,
+    queryRunner?: QueryRunner,
+  ): Promise<void> {
     const run = EmailService.smtpChain.then(() =>
-      this.sendWithPostgresLock(message),
+      this.sendWithPostgresLock(message, queryRunner),
     );
     EmailService.smtpChain = run.catch(() => undefined);
     return run;
@@ -207,13 +216,13 @@ export class EmailService {
 
   private async withTemplateOnceLock<T>(
     lockKey: string,
-    work: () => Promise<T>,
+    work: (queryRunner: QueryRunner) => Promise<T>,
   ): Promise<T> {
     const queryRunner = this.emailLogRepo.manager.connection.createQueryRunner();
     await queryRunner.connect();
     try {
       await queryRunner.query('SELECT pg_advisory_lock(hashtext($1))', [lockKey]);
-      return await work();
+      return await work(queryRunner);
     } finally {
       try {
         await queryRunner.query('SELECT pg_advisory_unlock(hashtext($1))', [lockKey]);
@@ -317,8 +326,20 @@ export class EmailService {
     attachments?: EmailAttachment[],
   ): Promise<EmailLog> {
     const rendered = await this.templateService.render(template, ctx);
+    return this.sendRenderedTemplate(template, to, rendered, refs, attachments);
+  }
+
+  private async sendRenderedTemplate(
+    template: string,
+    to: string,
+    rendered: { subject: string; text: string; html: string },
+    refs: { eventId?: string | null; registrationId?: string | null } = {},
+    attachments?: EmailAttachment[],
+    emailLogRepo: Repository<EmailLog> = this.emailLogRepo,
+    queryRunner?: QueryRunner,
+  ): Promise<EmailLog> {
     const configured = this.provider.isConfigured();
-    const log = this.emailLogRepo.create({
+    const log = emailLogRepo.create({
       to,
       template,
       eventId: refs.eventId ?? null,
@@ -326,21 +347,24 @@ export class EmailService {
       status: configured ? EmailStatus.SENT : EmailStatus.SKIPPED,
       error: configured ? null : 'SMTP_NOT_CONFIGURED',
     });
-    if (!configured) return this.emailLogRepo.save(log);
+    if (!configured) return emailLogRepo.save(log);
     try {
-      await this.scheduleSmtpSend({
-        to,
-        subject: rendered.subject,
-        text: rendered.text,
-        html: rendered.html,
-        attachments,
-      });
+      await this.scheduleSmtpSend(
+        {
+          to,
+          subject: rendered.subject,
+          text: rendered.text,
+          html: rendered.html,
+          attachments,
+        },
+        queryRunner,
+      );
     } catch (error) {
       log.status = EmailStatus.FAILED;
       log.error = error instanceof Error ? error.message : String(error);
       this.logger.warn(`Falha ao enviar ${template} para ${to}: ${log.error}`);
     }
-    return this.emailLogRepo.save(log);
+    return emailLogRepo.save(log);
   }
 
   /**
@@ -356,9 +380,11 @@ export class EmailService {
     ctx: EmailTemplateContext,
     referenceId: string,
   ): Promise<EmailLog | null> {
+    const rendered = await this.templateService.render(template, ctx);
     const lockKey = `email-once:${template}:${referenceId}:${to.trim().toLowerCase()}`;
-    return this.withTemplateOnceLock(lockKey, async () => {
-      const alreadyHandled = await this.emailLogRepo.exists({
+    return this.withTemplateOnceLock(lockKey, async (queryRunner) => {
+      const emailLogRepo = queryRunner.manager.getRepository(EmailLog);
+      const alreadyHandled = await emailLogRepo.exists({
         where: [
           { template, registrationId: referenceId, status: EmailStatus.SENT },
           { template, registrationId: referenceId, error: SUPPRESSED_ERROR },
@@ -366,17 +392,15 @@ export class EmailService {
       });
       if (alreadyHandled) return null;
 
-      // Repositório pelo manager para não mudar o construtor, que vários testes
-      // montam por posição.
-      const suppression = await this.emailLogRepo.manager
+      const suppression = await queryRunner.manager
         .getRepository(EmailSuppression)
         .findOneBy({ emailNormalized: to.trim().toLowerCase() });
       if (
         suppression &&
         TRANSACTIONAL_SUPPRESSION_SOURCES.has(suppression.source)
       ) {
-        return this.emailLogRepo.save(
-          this.emailLogRepo.create({
+        return emailLogRepo.save(
+          emailLogRepo.create({
             to,
             template,
             eventId: null,
@@ -386,9 +410,15 @@ export class EmailService {
           }),
         );
       }
-      return this.sendTemplate(template, to, ctx, {
-        registrationId: referenceId,
-      });
+      return this.sendRenderedTemplate(
+        template,
+        to,
+        rendered,
+        { registrationId: referenceId },
+        undefined,
+        emailLogRepo,
+        queryRunner,
+      );
     });
   }
 

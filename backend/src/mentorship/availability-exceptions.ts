@@ -1,4 +1,7 @@
-import { parseDateTimeLocal } from '../events/events.service';
+import {
+  parseDateTimeLocal,
+  parseDateTimeLocalCandidates,
+} from '../events/events.service';
 
 /** Campos da exceção que decidem o bloqueio. */
 export interface ExceptionWindow {
@@ -38,6 +41,8 @@ export function exceptionBlocks(
 ): boolean {
   const at = (date: string, time: string) =>
     parseDateTimeLocal(`${date}T${time}`, exception.timeZone);
+  const allAt = (date: string, time: string) =>
+    parseDateTimeLocalCandidates(`${date}T${time}`, exception.timeZone);
   const { startTime, endTime } = exception;
   if (!startTime || !endTime) {
     return (
@@ -52,5 +57,17 @@ export function exceptionBlocks(
   });
   return [localDay, addDays(localDay, 1)]
     .filter((day) => day >= exception.startDate && day <= exception.endDate)
-    .some((day) => startAt < at(day, endTime) && endAt > at(day, startTime));
+    .some((day) => {
+      const starts = allAt(day, startTime);
+      const ends = allAt(day, endTime);
+      if (starts.length > 1 && ends.length > 1) {
+        return starts.some(
+          (start, index) =>
+            ends[index] && startAt < ends[index] && endAt > start,
+        );
+      }
+      return starts.some((start) =>
+        ends.some((end) => startAt < end && endAt > start),
+      );
+    });
 }

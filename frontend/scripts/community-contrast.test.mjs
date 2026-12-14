@@ -14,8 +14,13 @@ const css = hasBuild
       .join("\n")
   : "";
 
+const homeHtml = hasBuild ? read("index.html") : "";
+const canonicalHref = homeHtml.match(
+  /<link rel="canonical" href="([^"]+)"/,
+)?.[1];
 const isTisocialBuild =
-  hasBuild && read("index.html").includes('class="cq-hero"');
+  canonicalHref !== undefined &&
+  new URL(canonicalHref).hostname === "tisocial.org.br";
 const itTisocial = isTisocialBuild ? it : it.skip;
 
 describe("contraste do build TENANT=tisocial", () => {

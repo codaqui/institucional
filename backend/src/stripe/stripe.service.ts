@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Like, Repository } from 'typeorm';
+import { type EntityManager, Like, Repository } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import Stripe from 'stripe';
 import { LedgerService } from '../ledger/ledger.service';
@@ -640,14 +640,10 @@ export class StripeService {
       await this.captureFeeFromPaymentIntent(paymentIntentId);
     }
 
-    // PF: grava a volta a `active` (e descongela) mesmo que o
-    // customer.subscription.updated se perca. Empresa segue pelo updated.
-    if (entityType !== 'business' && memberId) {
-      await this.clubService.trackSubscriptionStatus(
-        memberId,
-        subscription.id,
-        subscription.status,
-      );
+    // A recuperação compartilha o lock da conciliação mesmo que o evento
+    // customer.subscription.updated se perca.
+    if (entityType === 'business' || memberId) {
+      await this.syncSubscription(subscription.id);
     }
 
     // SortCoins só é creditado DEPOIS que o ledger confirmou (falha na escrita
@@ -711,13 +707,50 @@ export class StripeService {
   private async handleSubscriptionUpdated(
     subscription: Stripe.Subscription,
   ): Promise<void> {
-    const current = await this.stripe.subscriptions.retrieve(subscription.id);
-    await this.trackSubscription(current);
+    await this.syncSubscription(subscription.id);
+  }
+
+  private async syncSubscription(
+    subscriptionId: string,
+  ): Promise<Stripe.Subscription> {
+    const queryRunner = this.memberRepo.manager.connection.createQueryRunner();
+    const lockKey = `stripe-subscription:${subscriptionId}`;
+    let locked = false;
+    await queryRunner.connect();
+    try {
+      await queryRunner.query('SELECT pg_advisory_lock(hashtext($1))', [lockKey]);
+      locked = true;
+      const subscription = await this.stripe.subscriptions.retrieve(
+        subscriptionId,
+        { expand: ['latest_invoice'] },
+        { timeout: 5_000, maxNetworkRetries: 1 },
+      );
+      await queryRunner.startTransaction();
+      try {
+        await this.trackSubscription(subscription, queryRunner.manager);
+        await queryRunner.commitTransaction();
+      } catch (error) {
+        await queryRunner.rollbackTransaction();
+        throw error;
+      }
+      return subscription;
+    } finally {
+      try {
+        if (locked) {
+          await queryRunner.query('SELECT pg_advisory_unlock(hashtext($1))', [
+            lockKey,
+          ]);
+        }
+      } finally {
+        await queryRunner.release();
+      }
+    }
   }
 
   /** Grava o status atual da assinatura na tabela de acompanhamento certa. */
   private async trackSubscription(
     subscription: Stripe.Subscription,
+    manager: EntityManager,
   ): Promise<void> {
     const metadata = subscription.metadata ?? {};
     if (metadata.entityType === 'business') {
@@ -726,6 +759,7 @@ export class StripeService {
           metadata.companyId,
           subscription.id,
           subscription.status,
+          manager,
         );
       }
       return;
@@ -735,6 +769,7 @@ export class StripeService {
         metadata.memberId,
         subscription.id,
         subscription.status,
+        manager,
       );
     }
   }
@@ -752,9 +787,7 @@ export class StripeService {
       this.logger.debug(`invoice.payment_failed sem assinatura: ${invoice.id}`);
       return;
     }
-    const subscription =
-      await this.stripe.subscriptions.retrieve(subscriptionId);
-    await this.trackSubscription(subscription);
+    const subscription = await this.syncSubscription(subscriptionId);
     // Só ids e contagem: o log não leva e-mail nem nome.
     this.logger.warn(
       `Pagamento recusado: invoice ${invoice.id} | subscription ${subscription.id} | status ${subscription.status} | tentativa ${invoice.attempt_count}`,
@@ -869,10 +902,10 @@ export class StripeService {
     subscription: Stripe.Subscription,
   ): Promise<void> {
     try {
-      await this.trackSubscription(subscription);
-      const invoice = subscription.latest_invoice;
+      const current = await this.syncSubscription(subscription.id);
+      const invoice = current.latest_invoice;
       if (invoice && typeof invoice !== 'string') {
-        await this.notifyPaymentFailed(subscription, invoice);
+        await this.notifyPaymentFailed(current, invoice);
       }
     } catch (error: unknown) {
       const message =

@@ -201,6 +201,26 @@ describe('exceptionBlocks', () => {
       expect(blocks(window, '2027-11-07T07:20:00Z', 10)).toBe(true);
     });
 
+    it.each([
+      ['2027-11-07T05:05:00Z', false],
+      ['2027-11-07T05:20:00Z', true],
+      ['2027-11-07T06:00:00Z', false],
+      ['2027-11-07T06:20:00Z', true],
+      ['2027-11-07T06:50:00Z', false],
+    ])(
+      'blocks both occurrences of an ambiguous local window at %s',
+      (start, expected) => {
+        const window = exception(
+          '2027-11-07',
+          '2027-11-07',
+          ['01:15', '01:45'],
+          NEW_YORK,
+        );
+
+        expect(blocks(window, start, 10)).toBe(expected);
+      },
+    );
+
     it('places a partial window with the offset in force on that day', () => {
       // 09:00 às 10:00 em Nova York: 14:00Z no dia 7 (EST), 13:00Z no dia 8 (EDT).
       const window = exception(
