@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T12:01:15.092Z",
+  "generatedAt": "2026-12-15T13:01:09.382Z",
   "events": [
     {
       "id": "f61aad40-8d23-4833-afcf-2ad020027bdf",
@@ -62,7 +62,7 @@
       "adultOnly": true,
       "venueType": "bar",
       "institutionId": null,
-      "userCount": 0
+      "userCount": 3
     }
   ]
 }
