@@ -6,6 +6,7 @@ import {
   eventRouteParam,
   truncateEventSummary,
   buildEventJsonLd,
+  resolveEventExternalLink,
 } from "./event-path";
 import type { EventSummary } from "./events";
 
@@ -74,5 +75,31 @@ describe("event-path", () => {
     expect(ld["@type"]).toBe("Event");
     expect(ld.eventStatus).toBe("https://schema.org/EventCancelled");
     expect(ld.organizer.name).toBe("DevParaná");
+  });
+});
+
+describe("resolveEventExternalLink", () => {
+  // #710: o link sumia em evento importado já realizado, porque a página só o mostrava junto da inscrição.
+  it("devolve href e ctaLabel de evento importado, inclusive já realizado", () => {
+    const completed: EventSummary = { ...external, status: "completed" };
+    expect(resolveEventExternalLink(completed)).toEqual({
+      href: "https://meetup.com/x",
+      label: "Inscrever-se",
+    });
+  });
+
+  it("não devolve link para evento interno, que tem inscrição própria", () => {
+    expect(resolveEventExternalLink({ ...internal, href: "/eventos/devpr-conf-2026" })).toBeNull();
+  });
+
+  it.each(["", "   ", "/eventos/x", "javascript:alert(1)", "ftp://exemplo.com"])(
+    "não devolve link quando o href é %j",
+    (href) => {
+      expect(resolveEventExternalLink({ ...external, href })).toBeNull();
+    },
+  );
+
+  it("cai num rótulo padrão quando o ctaLabel vem vazio", () => {
+    expect(resolveEventExternalLink({ ...external, ctaLabel: " " })?.label).toBe("Ver página do evento");
   });
 });

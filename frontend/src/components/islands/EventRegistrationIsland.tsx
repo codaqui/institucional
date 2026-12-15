@@ -16,11 +16,9 @@ interface TicketType {
   maxPerOrder?: number;
 }
 
+// Só evento interno: o link do evento importado é HTML estático na página (#710).
 interface Props {
   readonly eventId: string;
-  readonly source: string;
-  readonly externalHref: string;
-  readonly ctaLabel: string;
 }
 
 function formatBRL(cents: number): string {
@@ -30,7 +28,7 @@ function formatBRL(cents: number): string {
   });
 }
 
-function RegistrationInner({ eventId, source, externalHref, ctaLabel }: Readonly<Props>) {
+function RegistrationInner({ eventId }: Readonly<Props>) {
   const { isLoggedIn, ready, login, authFetch } = useAuth();
   const [ticketTypes, setTicketTypes] = useState<TicketType[] | null>(null);
   const [selected, setSelected] = useState("");
@@ -46,31 +44,15 @@ function RegistrationInner({ eventId, source, externalHref, ctaLabel }: Readonly
     return q.get("status") === "success" && q.has("session_id");
   });
 
-  const isInternal = source === "internal";
-
   useEffect(() => {
-    if (!isInternal) return;
     fetch(`${API_URL}/events/public/managed/${eventId}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => setTicketTypes(data?.ticketTypes ?? []))
       .catch(() => setTicketTypes([]));
-  }, [eventId, isInternal]);
+  }, [eventId]);
 
   if (paymentSuccess) {
     return <Alert severity="success">Inscrição confirmada! 🎉 Você receberá os detalhes por e-mail.</Alert>;
-  }
-
-  if (!isInternal) {
-    return (
-      <Button
-        variant="contained"
-        href={externalHref}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        {ctaLabel}
-      </Button>
-    );
   }
 
   if (!ready || ticketTypes === null) {

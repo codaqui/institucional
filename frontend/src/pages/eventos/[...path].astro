@@ -9,6 +9,7 @@ import {
   buildEventJsonLd,
   buildEventPublicPath,
   eventRouteParam,
+  resolveEventExternalLink,
   resolveEventImageUrl,
   truncateEventSummary,
 } from "../../lib/event-path";
@@ -44,6 +45,7 @@ const dateFmt = new Intl.DateTimeFormat("pt-BR", {
 });
 const start = new Date(event.startAt);
 const isPast = event.status === "completed" || event.status === "canceled";
+const externalLink = resolveEventExternalLink(event);
 ---
 
 <PublicLayout title={`${event.title} | CODAQUI.dev`} ogTitle={`${event.title} | CODAQUI.dev`} description={description} ogImage={ogImage} jsonLd={jsonLd}>
@@ -102,15 +104,22 @@ const isPast = event.status === "completed" || event.status === "canceled";
       </section>
     )}
 
-    {!isPast && (
+    {externalLink && (
       <section class="mt-8 rounded-xl border border-border bg-surface p-6 shadow-sm">
-        <EventRegistrationIsland
-          client:only="react"
-          eventId={event.id}
-          source={event.source}
-          externalHref={event.href}
-          ctaLabel={event.ctaLabel}
-        />
+        <a
+          href={externalLink.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="inline-flex rounded-lg bg-action px-5 py-2.5 font-bold text-on-action no-underline hover:opacity-90"
+        >
+          {externalLink.label}<span class="cq-visually-hidden"> (abre em nova aba)</span>
+        </a>
+      </section>
+    )}
+
+    {!isPast && event.source === "internal" && (
+      <section class="mt-8 rounded-xl border border-border bg-surface p-6 shadow-sm">
+        <EventRegistrationIsland client:only="react" eventId={event.id} />
       </section>
     )}
 
