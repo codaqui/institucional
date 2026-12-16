@@ -1,7 +1,7 @@
 <!-- AGENT-INDEX
 purpose: Índice completo dos planos do monorepo, separando trabalho ativo, histórico implementado/superseded, planos executáveis Superpowers e visões fora do backlog.
 audience: Mantenedores, presidência e AI agents escolhendo ou executando trabalho.
-status: Revisado em 2026-11-30; releases 1.14.1–1.17.0 mergeadas pela PR #675 e 1.17.1 em preparação na PR #686; sequência 1.18.0–1.22.0 planejada, com ratificações de produto/segurança/privacidade indicadas em cada plano.
+status: Revisado em 2026-12-15; mentoria com conta e convidados planejada sem versão prealocada; sequência 1.18.0–1.22.0 permanece sujeita às ratificações indicadas em cada plano.
 sections:
   - Como ler
   - Planos ativos e propostas
@@ -24,8 +24,9 @@ Este índice cobre todos os documentos em `docs/plans/` e todos os planos execut
 
 ## Planos ativos e propostas
 
-| Documento | Estado em 2026-11-30 | Próxima ação |
+| Documento | Estado em 2026-12-15 | Próxima ação |
 |---|---|---|
+| [Mentoria com conta e convidados](../superpowers/plans/2026-12-15-mentorship-account-journey.md) | Desenho aprovado e plano com 7 tasks; sem migration ou versão prealocada. | Revisar e executar em branch própria; coordenar arquivos compartilhados com a issue #708. |
 | [Hotfixes do Admin 1.14.1](../superpowers/plans/2026-11-26-admin-hotfixes-1-14-1.md) | Implementados, revisados e mergeados pela PR #675. | Confirmar o rollout documentado. |
 | [Melhorias operacionais do Admin](../superpowers/specs/2026-11-26-admin-operations-improvements-design.md) | R1–R3 implementadas e mergeadas pela PR #675. | Confirmar publicação backend → sync → frontend. |
 | [Fluxos críticos do Admin R4](../superpowers/plans/2026-11-27-admin-critical-flows-r4.md) | R4A/1.16.1 e R4B/1.17.0 mergeadas pela PR #675 com CI/Sonar verdes. | Confirmar rollout combinado (backend/migration 056 → sync de Comunidades → frontend). |
@@ -93,6 +94,7 @@ Os documentos abaixo são registros de implementação. Seu texto pode conter co
 
 | Plano | Estado |
 |---|---|
+| [Reconciliação financeira Stone e Stripe](../superpowers/plans/2026-12-16-financial-reconciliation-migration.md) | Implementada em develop/1.17.5 com migration 062, dados retroativos, taxas Stripe reais, testes PostgreSQL e reversão. | Publicar backend e aplicar migrations pendentes; conferir saldos e acompanhar o residual documentado de R$ 267,07. |
 | [Copy de patrocínio e métricas de mentoria](../superpowers/plans/2026-11-30-sponsorship-mentor-insights.md) | Implementado com TDD (copy de patrocínio na home e métricas reais de mentoria em Insights, conforme o [design](../superpowers/specs/2026-11-30-sponsorship-mentor-insights-design.md)); PR #686 aberta para main. |
 | [Fluxos críticos do Admin R4](../superpowers/plans/2026-11-27-admin-critical-flows-r4.md) | R4A/1.16.1 e R4B/1.17.0 implementadas com TDD, E2E PostgreSQL, browser e gates; mergeadas pela PR #675. |
 | [Consistência e snapshots 1.16.0](../superpowers/plans/2026-11-27-admin-consistency-snapshots-1-16-0.md) | Implementado com TDD, jornada PostgreSQL, verificação em browser e gates; incluído na PR #675. |
