@@ -1,9 +1,10 @@
 <!-- AGENT-INDEX
 purpose: Changelog consolidado do produto Codaqui desde o marco 1.0.0, com releases, PRs, migrations e pendências operacionais verificáveis.
 audience: Mantenedores, presidência, AI agents e operadores de release.
-status: Atualizado até 1.17.5 em preparação na develop; 1.14.0 publicada pela PR #674.
+status: Atualizado até 1.17.6 em preparação na develop; 1.14.0 publicada pela PR #674.
 sections:
   - Política de versão
+  - 1.17.6
   - 1.17.5
   - 1.17.4
   - 1.17.3
@@ -55,6 +56,20 @@ As mudanças são ordenadas da mais recente para a mais antiga. Até 1.2.0, as t
 - O `package.json` da raiz coordena scripts e não participa dessa regra.
 - Toda release exige entrada neste changelog; features usam bump minor e correções usam bump patch.
 - As tags e releases históricas não são reescritas para remover o sufixo `-backend`.
+
+## [1.17.6] — 2026-12-16
+
+**Estado:** implementada em `develop`; release para `main` em preparação. **Migration:** nenhuma. Hotfix do catálogo TypeORM para permitir a inicialização do backend e a execução da reconciliation 1.17.5.
+
+### Catálogo de migrations
+
+- O módulo de dados da reconciliação sai de `src/migrations/` para `src/migrations/data/`. O glob `src/migrations/*.ts` deixa de interpretar `reconciliationUuid` como migration e carrega somente classes com timestamp, corrigindo o erro repetido durante `DataSource.runMigrations`.
+- Um teste de regressão usa o `ConnectionMetadataBuilder` com o catálogo real de `AppDataSource`; ele reproduziu `reconciliationUuid` antes da correção e passou depois. Nenhum valor, conta ou transação financeira muda neste patch.
+
+### Verificação e rollout
+
+- `AppDataSource.initialize()` e `showMigrations()` concluíram sem erro no PostgreSQL local, carregando 60 classes sem executar migrations. Backend: build e 2.046 testes aprovados em 161 suítes.
+- Publicar este hotfix pelo fluxo manual do backend antes de tentar novamente a migration 062. Se a 1.17.5 não concluiu a inicialização, aplicar primeiro esta correção de catálogo e depois executar as migrations pendentes. Nenhum deploy ou escrita em produção foi realizado nesta entrada.
 
 ## [1.17.5] — 2026-12-16
 

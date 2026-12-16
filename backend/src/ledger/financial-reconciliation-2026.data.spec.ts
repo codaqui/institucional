@@ -11,7 +11,7 @@ import {
   stoneTariffPayments,
   stripeFeeAssessments,
   tiSocialPixReceipts,
-} from '../migrations/financial-reconciliation-2026.data';
+} from '../migrations/data/financial-reconciliation-2026.data';
 
 const cents = (rows: Array<{ amountCents: number }>) =>
   rows.reduce((total, row) => total + row.amountCents, 0);

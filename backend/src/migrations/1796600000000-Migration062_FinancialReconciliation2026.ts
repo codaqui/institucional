@@ -15,7 +15,7 @@ import {
   VendorPaymentSeed,
   VendorReceiptSeed,
   VendorSeed,
-} from './financial-reconciliation-2026.data';
+} from './data/financial-reconciliation-2026.data';
 
 const REGISTERED_BY = 'cb624416-77e3-4f8f-a6be-70e7487eec65';
 const receipts = [

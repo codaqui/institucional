@@ -10,7 +10,7 @@ import {
   stoneInterestReceipts,
   stoneTariffPayments,
   tiSocialPixReceipts,
-} from '../migrations/financial-reconciliation-2026.data';
+} from '../migrations/data/financial-reconciliation-2026.data';
 
 interface Call {
   sql: string;
