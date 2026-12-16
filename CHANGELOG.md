@@ -1,9 +1,10 @@
 <!-- AGENT-INDEX
 purpose: Changelog consolidado do produto Codaqui desde o marco 1.0.0, com releases, PRs, migrations e pendências operacionais verificáveis.
 audience: Mantenedores, presidência, AI agents e operadores de release.
-status: Atualizado até 1.17.4 em preparação na develop; 1.14.0 publicada pela PR #674.
+status: Atualizado até 1.17.5 em preparação na develop; 1.14.0 publicada pela PR #674.
 sections:
   - Política de versão
+  - 1.17.5
   - 1.17.4
   - 1.17.3
   - 1.17.2
@@ -54,6 +55,23 @@ As mudanças são ordenadas da mais recente para a mais antiga. Até 1.2.0, as t
 - O `package.json` da raiz coordena scripts e não participa dessa regra.
 - Toda release exige entrada neste changelog; features usam bump minor e correções usam bump patch.
 - As tags e releases históricas não são reescritas para remover o sufixo `-backend`.
+
+## [1.17.5] — 2026-12-16
+
+**Estado:** implementada em `develop`; release para `main` em preparação. **Migration:** 062. Patch de reconciliação financeira do ledger com o extrato Stone e as taxas Stripe.
+
+### Reconciliação financeira
+
+- A migration 062 cadastra DB1 Labs, Four Pixel, Meetup e Stone, registra retroativamente os patrocínios da DevPR Conf, 27 recebimentos Pix da TI Social e os pagamentos ausentes de D4Sign, Aurum e Meetup.
+- Receitas de boletos ficam pelo valor bruto e suas cinco tarifas Stone são lançadas separadamente nas datas bancárias. O recebimento ECR passa a R$ 2.500,00 brutos, sem alterar seu efeito líquido.
+- Dezessete taxas Stripe consultadas em modo somente leitura são registradas por `stripe-fee:<balanceTransactionId>`, totalizando R$ 69,88, sem recriar doações. A diferença histórica positiva de R$ 311,38 é classificada como rendimento do CDB Stone no tesouro geral.
+- As divergências de Aurum, D4Sign e reembolsos são corrigidas na entidade e no ledger. Updates aceitam somente o valor original ou o valor já reconciliado; divergências posteriores abortam sem sobrescrever dados.
+
+### Verificação e rollout
+
+- Backend: build e 2.045 testes aprovados em 160 suítes. A integração PostgreSQL cobre idempotência, correções condicionais, saldos e reversão; duas restaurações descartáveis do dump confirmaram total virtual de R$ 25.283,95 e integridade entre entidades e ledger.
+- O extrato encerrava em R$ 25.016,88. O residual de R$ 267,07 acima do banco permanece documentado para acompanhamento de repasses/saldos Stripe e histórico, sem ajuste automático adicional.
+- Publicar o backend pelo fluxo manual no Coolify e aplicar a migration 062 junto das demais migrations pendentes. Conferir fornecedores, taxas e saldos após a execução. Nenhum deploy ou escrita em produção foi realizado nesta entrada.
 
 ## [1.17.4] — 2026-12-10
 
