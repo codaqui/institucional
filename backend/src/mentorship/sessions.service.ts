@@ -211,6 +211,27 @@ export class SessionsService {
   }
 
   async cancel(id: string, reason: string, actor?: JwtPayload) {
+    return this.cancelWithAuthorization(
+      id,
+      reason,
+      actor ? async (session) => { await this.assertMentor(session, actor); } : undefined,
+    );
+  }
+
+  async cancelByMentee(id: string, reason: string, actor: JwtPayload) {
+    await this.cancelWithAuthorization(id, reason, async (session) => {
+      if (session.menteeMemberId !== actor.sub) {
+        throw new NotFoundException('Sessão não encontrada.');
+      }
+    });
+    return this.getForMentee(id, actor);
+  }
+
+  private async cancelWithAuthorization(
+    id: string,
+    reason: string,
+    authorize?: (session: MentorshipSession) => Promise<void>,
+  ) {
     if (reason.trim().length < 3 || reason.trim().length > 500) {
       throw new BadRequestException('Informe um motivo de 3 a 500 caracteres.');
     }
@@ -224,7 +245,7 @@ export class SessionsService {
         lock: { mode: 'pessimistic_write' },
       });
       if (!session) throw new NotFoundException('Sessão não encontrada.');
-      if (actor) await this.assertMentor(session, actor);
+      if (authorize) await authorize(session);
       if (![MentorshipSessionStatus.REQUESTED, MentorshipSessionStatus.CONFIRMED].includes(session.status)) {
         throw new ConflictException('Esta sessão não pode mais ser cancelada.');
       }
@@ -285,18 +306,34 @@ export class SessionsService {
   }
 
   async rate(token: string, rating: number, feedback?: string) {
+    this.assertValidRating(rating);
+    const session = await this.sessionRepo.findOneBy({ token });
+    if (!session) throw new NotFoundException('Sessão não encontrada.');
+    await this.persistRating(session, rating, feedback);
+    return this.getByToken(token);
+  }
+
+  async rateByMentee(id: string, rating: number, feedback: string | undefined, actor: JwtPayload) {
+    this.assertValidRating(rating);
+    const session = await this.sessionRepo.findOneBy({ id, menteeMemberId: actor.sub });
+    if (!session) throw new NotFoundException('Sessão não encontrada.');
+    await this.persistRating(session, rating, feedback);
+    return this.getForMentee(id, actor);
+  }
+
+  private assertValidRating(rating: number): void {
     if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
       throw new BadRequestException('A avaliação deve ser entre 1 e 5.');
     }
-    const session = await this.sessionRepo.findOneBy({ token });
-    if (!session) throw new NotFoundException('Sessão não encontrada.');
+  }
+
+  private async persistRating(session: MentorshipSession, rating: number, feedback?: string) {
     if (session.status !== MentorshipSessionStatus.COMPLETED) {
       throw new ConflictException('Somente sessões concluídas podem ser avaliadas.');
     }
     session.rating = rating;
     session.feedback = feedback?.trim() || null;
     await this.sessionRepo.save(session);
-    return this.getByToken(token);
   }
 
   async cancelByToken(token: string, reason: string) {

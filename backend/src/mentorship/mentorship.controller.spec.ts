@@ -28,6 +28,8 @@ describe('MentorshipController sessions', () => {
     listForAdmin: jest.fn(),
     listForMentee: jest.fn(),
     getForMentee: jest.fn(),
+    cancelByMentee: jest.fn(),
+    rateByMentee: jest.fn(),
   };
   const controller = new MentorshipController(mentorship as any, availability as any, sessions as any, {} as any);
 
@@ -62,8 +64,18 @@ describe('MentorshipController sessions', () => {
     expect(sessions.getForMentee).toHaveBeenCalledWith('session-1', admin);
   });
 
-  it('protects both mentee routes and declares them before the token route', () => {
-    for (const method of ['listMySessions', 'getMySession'] as const) {
+  it('cancels and rates through member-scoped service methods', async () => {
+    await controller.cancelMySession('session-1', { reason: 'Conflito' }, { user: admin });
+    await controller.rateMySession('session-1', { rating: 5, feedback: 'Ótima' }, { user: admin });
+
+    expect(sessions.cancelByMentee).toHaveBeenCalledWith('session-1', 'Conflito', admin);
+    expect(sessions.rateByMentee).toHaveBeenCalledWith('session-1', 5, 'Ótima', admin);
+    expect(sessions.cancel).not.toHaveBeenCalled();
+    expect(sessions.cancelByToken).not.toHaveBeenCalled();
+  });
+
+  it('protects mentee routes and declares reads before the token route', () => {
+    for (const method of ['listMySessions', 'getMySession', 'cancelMySession', 'rateMySession'] as const) {
       expect(Reflect.getMetadata(
         GUARDS_METADATA,
         MentorshipController.prototype[method],

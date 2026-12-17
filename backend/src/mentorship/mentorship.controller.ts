@@ -150,6 +150,28 @@ export class MentorshipController {
     return this.sessions.getForMentee(id, req.user);
   }
 
+  @Post('sessions/mine/:id/cancel')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('jwt')
+  cancelMySession(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CancelSessionDto,
+    @Req() req: { user: JwtPayload },
+  ) {
+    return this.sessions.cancelByMentee(id, dto.reason, req.user);
+  }
+
+  @Post('sessions/mine/:id/rating')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('jwt')
+  rateMySession(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RateSessionDto,
+    @Req() req: { user: JwtPayload },
+  ) {
+    return this.sessions.rateByMentee(id, dto.rating, dto.feedback, req.user);
+  }
+
   @Get('member-options')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('jwt')

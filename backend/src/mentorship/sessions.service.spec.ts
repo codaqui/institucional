@@ -587,4 +587,104 @@ describe('SessionsService', () => {
       expect(memberRepo.findBy).not.toHaveBeenCalled();
     },
   );
+
+  it.each([MentorshipSessionStatus.REQUESTED, MentorshipSessionStatus.CONFIRMED])(
+    'cancels an own %s session through the member account',
+    async (status) => {
+      sessionRepo.findOne.mockResolvedValue({ ...ownSession, status });
+      sessionRepo.findOneBy.mockResolvedValue({
+        ...ownSession,
+        status: MentorshipSessionStatus.CANCELED,
+        cancelReason: 'Conflito de agenda',
+      });
+      mockMentorProjection();
+
+      const result = await service.cancelByMentee('session-1', 'Conflito de agenda', participant);
+
+      expect(sessionRepo.findOne).toHaveBeenCalledWith({
+        where: { id: 'session-1' },
+        lock: { mode: 'pessimistic_write' },
+      });
+      expect(sessionRepo.save).toHaveBeenCalledWith(expect.objectContaining({
+        status: MentorshipSessionStatus.CANCELED,
+        cancelReason: 'Conflito de agenda',
+      }));
+      expect(result.status).toBe(MentorshipSessionStatus.CANCELED);
+      expect(result).not.toHaveProperty('token');
+      expect(emailService.sendTemplate).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('returns 404 when canceling a session owned by another account', async () => {
+    sessionRepo.findOne.mockResolvedValue({ ...ownSession, menteeMemberId: otherMentor.sub });
+
+    await expect(
+      service.cancelByMentee('session-1', 'Conflito de agenda', participant),
+    ).rejects.toThrow(NotFoundException);
+    expect(sessionRepo.save).not.toHaveBeenCalled();
+    expect(emailService.sendTemplate).not.toHaveBeenCalled();
+  });
+
+  it.each(['  ', 'x'.repeat(501)])('rejects an invalid member cancellation reason', async (reason) => {
+    await expect(service.cancelByMentee('session-1', reason, participant)).rejects.toThrow(BadRequestException);
+    expect(sessionRepo.manager.transaction).not.toHaveBeenCalled();
+  });
+
+  it('keeps trying the mentor notification when the mentee notification fails', async () => {
+    sessionRepo.findOne.mockResolvedValue({ ...ownSession });
+    sessionRepo.findOneBy.mockResolvedValue({
+      ...ownSession,
+      status: MentorshipSessionStatus.CANCELED,
+      cancelReason: 'Conflito de agenda',
+    });
+    mockMentorProjection();
+    emailService.sendTemplate
+      .mockRejectedValueOnce(new Error('template unavailable'))
+      .mockResolvedValue({ status: 'sent' });
+
+    await expect(
+      service.cancelByMentee('session-1', 'Conflito de agenda', participant),
+    ).resolves.toMatchObject({ status: MentorshipSessionStatus.CANCELED });
+    expect(emailService.sendTemplate).toHaveBeenCalledTimes(2);
+  });
+
+  it('rates an own completed session and returns the safe member projection', async () => {
+    sessionRepo.findOneBy.mockResolvedValue({
+      ...ownSession,
+      status: MentorshipSessionStatus.COMPLETED,
+      rating: 5,
+      feedback: 'Ótima sessão',
+    });
+    mockMentorProjection();
+
+    const result = await service.rateByMentee('session-1', 5, 'Ótima sessão', participant);
+
+    expect(sessionRepo.save).toHaveBeenCalledWith(expect.objectContaining({
+      rating: 5,
+      feedback: 'Ótima sessão',
+    }));
+    expect(result).toMatchObject({ rating: 5, feedback: 'Ótima sessão' });
+    expect(result).not.toHaveProperty('token');
+    expect(result).not.toHaveProperty('menteeEmail');
+  });
+
+  it.each([0, 6, 1.5])('rejects invalid member rating %s', async (rating) => {
+    await expect(
+      service.rateByMentee('session-1', rating, undefined, participant),
+    ).rejects.toThrow(BadRequestException);
+    expect(sessionRepo.save).not.toHaveBeenCalled();
+  });
+
+  it('rates only completed sessions owned by the authenticated member', async () => {
+    sessionRepo.findOneBy.mockResolvedValue({ ...ownSession, status: MentorshipSessionStatus.REQUESTED });
+    await expect(
+      service.rateByMentee('session-1', 5, undefined, participant),
+    ).rejects.toThrow(ConflictException);
+
+    sessionRepo.findOneBy.mockResolvedValue(null);
+    await expect(
+      service.rateByMentee('another-session', 5, undefined, participant),
+    ).rejects.toThrow(NotFoundException);
+    expect(sessionRepo.save).not.toHaveBeenCalled();
+  });
 });
