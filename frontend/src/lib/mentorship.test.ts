@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildMemberMentorshipSessionUrl,
   buildMentorshipCalendarUrl,
   buildMentorshipSessionUrl,
   formatMentorshipDate,
@@ -41,6 +42,14 @@ describe("buildMentorshipSessionUrl", () => {
     expect(buildMentorshipSessionUrl("https://codaqui.dev", "a b/c")).toBe(
       "https://codaqui.dev/mentoria/sessao/a%20b%2Fc",
     );
+  });
+});
+
+describe("buildMemberMentorshipSessionUrl", () => {
+  it("monta o detalhe autenticado por ID sem incluir token", () => {
+    expect(
+      buildMemberMentorshipSessionUrl("https://codaqui.dev/", "session-1"),
+    ).toBe("https://codaqui.dev/membro/mentoria?session=session-1");
   });
 });
 
