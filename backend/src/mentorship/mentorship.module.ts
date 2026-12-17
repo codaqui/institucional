@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuditModule } from '../audit/audit.module';
+import { TurnstileModule } from '../common/turnstile/turnstile.module';
 import { DesignationsModule } from '../designations/designations.module';
 import { MemberDesignation } from '../designations/entities/member-designation.entity';
 import { HoursModule } from '../hours/hours.module';
@@ -13,6 +14,7 @@ import { MentorshipController } from './mentorship.controller';
 import { MentorshipService } from './mentorship.service';
 import { AvailabilityService } from './availability.service';
 import { AvailabilityExceptionsService } from './availability-exceptions.service';
+import { GuestTurnstileGuard } from './guest-turnstile.guard';
 import { SessionsService } from './sessions.service';
 
 @Module({
@@ -21,9 +23,10 @@ import { SessionsService } from './sessions.service';
     DesignationsModule,
     AuditModule,
     HoursModule,
+    TurnstileModule,
   ],
   controllers: [MentorshipController],
-  providers: [MentorshipService, AvailabilityService, AvailabilityExceptionsService, SessionsService],
+  providers: [MentorshipService, AvailabilityService, AvailabilityExceptionsService, SessionsService, GuestTurnstileGuard],
   exports: [MentorshipService, AvailabilityService, SessionsService],
 })
 export class MentorshipModule {}

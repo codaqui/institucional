@@ -1,7 +1,7 @@
 <!-- AGENT-INDEX
 purpose: Desenho e futuro plano da solicitação de mentoria com login incentivado, alternativa para convidados e acompanhamento pelo participante.
 audience: Mantenedores, implementers, revisores de produto, privacidade e UX.
-status: Desenho aprovado e plano de implementação concluído em 2026-12-15; não vinculado a uma nova versão.
+status: Implementação concluída na branch feat/711-mentorship-account-journey em 2026-12-17; E2E PostgreSQL e gates aprovados; revisão final e homologação pendentes; sem nova versão.
 sections:
   - Cabeçalho de execução
   - Intenção
@@ -281,17 +281,17 @@ A numeração de versão, commits, ordem de merge com a #708 e a data de publica
 
 ## Critérios de aceite
 
-- [ ] Visitante que escolhe um horário vê login com GitHub como ação primária e “Continuar sem conta” como alternativa visível.
-- [ ] O retorno do OAuth restaura mentor e horário somente após nova consulta de disponibilidade; nome, e-mail, temas e consentimento não entram na URL.
-- [ ] Membro autenticado tem nome/e-mail preenchidos de forma editável, reserva vinculada pelo JWT e não passa por consentimento de convidado ou Turnstile.
-- [ ] Convidado informa consentimento e Turnstile válido, recebe o link por token e consegue copiá-lo antes de recarregar a página.
-- [ ] `/membro/mentoria` apresenta próximas sessões e histórico paginados, vazio, detalhes, cancelamento e avaliação para o participante autenticado.
-- [ ] Sessão de convidado aparece na conta somente após vínculo por e-mail verificado pelo GitHub; o token continua funcional.
-- [ ] Acesso ou mutação por ID de outra conta retorna 404 e não altera dados nem dispara notificações.
-- [ ] Mentor apenas de projeto de extensão não recebe o painel de mentoria nem chamadas às suas rotas exclusivas.
-- [ ] Calendário autenticado usa o detalhe da conta, sem token, e o fluxo deslogado oferece login com retorno ao detalhe.
-- [ ] Conflito de horário recarrega a disponibilidade sem apagar os demais campos; erros e sucessos são anunciados e operáveis por teclado.
-- [ ] Snapshot, logs e analytics continuam sem PII ou tokens; retenção, exportação e notificações atuais permanecem válidas.
+- [x] Visitante que escolhe um horário vê login com GitHub como ação primária e “Continuar sem conta” como alternativa visível.
+- [x] O retorno do OAuth restaura mentor e horário somente após nova consulta de disponibilidade; nome, e-mail, temas e consentimento não entram na URL.
+- [x] Membro autenticado tem nome/e-mail preenchidos de forma editável, reserva vinculada pelo JWT e não passa por consentimento de convidado ou Turnstile.
+- [x] Convidado informa consentimento e Turnstile válido, recebe o link por token e consegue copiá-lo antes de recarregar a página.
+- [x] `/membro/mentoria` apresenta próximas sessões e histórico paginados, vazio, detalhes, cancelamento e avaliação para o participante autenticado.
+- [x] Sessão de convidado aparece na conta somente após vínculo por e-mail verificado pelo GitHub; o token continua funcional.
+- [x] Acesso ou mutação por ID de outra conta retorna 404 e não altera dados nem dispara notificações.
+- [x] Mentor apenas de projeto de extensão não recebe o painel de mentoria nem chamadas às suas rotas exclusivas.
+- [x] Calendário autenticado usa o detalhe da conta, sem token, e o fluxo deslogado oferece login com retorno ao detalhe.
+- [x] Conflito de horário recarrega a disponibilidade sem apagar os demais campos; erros e sucessos são anunciados e operáveis por teclado.
+- [x] Snapshot, logs e analytics continuam sem PII ou tokens; retenção, exportação e notificações atuais permanecem válidas.
 - [ ] Não há migration ou número de versão prealocado; testes, gates e homologação controlada são concluídos antes de publicar.
 
 ## Mapa de arquivos
@@ -323,11 +323,11 @@ A numeração de versão, commits, ordem de merge com a #708 e a data de publica
 - Produces: `GuestTurnstileGuard implements CanActivate`, com bypass apenas quando `request.user` existe.
 - Produces: `ReserveSlotDto.turnstileToken?: string`, máximo 2048 caracteres, e ação Turnstile `mentorship_request`.
 
-- [ ] **Step 1: Write failing tests** para: requisição sem `user` delegando uma vez ao `TurnstileGuard`; requisição com `user` retornando `true` sem chamar o serviço; metadata da reserva com `[OptionalJwtAuthGuard, GuestTurnstileGuard]` e ação `mentorship_request`; DTO aceitando token opcional e rejeitando valores não string ou acima de 2048.
-- [ ] **Step 2: Run RED** com `cd backend && npx jest src/mentorship/guest-turnstile.guard.spec.ts src/mentorship/mentorship.controller.spec.ts --runInBand`; deve falhar porque o guard, a ação e o campo ainda não existem.
-- [ ] **Step 3: Implement** `GuestTurnstileGuard` injetando o guard existente, registrar provider/import no módulo, compor `@UseGuards(OptionalJwtAuthGuard, GuestTurnstileGuard)` na reserva e adicionar `@TurnstileAction('mentorship_request')`. Manter a autorização e o service inalterados.
-- [ ] **Step 4: Run GREEN** repetindo o comando e executando `cd backend && npx jest src/common/turnstile/turnstile.guard.spec.ts src/mentorship/availability.service.spec.ts --runInBand && npm run build`; todos devem passar.
-- [ ] **Step 5: Commit** com `feat(mentoria): protege solicitação de convidado com turnstile`.
+- [x] **Step 1: Write failing tests** para: requisição sem `user` delegando uma vez ao `TurnstileGuard`; requisição com `user` retornando `true` sem chamar o serviço; metadata da reserva com `[OptionalJwtAuthGuard, GuestTurnstileGuard]` e ação `mentorship_request`; DTO aceitando token opcional e rejeitando valores não string ou acima de 2048.
+- [x] **Step 2: Run RED** com `cd backend && npx jest src/mentorship/guest-turnstile.guard.spec.ts src/mentorship/mentorship.controller.spec.ts --runInBand`; deve falhar porque o guard, a ação e o campo ainda não existem.
+- [x] **Step 3: Implement** `GuestTurnstileGuard` injetando o guard existente, registrar provider/import no módulo, compor `@UseGuards(OptionalJwtAuthGuard, GuestTurnstileGuard)` na reserva e adicionar `@TurnstileAction('mentorship_request')`. Manter a autorização e o service inalterados.
+- [x] **Step 4: Run GREEN** repetindo o comando e executando `cd backend && npx jest src/common/turnstile/turnstile.guard.spec.ts src/mentorship/availability.service.spec.ts --runInBand && npm run build`; todos devem passar.
+- [x] **Step 5: Commit** com `feat(mentoria): protege solicitação de convidado com turnstile`.
 
 ### Task 2: Expor a capacidade específica de mentor do programa
 
@@ -340,11 +340,11 @@ A numeração de versão, commits, ordem de merge com a #708 e a data de publica
 - Produces: `MentorshipService.getCapabilities(actor: JwtPayload): Promise<{canMentor: boolean}>`.
 - Produces: `GET /mentorship/capabilities` com `JwtAuthGuard`, resposta `{canMentor: boolean}` e nenhum dado pessoal.
 
-- [ ] **Step 1: Write failing tests** para mentor elegível (`true`), role `mentor` sem perfil do programa (`false`), perfil inativo/membro inativo (`false`) e designation removida/expirada (`false`). No controller, verificar JWT e delegação do actor.
-- [ ] **Step 2: Run RED** com `cd backend && npx jest src/mentorship/mentorship.service.spec.ts src/mentorship/mentorship.controller.spec.ts --runInBand`; deve falhar pela ausência do método/rota.
-- [ ] **Step 3: Implement** `getCapabilities` reutilizando `listPubliclyEligibleProfiles` e comparando `profile.memberId === actor.sub`; não inferir capacidade por `actor.roles`. Declarar a rota estática antes das rotas com parâmetros.
-- [ ] **Step 4: Run GREEN** repetindo os dois specs e `cd backend && npm run build`.
-- [ ] **Step 5: Commit** com `feat(mentoria): expõe capacidade de mentor do programa`.
+- [x] **Step 1: Write failing tests** para mentor elegível (`true`), role `mentor` sem perfil do programa (`false`), perfil inativo/membro inativo (`false`) e designation removida/expirada (`false`). No controller, verificar JWT e delegação do actor.
+- [x] **Step 2: Run RED** com `cd backend && npx jest src/mentorship/mentorship.service.spec.ts src/mentorship/mentorship.controller.spec.ts --runInBand`; deve falhar pela ausência do método/rota.
+- [x] **Step 3: Implement** `getCapabilities` reutilizando `listPubliclyEligibleProfiles` e comparando `profile.memberId === actor.sub`; não inferir capacidade por `actor.roles`. Declarar a rota estática antes das rotas com parâmetros.
+- [x] **Step 4: Run GREEN** repetindo os dois specs e `cd backend && npm run build`.
+- [x] **Step 5: Commit** com `feat(mentoria): expõe capacidade de mentor do programa`.
 
 ### Task 3: Listar e detalhar sessões do participante autenticado
 
@@ -361,11 +361,11 @@ A numeração de versão, commits, ordem de merge com a #708 e a data de publica
 
 Cada item projeta `id`, `mentor {name,handle,avatarUrl}`, `topicTags`, `scheduledAt`, `durationMin`, `timeZone`, `status`, `meetLink`, `rating`, `feedback`, `cancelReason`, `createdAt` e `updatedAt`. Não projeta `token`, `menteeMemberId`, e-mail ou IDs internos de atores. `upcoming` significa `scheduledAt > now` e status `requested/confirmed`, em ordem ascendente; `history` reúne sessões passadas ou status `completed/canceled/no_show`, em ordem descendente.
 
-- [ ] **Step 1: Write failing tests** para os dois períodos, ordenação, paginação, busca em lote dos mentores sem N+1, detalhe próprio, 404 para UUID alheio/inexistente, DTO inválido e ausência de `token`/PII no JSON. No controller, testar guards, argumentos e ordem antes de `getSession`.
-- [ ] **Step 2: Run RED** com `cd backend && npx jest src/mentorship/sessions.service.spec.ts src/mentorship/mentorship.controller.spec.ts --runInBand`; deve falhar porque DTO, métodos e rotas não existem.
-- [ ] **Step 3: Implement** o DTO, consultas `findAndCount` escopadas por `menteeMemberId=actor.sub`, ordenação/período, projeção e busca em lote de perfis/membros. Centralizar `getForMentee` em uma busca por ID e membro que lance `NotFoundException` para qualquer registro não pertencente ao actor.
-- [ ] **Step 4: Run GREEN** repetindo os specs, `cd backend && npx jest src/members/members.service.spec.ts --runInBand && npm run build`.
-- [ ] **Step 5: Commit** com `feat(mentoria): lista sessões do participante autenticado`.
+- [x] **Step 1: Write failing tests** para os dois períodos, ordenação, paginação, busca em lote dos mentores sem N+1, detalhe próprio, 404 para UUID alheio/inexistente, DTO inválido e ausência de `token`/PII no JSON. No controller, testar guards, argumentos e ordem antes de `getSession`.
+- [x] **Step 2: Run RED** com `cd backend && npx jest src/mentorship/sessions.service.spec.ts src/mentorship/mentorship.controller.spec.ts --runInBand`; deve falhar porque DTO, métodos e rotas não existem.
+- [x] **Step 3: Implement** o DTO, consultas `findAndCount` escopadas por `menteeMemberId=actor.sub`, ordenação/período, projeção e busca em lote de perfis/membros. Centralizar `getForMentee` em uma busca por ID e membro que lance `NotFoundException` para qualquer registro não pertencente ao actor.
+- [x] **Step 4: Run GREEN** repetindo os specs, `cd backend && npx jest src/members/members.service.spec.ts --runInBand && npm run build`.
+- [x] **Step 5: Commit** com `feat(mentoria): lista sessões do participante autenticado`.
 
 ### Task 4: Cancelar e avaliar pela conta sem enfraquecer token ou mentor
 
@@ -379,11 +379,11 @@ Cada item projeta `id`, `mentor {name,handle,avatarUrl}`, `topicTags`, `schedule
 - Produces: `SessionsService.rateByMentee(id: string, rating: number, feedback: string | undefined, actor: JwtPayload)`.
 - Produces: `POST /mentorship/sessions/mine/:id/cancel` e `/rating`, com JWT e resposta projetada sem token.
 
-- [ ] **Step 1: Write failing tests** para cancelamento próprio em `requested/confirmed`, avaliação própria somente em `completed`, 403/409 de estados inválidos preservados, 404 para outra conta, motivo 3–500, rating 1–5 e resposta sem token. Testar também que mentor/admin e token continuam chamando seus caminhos originais e que a falha de um destinatário não impede a tentativa do outro.
-- [ ] **Step 2: Run RED** com `cd backend && npx jest src/mentorship/sessions.service.spec.ts src/mentorship/mentorship.controller.spec.ts --runInBand`.
-- [ ] **Step 3: Implement** as autorizações e extrair uma transição privada de cancelamento que receba o callback de autorização apropriado, mantenha lock da linha, valide estado, salve antes de `notifyCancelled` e notifique uma única vez. Compartilhar a persistência da avaliação sem alterar sua regra temporal; os métodos públicos de mentor/token mantêm suas assinaturas.
-- [ ] **Step 4: Run GREEN** repetindo os specs e `cd backend && npm run build`.
-- [ ] **Step 5: Commit** com `feat(mentoria): permite participante gerenciar sessão pela conta`.
+- [x] **Step 1: Write failing tests** para cancelamento próprio em `requested/confirmed`, avaliação própria somente em `completed`, 403/409 de estados inválidos preservados, 404 para outra conta, motivo 3–500, rating 1–5 e resposta sem token. Testar também que mentor/admin e token continuam chamando seus caminhos originais e que a falha de um destinatário não impede a tentativa do outro.
+- [x] **Step 2: Run RED** com `cd backend && npx jest src/mentorship/sessions.service.spec.ts src/mentorship/mentorship.controller.spec.ts --runInBand`.
+- [x] **Step 3: Implement** as autorizações e extrair uma transição privada de cancelamento que receba o callback de autorização apropriado, mantenha lock da linha, valide estado, salve antes de `notifyCancelled` e notifique uma única vez. Compartilhar a persistência da avaliação sem alterar sua regra temporal; os métodos públicos de mentor/token mantêm suas assinaturas.
+- [x] **Step 4: Run GREEN** repetindo os specs e `cd backend && npm run build`.
+- [x] **Step 5: Commit** com `feat(mentoria): permite participante gerenciar sessão pela conta`.
 
 ### Task 5: Criar a escolha de acesso e restaurar o horário após o login
 
@@ -398,12 +398,12 @@ Cada item projeta `id`, `mentor {name,handle,avatarUrl}`, `topicTags`, `schedule
 - Produces: `buildMentorshipReturnTo(selection: MentorshipRequestSelection): string`, retornando somente `/participe/mentoria?mentor=...&slot=...&duration=...` via `URLSearchParams`.
 - Produces: `parseMentorshipReturnTo(search: string): MentorshipRequestSelection | null`, rejeitando campos ausentes, duração fora de 15–240 e valores que não possam ser confrontados com um slot retornado.
 
-- [ ] **Step 1: Write failing tests** no helper para round-trip, colons percent-encoded, parâmetros desconhecidos ignorados e payload inválido. Na ilha, testar espera por `ready`, prompt após escolher slot, CTA de login com o `returnTo` sem PII, opção de convidado, prefill editável, ausência de consentimento/Turnstile no login e presença no guest.
-- [ ] **Step 2: Write failing journey tests** para restaurar somente slot idêntico retornado pela API, mostrar nova escolha quando ocupado/adulterado, enviar `turnstileToken` somente no guest, preservar campos e recarregar slots após 409, e exibir/copiar o link no sucesso. Adicionar regressão no callback provando que o `returnTo` serializado não é rejeitado por conter horário.
-- [ ] **Step 3: Run RED** com `cd frontend && npx vitest run src/lib/mentorship-request.test.ts src/components/islands/mentorship/MentorDirectoryIsland.test.tsx src/components/islands/__tests__/AuthCallback.test.tsx`.
-- [ ] **Step 4: Implement** o helper e a máquina de estados mínima da ilha: seleção → escolha de acesso para visitante → formulário. Usar `login({returnTo})`, preencher apenas campos ainda vazios, renderizar `TurnstileField` apenas no modo guest, limpar parâmetros transitórios após sucesso e manter os valores nos erros. O sucesso autenticado aponta para `/membro/mentoria?session=<id>`; o guest mostra link visível/copiável e orientação para guardá-lo. O consentimento de convidado referencia `/sobre/privacidade`, sem opt-in de marketing.
-- [ ] **Step 5: Run GREEN** repetindo o Vitest e `cd frontend && npm run check`.
-- [ ] **Step 6: Commit** com `feat(mentoria): incentiva login sem bloquear convidados`.
+- [x] **Step 1: Write failing tests** no helper para round-trip, colons percent-encoded, parâmetros desconhecidos ignorados e payload inválido. Na ilha, testar espera por `ready`, prompt após escolher slot, CTA de login com o `returnTo` sem PII, opção de convidado, prefill editável, ausência de consentimento/Turnstile no login e presença no guest.
+- [x] **Step 2: Write failing journey tests** para restaurar somente slot idêntico retornado pela API, mostrar nova escolha quando ocupado/adulterado, enviar `turnstileToken` somente no guest, preservar campos e recarregar slots após 409, e exibir/copiar o link no sucesso. Adicionar regressão no callback provando que o `returnTo` serializado não é rejeitado por conter horário.
+- [x] **Step 3: Run RED** com `cd frontend && npx vitest run src/lib/mentorship-request.test.ts src/components/islands/mentorship/MentorDirectoryIsland.test.tsx src/components/islands/__tests__/AuthCallback.test.tsx`.
+- [x] **Step 4: Implement** o helper e a máquina de estados mínima da ilha: seleção → escolha de acesso para visitante → formulário. Usar `login({returnTo})`, preencher apenas campos ainda vazios, renderizar `TurnstileField` apenas no modo guest, limpar parâmetros transitórios após sucesso e manter os valores nos erros. O sucesso autenticado aponta para `/membro/mentoria?session=<id>`; o guest mostra link visível/copiável e orientação para guardá-lo. O consentimento de convidado referencia `/sobre/privacidade`, sem opt-in de marketing.
+- [x] **Step 5: Run GREEN** repetindo o Vitest e `cd frontend && npm run check`.
+- [x] **Step 6: Commit** com `feat(mentoria): incentiva login sem bloquear convidados`.
 
 ### Task 6: Entregar “Minhas mentorias” e reutilizar o acompanhamento
 
@@ -418,12 +418,12 @@ Cada item projeta `id`, `mentor {name,handle,avatarUrl}`, `topicTags`, `schedule
 - Produces: `MenteeSessionIsland` com união `{mode:'token'; token: string}` ou `{mode:'member'; sessionId: string}` e callback opcional `onChange?: () => void` após mutação.
 - Produces: `/membro/mentoria` composta por `MemberMentorshipIsland`; a página e o título usam “Minhas mentorias”.
 
-- [ ] **Step 1: Write failing tests** para lista `upcoming/history`, paginação, vazio com CTA público, erro com retry, seleção por `?session=`, detalhe próprio e atualização após cancelar/avaliar. No detalhe, testar endpoints dos dois modos e Calendar com URL autenticada sem token.
-- [ ] **Step 2: Write failing composition tests** para visitante com login e `returnTo` ao detalhe, participante comum, `canMentor=true`, `canMentor=false` com role genérica `mentor` e erro de capacidade. Nos dois últimos casos, afirmar que `/mentorship/profile`, `/mentorship/sessions` de mentor e `/availability/mine` não são chamados.
-- [ ] **Step 3: Run RED** com `cd frontend && npx vitest run src/components/islands/mentorship/MemberMentorshipIsland.test.tsx src/components/islands/mentorship/MenteeSessionsIsland.test.tsx src/components/islands/mentorship/MenteeSessionIsland.test.tsx src/lib/mentorship.test.ts`.
-- [ ] **Step 4: Implement** a origem explícita no detalhe, usando `authFetch` e as rotas `mine` no modo membro; o modo token mantém as URLs públicas. Ajustar o tipo local para que `menteeName`/`menteeEmail` sejam necessários apenas no modo token; no calendário autenticado, usar `user.name`. Implementar lista com `PaginationControls`, wrapper com capacidade e CTA de login, e substituir a ilha da página Astro pelo wrapper. Não chamar o painel do mentor para participantes comuns.
-- [ ] **Step 5: Run GREEN** repetindo o Vitest, incluindo `MentorDashboardIsland.test.tsx`, e executando `cd frontend && npm run check`.
-- [ ] **Step 6: Commit** com `feat(mentoria): adiciona acompanhamento do participante na conta`.
+- [x] **Step 1: Write failing tests** para lista `upcoming/history`, paginação, vazio com CTA público, erro com retry, seleção por `?session=`, detalhe próprio e atualização após cancelar/avaliar. No detalhe, testar endpoints dos dois modos e Calendar com URL autenticada sem token.
+- [x] **Step 2: Write failing composition tests** para visitante com login e `returnTo` ao detalhe, participante comum, `canMentor=true`, `canMentor=false` com role genérica `mentor` e erro de capacidade. Nos dois últimos casos, afirmar que `/mentorship/profile`, `/mentorship/sessions` de mentor e `/availability/mine` não são chamados.
+- [x] **Step 3: Run RED** com `cd frontend && npx vitest run src/components/islands/mentorship/MemberMentorshipIsland.test.tsx src/components/islands/mentorship/MenteeSessionsIsland.test.tsx src/components/islands/mentorship/MenteeSessionIsland.test.tsx src/lib/mentorship.test.ts`.
+- [x] **Step 4: Implement** a origem explícita no detalhe, usando `authFetch` e as rotas `mine` no modo membro; o modo token mantém as URLs públicas. Ajustar o tipo local para que `menteeName`/`menteeEmail` sejam necessários apenas no modo token; no calendário autenticado, usar `user.name`. Implementar lista com `PaginationControls`, wrapper com capacidade e CTA de login, e substituir a ilha da página Astro pelo wrapper. Não chamar o painel do mentor para participantes comuns.
+- [x] **Step 5: Run GREEN** repetindo o Vitest, incluindo `MentorDashboardIsland.test.tsx`, e executando `cd frontend && npm run check`.
+- [x] **Step 6: Commit** com `feat(mentoria): adiciona acompanhamento do participante na conta`.
 
 ### Task 7: Validar PostgreSQL, acessibilidade, documentação e homologação
 
@@ -437,10 +437,10 @@ Cada item projeta `id`, `mentor {name,handle,avatarUrl}`, `topicTags`, `schedule
 - Produces: evidência E2E das jornadas de convidado e membro, vínculo retroativo, cancelamento, avaliação e isolamento por conta.
 - Produces: ADR e inventário de privacidade descrevendo o acesso autenticado sem alterar retenção ou snapshots.
 
-- [ ] **Step 1: Write the E2E regression journey** com banco descartável e provider SMTP mockado. Criar mentor do programa, disponibilidade, uma reserva autenticada e duas de convidado em slots distintos; confirmar/cancelar/concluir conforme cada estado, listar/detalhar pela conta, avaliar uma concluída e provar 404 para segunda conta. Vincular um convidado por `secondaryEmails` verificados, comprovar que aparece em `mine`, e provar que e-mail de exibição não verificado não vincula. Afirmar resposta sem token/PII indevida e snapshot sem sessões individuais.
-- [ ] **Step 2: Run the E2E** em PostgreSQL descartável: `cd backend && DB_NAME=mentorship_account_test npm run test:e2e -- --runInBand mentorship-account.e2e-spec.ts`; após as Tasks 1–6, o esperado é PASS. Qualquer falha deve ser reproduzida num teste unitário/frontend menor antes da correção.
-- [ ] **Step 3: Implement the remaining integration fixes** revelados pelo E2E, sem contornar Turnstile em produção, sem dados reais e sem migration. Atualizar ADR 009 e `treatments.md` com as rotas/capacidade e o acesso do participante; marcar no plano somente os checkboxes comprovados.
-- [ ] **Step 4: Run full verification:** `cd backend && npm run build && npx jest --silent`; `cd frontend && npm run check && npm run test`; `make astro-verify`; repetir `DB_NAME=mentorship_account_test npm run test:e2e -- --runInBand mentorship-account.e2e-spec.ts` no backend e remover o banco/artefatos descartáveis ao final.
-- [ ] **Step 5: Manual browser review** em desktop/mobile e claro/escuro: visitante → guest → token; visitante → OAuth → slot restaurado → membro; membro → lista/detalhe/cancelamento/avaliação; convidado vinculado após login; mentor de extensão sem painel; 409 com recarga; Turnstile recusado; teclado, foco e live regions. Inspecionar URLs e rede para confirmar ausência de PII/token nos destinos proibidos.
+- [x] **Step 1: Write the E2E regression journey** com banco descartável e provider SMTP mockado. Criar mentor do programa, disponibilidade, uma reserva autenticada e duas de convidado em slots distintos; confirmar/cancelar/concluir conforme cada estado, listar/detalhar pela conta, avaliar uma concluída e provar 404 para segunda conta. Vincular um convidado por `secondaryEmails` verificados, comprovar que aparece em `mine`, e provar que e-mail de exibição não verificado não vincula. Afirmar resposta sem token/PII indevida e snapshot sem sessões individuais.
+- [x] **Step 2: Run the E2E** em PostgreSQL descartável: `cd backend && DB_NAME=mentorship_account_test npm run test:e2e -- --runInBand mentorship-account.e2e-spec.ts`; após as Tasks 1–6, o esperado é PASS. Qualquer falha deve ser reproduzida num teste unitário/frontend menor antes da correção.
+- [x] **Step 3: Implement the remaining integration fixes** revelados pelo E2E, sem contornar Turnstile em produção, sem dados reais e sem migration. Atualizar ADR 009 e `treatments.md` com as rotas/capacidade e o acesso do participante; marcar no plano somente os checkboxes comprovados.
+- [x] **Step 4: Run full verification:** `cd backend && npm run build && npx jest --silent`; `cd frontend && npm run check && npm run test`; `make astro-verify`; repetir `DB_NAME=mentorship_account_test npm run test:e2e -- --runInBand mentorship-account.e2e-spec.ts` no backend e remover o banco/artefatos descartáveis ao final.
+- [ ] **Step 5: Manual browser review** em desktop/mobile e claro/escuro: visitante → guest → token; visitante → OAuth → slot restaurado → membro; membro → lista/detalhe/cancelamento/avaliação; convidado vinculado após login; mentor de extensão sem painel; 409 com recarga; Turnstile recusado; teclado, foco e live regions. Inspecionar URLs e rede para confirmar ausência de PII/token nos destinos proibidos. **Parcial em 2026-12-17:** jornadas principais, 409, temas e live regions verificados em Chromium; vínculo retroativo e recusa Turnstile cobertos por E2E/unitários, sem simulação visual da recusa.
 - [ ] **Step 6: Homologation and final review:** publicar backend antes do frontend somente após merge autorizado, validar Turnstile com ação `mentorship_request` e hostnames permitidos, usar caixas SMTP controladas e revalidar a #708 se já integrada. Registrar evidências na PR; não criar tag, bump ou changelog até a release ser decidida.
-- [ ] **Step 7: Commit** com `test(mentoria): cobre jornadas de conta e convidado` para testes/documentação; a integração final segue o fluxo normal de PR para `develop`.
+- [x] **Step 7: Commit** com `test(mentoria): cobre jornadas de conta e convidado` para testes/documentação; a integração final segue o fluxo normal de PR para `develop`.

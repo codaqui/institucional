@@ -277,6 +277,11 @@ export class MentorshipService {
     return profile;
   }
 
+  async getCapabilities(actor: JwtPayload): Promise<{ canMentor: boolean }> {
+    const { profiles } = await this.listPubliclyEligibleProfiles();
+    return { canMentor: profiles.some((profile) => profile.memberId === actor.sub) };
+  }
+
   async getProfile(actor: JwtPayload): Promise<MentorProfile> {
     return this.requireActiveProfile(actor);
   }

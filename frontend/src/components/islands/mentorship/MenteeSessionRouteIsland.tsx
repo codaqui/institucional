@@ -7,5 +7,5 @@ export default function MenteeSessionRouteIsland() {
   const pathToken = window.location.pathname.split("/").findLast(Boolean);
   const token = queryToken ?? (pathToken && pathToken !== "sessao" && pathToken !== "mentoria" ? pathToken : null);
   if (!token) return <MuiIslandProvider><Alert severity="error">Token da sessão não informado.</Alert></MuiIslandProvider>;
-  return <MenteeSessionIsland token={token} />;
+  return <MenteeSessionIsland mode="token" token={token} />;
 }

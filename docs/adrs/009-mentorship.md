@@ -1,7 +1,7 @@
 <!-- AGENT-INDEX
 purpose: ADR da Fase 5 — candidatura, disponibilidade, agendamento concorrente, sessões, horas e insights de mentoria.
 audience: AI agents, mantenedores, mentores e operadores de release.
-status: Fase 5 e Mentoria Operations publicadas em 0.19.0/0.22.0; Fase 7.2 publicada em v1.1.0-backend/migration 050 (PR #652) com ciclo de vida sincronizado e vínculo manual mentor/admin.
+status: Fases anteriores publicadas; jornada de solicitação com conta/convidado e acompanhamento do participante implementada para #711, sem release atribuída.
 sections:
   - Contexto e decisão
   - Modelo e autorização
@@ -10,6 +10,7 @@ sections:
   - APIs, frontend e snapshot
   - Integridade de transições e disponibilidade (R4)
   - Privacidade e retenção
+  - Conta, convidado e continuidade
   - Verificação e rollout
 related-docs:
   - 006-directorates-designations.md — autorização por designation
@@ -125,6 +126,14 @@ Admin que também é mentor permanece em `/membro/mentoria` para configurar o pr
 `DesignationsService` conhece `MentorProfile` e sincroniza `profile.active` na mesma transação da designation, inclusive quando as roles derivadas não mudam. Somente `mentor @ program('mentoria')` ativo e vigente (`validUntil` nulo ou futuro) ativa o perfil. A recandidatura reutiliza o UUID e atualiza áreas/foco com perfil inativo; `grant()` aceita um `QueryRunner` opcional para que designation e perfil sejam gravados atomicamente. A migration 050 faz backup dos estados, reconcilia os perfis com designations vigentes e restaura os valores originais no down. O snapshot exige perfil/membro ativos e designation vigente em lote, sem cron adicional.
 
 `GET /mentorship/member-options?search=` retorna até 10 membros ativos com somente `{id,name,githubHandle,avatarUrl}`, com escape de coringas no ILIKE. `POST /mentorship/sessions/:id/mentee` permite admin ou mentor ativo dono da sessão alterar apenas `menteeMemberId`, sem tocar nome/e-mail/consentimento/status/horas. As listagens do mentor e do admin enriquecem `menteeMember` com uma consulta em lote, sem N+1. O frontend compartilha participante, data/fuso, status traduzidos e o Dialog de vínculo entre `/membro/mentoria` e `/admin/mentoria`; o perfil público usa o rótulo `Mentor(a)` para a role derivada.
+
+## Conta, convidado e continuidade (#711)
+
+A solicitação pública oferece login GitHub depois da escolha do horário e mantém “Continuar sem conta” como alternativa. O retorno OAuth contém somente mentor, horário e duração; a disponibilidade é consultada novamente antes de restaurar o slot. A conta preenche nome/e-mail de forma editável e vincula a reserva pelo JWT. O convidado informa consentimento e Turnstile com ação `mentorship_request`; quem está autenticado não passa pelo desafio.
+
+`GET /mentorship/capabilities` retorna somente `{canMentor}` e reutiliza a elegibilidade de perfil/membro ativos e designation vigente do programa. `/membro/mentoria` sempre oferece a área do participante e só carrega o painel do mentor quando essa capacidade é verdadeira, sem confiar na role genérica `mentor`.
+
+As rotas JWT `GET /mentorship/sessions/mine`, `GET /mentorship/sessions/mine/:id`, `POST /mentorship/sessions/mine/:id/cancel` e `POST /mentorship/sessions/mine/:id/rating` usam `menteeMemberId=actor.sub`. Listam próximas/histórico com paginação, e UUID alheio ou inexistente retorna 404 sem mutação ou notificação. As respostas projetam mentor público, data, temas, estado e ações, sem token, e-mail ou IDs internos. Cancelamento e avaliação compartilham as transições existentes com mentor/admin e token; o calendário da conta usa `/membro/mentoria?session=<UUID>`, nunca o token.
 
 ## Privacidade e retenção
 

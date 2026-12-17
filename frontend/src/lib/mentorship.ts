@@ -47,6 +47,13 @@ export function buildMentorshipSessionUrl(origin: string, token: string): string
   return `${origin.replace(/\/+$/, "")}/mentoria/sessao/${encodeURIComponent(token)}`;
 }
 
+export function buildMemberMentorshipSessionUrl(
+  origin: string,
+  sessionId: string,
+): string {
+  return `${origin.replace(/\/+$/, "")}/membro/mentoria?session=${encodeURIComponent(sessionId)}`;
+}
+
 export interface MentorshipCalendarEvent {
   scheduledAt: string;
   durationMin: number;
