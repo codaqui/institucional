@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import AuthCallback from "../AuthCallback";
 import { COMMUNITY_KEY, RETURN_KEY } from "../../../lib/auth-client";
+import { buildMentorshipReturnTo } from "../../../lib/mentorship-request";
 
 vi.mock("../../../lib/config", () => ({ API_URL: "http://localhost:3001" }));
 
@@ -103,6 +104,22 @@ describe("/auth/callback", () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/admin/eventos"));
     expect(session.has(RETURN_KEY)).toBe(false);
     expect(session.has(COMMUNITY_KEY)).toBe(false);
+  });
+
+  it("aceita o retorno de mentoria com colons de horário percent-encoded", async () => {
+    const returnTo = buildMentorshipReturnTo({
+      mentorId: "mentor-1",
+      scheduledAt: "2026-11-16T19:00",
+      durationMin: 60,
+    });
+    const replace = stubLocation({ search: "?status=success", hash: "#token=jwt-1" });
+    stubSessionStorage({ [RETURN_KEY]: returnTo });
+    stubFetch();
+
+    render(<AuthCallback />);
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(returnTo));
+    expect(returnTo).toContain("19%3A00");
   });
 
   it("return inválido (URL absoluta) → cai no default /membro", async () => {
