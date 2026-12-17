@@ -4,7 +4,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
 import { TurnstileAction } from '../common/turnstile/turnstile-action.decorator';
 import type { JwtPayload } from '../auth/jwt.strategy';
-import { AvailabilityExceptionDto, AvailabilityRuleDto, AssignMenteeDto, CancelSessionDto, ConfirmSessionDto, ListMentorsQueryDto, ListSessionsQueryDto, MemberOptionsQueryDto, MentorApplicationDto, RateSessionDto, ReserveSlotDto, UpdateMentorAdminDto, UpdateMentorProfileDto } from './dto/mentorship.dto';
+import { AvailabilityExceptionDto, AvailabilityRuleDto, AssignMenteeDto, CancelSessionDto, ConfirmSessionDto, ListMentorsQueryDto, ListMySessionsQueryDto, ListSessionsQueryDto, MemberOptionsQueryDto, MentorApplicationDto, RateSessionDto, ReserveSlotDto, UpdateMentorAdminDto, UpdateMentorProfileDto } from './dto/mentorship.dto';
 import { AvailabilityService } from './availability.service';
 import { AvailabilityExceptionsService } from './availability-exceptions.service';
 import { GuestTurnstileGuard } from './guest-turnstile.guard';
@@ -134,6 +134,20 @@ export class MentorshipController {
   @ApiBearerAuth('jwt')
   listMentorSessions(@Req() req: { user: JwtPayload }) {
     return this.sessions.listForMentor(req.user);
+  }
+
+  @Get('sessions/mine')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('jwt')
+  listMySessions(@Query() query: ListMySessionsQueryDto, @Req() req: { user: JwtPayload }) {
+    return this.sessions.listForMentee(req.user, query);
+  }
+
+  @Get('sessions/mine/:id')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('jwt')
+  getMySession(@Param('id', ParseUUIDPipe) id: string, @Req() req: { user: JwtPayload }) {
+    return this.sessions.getForMentee(id, req.user);
   }
 
   @Get('member-options')

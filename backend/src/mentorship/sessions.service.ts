@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, In, IsNull, LessThan, Like, Not, Repository } from 'typeorm';
+import { Between, In, IsNull, LessThan, LessThanOrEqual, Like, MoreThan, Not, Repository } from 'typeorm';
 import type { JwtPayload } from '../auth/jwt.strategy';
 import { HoursService } from '../hours/hours.service';
 import { EmailService } from '../notifications/email.service';
@@ -11,6 +11,7 @@ import {
 } from '../notifications/default-templates';
 import { Member, MemberRole } from '../members/entities/member.entity';
 import { buildMentorshipCalendar } from './calendar';
+import { ListMySessionsQueryDto } from './dto/mentorship.dto';
 import { MentorProfile } from './entities/mentor-profile.entity';
 import { MentorshipSession, MentorshipSessionStatus } from './entities/mentorship-session.entity';
 
@@ -60,6 +61,44 @@ export class SessionsService {
     });
     const data = await this.withMenteeMembers(sessions);
     return { data, total, page, totalPages: Math.ceil(total / limit), limit };
+  }
+
+  async listForMentee(actor: JwtPayload, query: ListMySessionsQueryDto) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 10;
+    const now = new Date();
+    const where = query.period === 'history'
+      ? [
+          { menteeMemberId: actor.sub, scheduledAt: LessThanOrEqual(now) },
+          {
+            menteeMemberId: actor.sub,
+            status: In([
+              MentorshipSessionStatus.COMPLETED,
+              MentorshipSessionStatus.CANCELED,
+              MentorshipSessionStatus.NO_SHOW,
+            ]),
+          },
+        ]
+      : {
+          menteeMemberId: actor.sub,
+          status: In([MentorshipSessionStatus.REQUESTED, MentorshipSessionStatus.CONFIRMED]),
+          scheduledAt: MoreThan(now),
+        };
+    const [sessions, total] = await this.sessionRepo.findAndCount({
+      where,
+      order: { scheduledAt: query.period === 'history' ? 'DESC' : 'ASC' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+    const data = await this.withMentorSummaries(sessions);
+    return { data, total, page, totalPages: Math.ceil(total / limit), limit };
+  }
+
+  async getForMentee(id: string, actor: JwtPayload) {
+    const session = await this.sessionRepo.findOneBy({ id, menteeMemberId: actor.sub });
+    if (!session) throw new NotFoundException('Sessão não encontrada.');
+    const [projected] = await this.withMentorSummaries([session]);
+    return projected;
   }
 
   async assignMentee(id: string, memberId: string, actor: JwtPayload) {
@@ -318,6 +357,41 @@ export class SessionsService {
     if (guests.length > 0) {
       Logger.log(`${guests.length} sessões de convidados anonimizadas após 12 meses.`, SessionsService.name);
     }
+  }
+
+  private async withMentorSummaries(sessions: MentorshipSession[]) {
+    if (sessions.length === 0) return [];
+    const profileIds = [...new Set(sessions.map((session) => session.mentorId))];
+    const profiles = await this.profileRepo.findBy({ id: In(profileIds) });
+    const memberIds = [...new Set(profiles.map((profile) => profile.memberId))];
+    const members = memberIds.length
+      ? await this.memberRepo.findBy({ id: In(memberIds) })
+      : [];
+    const profilesById = new Map(profiles.map((profile) => [profile.id, profile]));
+    const membersById = new Map(members.map((member) => [member.id, member]));
+    return sessions.map((session) => {
+      const profile = profilesById.get(session.mentorId);
+      const member = profile ? membersById.get(profile.memberId) : undefined;
+      return {
+        id: session.id,
+        mentor: {
+          name: member?.name ?? 'Mentor',
+          handle: member?.githubHandle ?? '',
+          avatarUrl: member?.avatarUrl ?? null,
+        },
+        topicTags: session.topicTags,
+        scheduledAt: session.scheduledAt,
+        durationMin: session.durationMin,
+        timeZone: session.timeZone,
+        status: session.status,
+        meetLink: session.meetLink,
+        rating: session.rating,
+        feedback: session.feedback,
+        cancelReason: session.cancelReason,
+        createdAt: session.createdAt,
+        updatedAt: session.updatedAt,
+      };
+    });
   }
 
   private async withMenteeMembers(sessions: MentorshipSession[]) {

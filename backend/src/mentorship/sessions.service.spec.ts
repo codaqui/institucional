@@ -8,6 +8,12 @@ const mentorActor: JwtPayload = {
   sub: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', githubId: '1', handle: 'ana', name: 'Ana', email: 'ana@example.test', avatarUrl: '', roles: ['mentor'],
 };
 const otherMentor = { ...mentorActor, sub: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' };
+const participant: JwtPayload = {
+  ...mentorActor,
+  sub: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+  handle: 'participante',
+  roles: ['membro'],
+};
 
 describe('SessionsService', () => {
   let service: SessionsService;
@@ -49,6 +55,7 @@ describe('SessionsService', () => {
           ? { id: 'mentor-1', memberId: mentorActor.sub, active: true }
           : { id: 'mentor-2', memberId: memberId ?? otherMentor.sub, active: true },
       )),
+      findBy: jest.fn().mockResolvedValue([]),
     };
     hours = { recordMentorshipSession: jest.fn().mockResolvedValue({ id: 'hour-1' }) };
     emailService = { sendTemplate: jest.fn().mockResolvedValue({ status: 'sent' }) };
@@ -468,4 +475,116 @@ describe('SessionsService', () => {
     });
     expect(memberRepo.findBy).toHaveBeenCalledTimes(2);
   });
+
+  const ownSession = {
+    ...session,
+    menteeMemberId: participant.sub,
+    status: MentorshipSessionStatus.CONFIRMED,
+    meetLink: 'https://meet.example.test/session',
+    rating: null,
+    feedback: null,
+    cancelReason: null,
+    createdAt: new Date('2026-12-01T12:00:00Z'),
+    updatedAt: new Date('2026-12-02T12:00:00Z'),
+  };
+
+  const mockMentorProjection = () => {
+    profileRepo.findBy.mockResolvedValue([{ id: 'mentor-1', memberId: mentorActor.sub }]);
+    memberRepo.findBy.mockResolvedValue([{
+      id: mentorActor.sub,
+      name: 'Ana Mentor',
+      githubHandle: 'ana',
+      avatarUrl: 'avatar',
+    }]);
+  };
+
+  it('lists upcoming mentee sessions with pagination and one batched mentor query', async () => {
+    sessionRepo.findAndCount.mockResolvedValue([[ownSession], 23]);
+    mockMentorProjection();
+
+    const result = await service.listForMentee(participant, {
+      page: 2,
+      limit: 10,
+      period: 'upcoming',
+    });
+
+    expect(sessionRepo.findAndCount).toHaveBeenCalledWith({
+      where: {
+        menteeMemberId: participant.sub,
+        status: expect.anything(),
+        scheduledAt: expect.anything(),
+      },
+      order: { scheduledAt: 'ASC' },
+      skip: 10,
+      take: 10,
+    });
+    expect(result).toMatchObject({ total: 23, page: 2, totalPages: 3, limit: 10 });
+    expect(result.data).toEqual([{
+      id: 'session-1',
+      mentor: { name: 'Ana Mentor', handle: 'ana', avatarUrl: 'avatar' },
+      topicTags: ['DevOps'],
+      scheduledAt: ownSession.scheduledAt,
+      durationMin: 60,
+      timeZone: 'America/Sao_Paulo',
+      status: MentorshipSessionStatus.CONFIRMED,
+      meetLink: 'https://meet.example.test/session',
+      rating: null,
+      feedback: null,
+      cancelReason: null,
+      createdAt: ownSession.createdAt,
+      updatedAt: ownSession.updatedAt,
+    }]);
+    expect(profileRepo.findBy).toHaveBeenCalledTimes(1);
+    expect(memberRepo.findBy).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(result)).not.toContain('token-1');
+    expect(JSON.stringify(result)).not.toContain('ana@example.test');
+  });
+
+  it('lists past or terminal mentee sessions in descending order', async () => {
+    sessionRepo.findAndCount.mockResolvedValue([[], 0]);
+
+    await service.listForMentee(participant, { page: 1, limit: 10, period: 'history' });
+
+    expect(sessionRepo.findAndCount).toHaveBeenCalledWith({
+      where: [
+        { menteeMemberId: participant.sub, scheduledAt: expect.anything() },
+        { menteeMemberId: participant.sub, status: expect.anything() },
+      ],
+      order: { scheduledAt: 'DESC' },
+      skip: 0,
+      take: 10,
+    });
+  });
+
+  it('returns only the participant projection for an own session detail', async () => {
+    sessionRepo.findOneBy.mockResolvedValue(ownSession);
+    mockMentorProjection();
+
+    const result = await service.getForMentee('session-1', participant);
+
+    expect(sessionRepo.findOneBy).toHaveBeenCalledWith({
+      id: 'session-1',
+      menteeMemberId: participant.sub,
+    });
+    expect(result).toMatchObject({
+      id: 'session-1',
+      mentor: { name: 'Ana Mentor', handle: 'ana', avatarUrl: 'avatar' },
+      status: MentorshipSessionStatus.CONFIRMED,
+    });
+    expect(result).not.toHaveProperty('token');
+    expect(result).not.toHaveProperty('menteeMemberId');
+    expect(result).not.toHaveProperty('menteeEmail');
+    expect(result).not.toHaveProperty('mentorId');
+  });
+
+  it.each(['another-member-session', 'missing-session'])(
+    'returns 404 for %s without exposing its data',
+    async (id) => {
+      sessionRepo.findOneBy.mockResolvedValue(null);
+
+      await expect(service.getForMentee(id, participant)).rejects.toThrow(NotFoundException);
+      expect(profileRepo.findBy).not.toHaveBeenCalled();
+      expect(memberRepo.findBy).not.toHaveBeenCalled();
+    },
+  );
 });

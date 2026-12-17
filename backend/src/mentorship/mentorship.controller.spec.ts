@@ -6,7 +6,7 @@ import { TURNSTILE_ACTION_KEY } from '../common/turnstile/turnstile-action.decor
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
 import { MentorshipController } from './mentorship.controller';
-import { AvailabilityRuleDto, ReserveSlotDto } from './dto/mentorship.dto';
+import { AvailabilityRuleDto, ListMySessionsQueryDto, ReserveSlotDto } from './dto/mentorship.dto';
 import { GuestTurnstileGuard } from './guest-turnstile.guard';
 import { MemberRole } from '../members/entities/member.entity';
 import type { JwtPayload } from '../auth/jwt.strategy';
@@ -26,6 +26,8 @@ describe('MentorshipController sessions', () => {
     cancel: jest.fn(),
     cancelByToken: jest.fn(),
     listForAdmin: jest.fn(),
+    listForMentee: jest.fn(),
+    getForMentee: jest.fn(),
   };
   const controller = new MentorshipController(mentorship as any, availability as any, sessions as any, {} as any);
 
@@ -49,6 +51,27 @@ describe('MentorshipController sessions', () => {
     await controller.listAdminSessions({ page: 2, limit: 25 }, { user: admin });
 
     expect(sessions.listForAdmin).toHaveBeenCalledWith(admin, 2, 25);
+  });
+
+  it('lists and details mentee sessions with the authenticated actor', async () => {
+    const query = { page: 2, limit: 10, period: 'history' as const };
+    await controller.listMySessions(query, { user: admin });
+    await controller.getMySession('session-1', { user: admin });
+
+    expect(sessions.listForMentee).toHaveBeenCalledWith(admin, query);
+    expect(sessions.getForMentee).toHaveBeenCalledWith('session-1', admin);
+  });
+
+  it('protects both mentee routes and declares them before the token route', () => {
+    for (const method of ['listMySessions', 'getMySession'] as const) {
+      expect(Reflect.getMetadata(
+        GUARDS_METADATA,
+        MentorshipController.prototype[method],
+      )).toEqual([JwtAuthGuard]);
+    }
+    const methods = Object.getOwnPropertyNames(MentorshipController.prototype);
+    expect(methods.indexOf('listMySessions')).toBeLessThan(methods.indexOf('getSession'));
+    expect(methods.indexOf('getMySession')).toBeLessThan(methods.indexOf('getSession'));
   });
 });
 
@@ -228,6 +251,25 @@ describe('ReserveSlotDto Turnstile contract', () => {
     const errors = await validate(dto);
 
     expect(errors.map((error) => error.property)).toContain('turnstileToken');
+  });
+});
+
+describe('ListMySessionsQueryDto contract', () => {
+  it('defaults to the first page of ten upcoming sessions', async () => {
+    const query = plainToInstance(ListMySessionsQueryDto, {});
+
+    await expect(validate(query)).resolves.toEqual([]);
+    expect(query).toMatchObject({ page: 1, limit: 10, period: 'upcoming' });
+  });
+
+  it.each([
+    [{ period: 'all' }],
+    [{ page: 0 }],
+    [{ limit: 101 }],
+  ])('rejects invalid mentee listing query %j', async (payload) => {
+    const query = plainToInstance(ListMySessionsQueryDto, payload);
+
+    expect(await validate(query)).not.toHaveLength(0);
   });
 });
 
