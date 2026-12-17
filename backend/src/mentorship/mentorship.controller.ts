@@ -2,10 +2,12 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseArrayPipe, ParseIn
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
+import { TurnstileAction } from '../common/turnstile/turnstile-action.decorator';
 import type { JwtPayload } from '../auth/jwt.strategy';
 import { AvailabilityExceptionDto, AvailabilityRuleDto, AssignMenteeDto, CancelSessionDto, ConfirmSessionDto, ListMentorsQueryDto, ListSessionsQueryDto, MemberOptionsQueryDto, MentorApplicationDto, RateSessionDto, ReserveSlotDto, UpdateMentorAdminDto, UpdateMentorProfileDto } from './dto/mentorship.dto';
 import { AvailabilityService } from './availability.service';
 import { AvailabilityExceptionsService } from './availability-exceptions.service';
+import { GuestTurnstileGuard } from './guest-turnstile.guard';
 import { MentorshipService } from './mentorship.service';
 import { SessionsService } from './sessions.service';
 
@@ -107,7 +109,8 @@ export class MentorshipController {
   }
 
   @Post('sessions')
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(OptionalJwtAuthGuard, GuestTurnstileGuard)
+  @TurnstileAction('mentorship_request')
   reserveSlot(@Body() dto: ReserveSlotDto, @Req() req: { user?: JwtPayload }) {
     return this.availability.reserveSlot(dto, req.user ?? undefined);
   }

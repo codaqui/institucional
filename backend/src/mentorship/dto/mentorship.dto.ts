@@ -113,6 +113,11 @@ export class ReserveSlotDto {
   @Type(() => Date)
   @IsDate()
   guestConsentAt?: Date;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  turnstileToken?: string;
 }
 
 export class ConfirmSessionDto {

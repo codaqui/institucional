@@ -1,8 +1,13 @@
 import { ArgumentMetadata, BadRequestException, ParseArrayPipe } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { TURNSTILE_ACTION_KEY } from '../common/turnstile/turnstile-action.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
 import { MentorshipController } from './mentorship.controller';
-import { AvailabilityRuleDto } from './dto/mentorship.dto';
+import { AvailabilityRuleDto, ReserveSlotDto } from './dto/mentorship.dto';
+import { GuestTurnstileGuard } from './guest-turnstile.guard';
 import { MemberRole } from '../members/entities/member.entity';
 import type { JwtPayload } from '../auth/jwt.strategy';
 
@@ -157,6 +162,49 @@ describe('MentorshipController publication status', () => {
 
     expect(methods.indexOf('getPublicationStatus')).toBeGreaterThan(-1);
     expect(methods.indexOf('getPublicationStatus')).toBeLessThan(methods.indexOf('updateMentor'));
+  });
+});
+
+describe('MentorshipController guest reservation protection', () => {
+  it('composes optional authentication and guest-only Turnstile with the mentorship action', () => {
+    expect(Reflect.getMetadata(
+      GUARDS_METADATA,
+      MentorshipController.prototype.reserveSlot,
+    )).toEqual([OptionalJwtAuthGuard, GuestTurnstileGuard]);
+    expect(Reflect.getMetadata(
+      TURNSTILE_ACTION_KEY,
+      MentorshipController.prototype.reserveSlot,
+    )).toBe('mentorship_request');
+  });
+});
+
+describe('ReserveSlotDto Turnstile contract', () => {
+  const validPayload = {
+    mentorId: '0a3e4f53-47a7-49b1-ae8f-ee02af25a38d',
+    scheduledAt: '2026-12-20T19:00',
+    durationMin: 60,
+    menteeName: 'Participante',
+    menteeEmail: 'participante@example.test',
+    topicTags: ['DevOps'],
+  };
+
+  it.each([
+    ['omitted', undefined],
+    ['present', 'turnstile-token'],
+  ])('accepts a valid payload with the token %s', async (_label, turnstileToken) => {
+    const dto = plainToInstance(ReserveSlotDto, { ...validPayload, turnstileToken });
+
+    await expect(validate(dto)).resolves.toEqual([]);
+  });
+
+  it.each([
+    ['non-string', 123],
+    ['over 2048 characters', 'x'.repeat(2049)],
+  ])('rejects a %s token', async (_label, turnstileToken) => {
+    const dto = plainToInstance(ReserveSlotDto, { ...validPayload, turnstileToken });
+    const errors = await validate(dto);
+
+    expect(errors.map((error) => error.property)).toContain('turnstileToken');
   });
 });
 
