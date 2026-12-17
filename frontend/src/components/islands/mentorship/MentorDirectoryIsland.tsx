@@ -57,6 +57,7 @@ function MentorDirectory({ mentors }: Readonly<{ mentors: PublicMentor[] }>) {
   const [token, setToken] = useState("");
   const [createdSessionId, setCreatedSessionId] = useState("");
   const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [copyStatus, setCopyStatus] = useState("");
   const [form, setForm] = useState({
     menteeName: "",
@@ -122,6 +123,22 @@ function MentorDirectory({ mentors }: Readonly<{ mentors: PublicMentor[] }>) {
     }));
   }, [user]);
 
+  const loginWithSelection = () => {
+    if (!selectedMentor || !selectedSlot) return;
+    login({
+      returnTo: buildMentorshipReturnTo({
+        mentorId: selectedMentor.id,
+        scheduledAt: selectedSlot.scheduledAt,
+        durationMin: selectedSlot.durationMin,
+      }),
+    });
+  };
+
+  const resetGuestTurnstile = () => {
+    setTurnstileToken("");
+    setTurnstileResetKey((current) => current + 1);
+  };
+
   const reserve = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!selectedMentor || !selectedSlot) return;
@@ -153,11 +170,13 @@ function MentorDirectory({ mentors }: Readonly<{ mentors: PublicMentor[] }>) {
         }),
       });
       if (response.status === 409) {
+        if (!isLoggedIn) resetGuestTurnstile();
         await loadSlots(selectedMentor);
         setError("Este horário não está mais disponível. Escolha outro horário.");
         return;
       }
       if (!response.ok) {
+        if (!isLoggedIn) resetGuestTurnstile();
         setError(
           await extractErrorMessage(
             response,
@@ -172,6 +191,7 @@ function MentorDirectory({ mentors }: Readonly<{ mentors: PublicMentor[] }>) {
       setSelectedSlot(null);
       clearTransientSelection();
     } catch {
+      if (!isLoggedIn) resetGuestTurnstile();
       setError("Não foi possível solicitar a sessão.");
     } finally {
       setSaving(false);
@@ -329,13 +349,7 @@ function MentorDirectory({ mentors }: Readonly<{ mentors: PublicMentor[] }>) {
             <Button
               type="button"
               variant="contained"
-              onClick={() => login({
-                returnTo: buildMentorshipReturnTo({
-                  mentorId: selectedMentor!.id,
-                  scheduledAt: selectedSlot.scheduledAt,
-                  durationMin: selectedSlot.durationMin,
-                }),
-              })}
+              onClick={loginWithSelection}
             >
               Entrar com GitHub e continuar
             </Button>
@@ -406,7 +420,11 @@ function MentorDirectory({ mentors }: Readonly<{ mentors: PublicMentor[] }>) {
                 <TurnstileField
                   action="mentorship_request"
                   onTokenChange={setTurnstileToken}
+                  resetKey={turnstileResetKey}
                 />
+                <Button type="button" variant="text" onClick={loginWithSelection}>
+                  Entrar com GitHub
+                </Button>
               </>
             )}
             <Button type="submit" variant="contained" disabled={saving}>

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -34,9 +35,19 @@ vi.mock("../../../lib/use-auth", () => ({
 }));
 
 vi.mock("../ui/TurnstileField", () => ({
-  default: ({ onTokenChange, action }: { onTokenChange: (token: string) => void; action: string }) => {
-    queueMicrotask(() => onTokenChange("turnstile-token"));
-    return <div data-testid="turnstile" data-action={action}>Verificação de segurança</div>;
+  default: ({ onTokenChange, action, resetKey }: {
+    onTokenChange: (token: string) => void;
+    action: string;
+    resetKey: number;
+  }) => {
+    useEffect(() => {
+      onTokenChange(resetKey > 0 ? "" : "turnstile-token");
+    }, [onTokenChange, resetKey]);
+    return (
+      <div data-testid="turnstile" data-action={action} data-reset-key={resetKey}>
+        Verificação de segurança
+      </div>
+    );
   },
 }));
 
@@ -194,6 +205,36 @@ describe("MentorDirectoryIsland", () => {
       expect(await window.navigator.clipboard.readText()).toContain("/mentoria/sessao/token-1");
     });
     expect(await screen.findByRole("status")).toHaveTextContent("Link copiado");
+  });
+
+  it("resets a refused Turnstile token and preserves login and form data", async () => {
+    mocks.authFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path.startsWith("/mentorship/availability")) return jsonResponse([slot]);
+      if (path === "/mentorship/sessions" && init?.method === "POST") {
+        return jsonResponse({ message: "Verificação Turnstile recusada." }, { status: 403 });
+      }
+      return jsonResponse({ message: "not found" }, { status: 404 });
+    });
+    const user = userEvent.setup();
+    renderWithMui(<MentorDirectoryIsland mentors={[mentor]} />);
+
+    await chooseSlot(user);
+    await user.click(screen.getByRole("button", { name: "Continuar sem conta" }));
+    await user.type(screen.getByLabelText(/^Nome/), "Convidado Persistido");
+    await user.type(screen.getByLabelText(/^E-mail/), "persistido@example.test");
+    await user.type(screen.getByLabelText(/^Temas/), "DevOps");
+    await user.click(screen.getByRole("checkbox", { name: /contato transacional/i }));
+    await user.click(screen.getByRole("button", { name: "Solicitar sessão" }));
+
+    expect(await screen.findByText("Verificação Turnstile recusada.")).toBeInTheDocument();
+    expect(screen.getByTestId("turnstile")).toHaveAttribute("data-reset-key", "1");
+    await user.click(screen.getByRole("button", { name: "Entrar com GitHub" }));
+    expect(mocks.login).toHaveBeenCalledWith({
+      returnTo: "/participe/mentoria?mentor=mentor-1&slot=2026-11-16T19%3A00&duration=60",
+    });
+    expect(screen.getByLabelText(/^Nome/)).toHaveValue("Convidado Persistido");
+    expect(screen.getByLabelText(/^E-mail/)).toHaveValue("persistido@example.test");
+    expect(screen.getByLabelText(/^Temas/)).toHaveValue("DevOps");
   });
 
   it("prefills editable account fields and skips guest consent and Turnstile", async () => {

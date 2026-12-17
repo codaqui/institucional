@@ -100,6 +100,33 @@ describe("MenteeSessionsIsland", () => {
     ));
   });
 
+  it("returns to the first page when a mutation reduces the page range", async () => {
+    let mutated = false;
+    mocks.authFetch.mockImplementation(async (path: string) => {
+      const page = Number(new URL(path, "https://codaqui.dev").searchParams.get("page"));
+      if (page === 2 && mutated) {
+        return jsonResponse({ data: [], total: 1, page: 2, totalPages: 1, limit: 10 });
+      }
+      return listing([session], page, page === 1 && !mutated ? 2 : 1);
+    });
+    const user = userEvent.setup();
+    renderWithMui(<MenteeSessionsIsland />);
+
+    await user.click(await screen.findByRole("button", { name: "Próxima página" }));
+    await user.click(await screen.findByRole("button", { name: "Ver detalhes" }));
+    mutated = true;
+    await user.click(screen.getByRole("button", { name: "Atualizar lista" }));
+    await user.click(screen.getByRole("button", { name: "Voltar para minhas mentorias" }));
+
+    expect(await screen.findByText("Sessão com Ana")).toBeInTheDocument();
+    await waitFor(() => expect(
+      mocks.authFetch.mock.calls.filter(([path]) =>
+        String(path).endsWith("page=1&limit=10"),
+      ).length,
+    ).toBeGreaterThanOrEqual(2));
+    expect(screen.queryByText(/nenhuma mentoria próxima/i)).not.toBeInTheDocument();
+  });
+
   it("selects a session from the query without using a token", async () => {
     window.history.replaceState({}, "", "/membro/mentoria?session=session-1");
     renderWithMui(<MenteeSessionsIsland />);

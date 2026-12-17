@@ -63,7 +63,11 @@ function MenteeSessions() {
         setError(await extractErrorMessage(response, "Não foi possível carregar suas mentorias."));
         return;
       }
-      setResult(await response.json() as MenteeSessionPage);
+      const next = await response.json() as MenteeSessionPage;
+      setResult(next);
+      if (page > 1 && next.totalPages < page) {
+        setPage(Math.max(1, next.totalPages));
+      }
     } catch {
       setError("Não foi possível carregar suas mentorias.");
     } finally {
@@ -126,7 +130,7 @@ function MenteeSessions() {
         </Alert>
       )}
       {loading && <CircularProgress aria-label="Carregando mentorias" />}
-      {!loading && !error && result?.data.length === 0 && (
+      {!loading && !error && result?.total === 0 && (
         <Box>
           <Typography color="text.secondary">
             {period === "upcoming"
