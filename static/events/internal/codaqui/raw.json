@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-17T21:01:11.112Z",
+  "generatedAt": "2026-12-17T22:01:04.729Z",
   "events": [
     {
       "id": "f61aad40-8d23-4833-afcf-2ad020027bdf",
@@ -58,7 +58,7 @@
       "href": "/eventos/gpuava-dez-2026",
       "tags": [],
       "ctaLabel": "Inscrever-se",
-      "status": "scheduled",
+      "status": "active",
       "adultOnly": true,
       "venueType": "bar",
       "institutionId": null,
