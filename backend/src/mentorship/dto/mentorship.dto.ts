@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDate, IsEmail, IsInt, IsISO8601, IsOptional, IsString, IsTimeZone, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDate, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsTimeZone, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 
 export class MentorApplicationDto {
   @IsArray()
@@ -113,6 +113,11 @@ export class ReserveSlotDto {
   @Type(() => Date)
   @IsDate()
   guestConsentAt?: Date;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  turnstileToken?: string;
 }
 
 export class ConfirmSessionDto {
@@ -153,6 +158,13 @@ export class ListSessionsQueryDto {
   @Min(1)
   @Max(100)
   limit = 50;
+}
+
+export class ListMySessionsQueryDto extends ListSessionsQueryDto {
+  limit = 10;
+
+  @IsIn(['upcoming', 'history'])
+  period: 'upcoming' | 'history' = 'upcoming';
 }
 
 export class ListMentorsQueryDto extends ListSessionsQueryDto {}

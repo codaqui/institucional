@@ -335,6 +335,40 @@ describe('MentorshipService — applications and profile', () => {
     designationRepo.find.mockResolvedValue([{ memberId, status: 'active' }]);
   };
 
+  it('grants mentor capability only to a publicly eligible program profile', async () => {
+    mockPubliclyEligibleProfile();
+
+    await expect(service.getCapabilities(candidate)).resolves.toEqual({ canMentor: true });
+  });
+
+  it('does not infer mentor capability from the generic role', async () => {
+    const projectMentor = actor(['mentor']);
+    profileRepo.find.mockResolvedValue([]);
+
+    await expect(service.getCapabilities(projectMentor)).resolves.toEqual({ canMentor: false });
+  });
+
+  it('denies mentor capability when the member is inactive', async () => {
+    profileRepo.find.mockResolvedValue([{ id: 'profile-1', memberId: candidate.sub, active: true }]);
+    memberRepo.findBy.mockResolvedValue([]);
+    designationRepo.find.mockResolvedValue([{ memberId: candidate.sub, status: 'active' }]);
+
+    await expect(service.getCapabilities(candidate)).resolves.toEqual({ canMentor: false });
+  });
+
+  it.each(['inactive profile', 'removed designation', 'expired designation'])(
+    'denies mentor capability for an %s',
+    async (condition) => {
+      if (condition !== 'inactive profile') {
+        profileRepo.find.mockResolvedValue([{ id: 'profile-1', memberId: candidate.sub, active: true }]);
+        memberRepo.findBy.mockResolvedValue([{ id: candidate.sub, isActive: true }]);
+      }
+      designationRepo.find.mockResolvedValue([]);
+
+      await expect(service.getCapabilities(candidate)).resolves.toEqual({ canMentor: false });
+    },
+  );
+
   it('requires an admin to read the publication status', async () => {
     await expect(service.getPublicationStatus(candidate)).rejects.toThrow(ForbiddenException);
     await expect(service.getPublicationStatus(managerActor)).rejects.toThrow(ForbiddenException);

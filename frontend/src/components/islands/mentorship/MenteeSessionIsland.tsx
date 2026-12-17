@@ -2,26 +2,53 @@ import { useCallback, useEffect, useState } from "react";
 import { Alert, Box, Button, Stack, TextField, Typography } from "@mui/material";
 import MuiIslandProvider from "../MuiIslandProvider";
 import { resolveApiUrl } from "../../../lib/api-url";
+import { useAuth } from "../../../lib/use-auth";
 import { extractErrorMessage } from "../../../lib/auth-fetch-helpers";
-import { formatMentorshipDate, MENTORSHIP_STATUS_LABEL, buildMentorshipCalendarUrl, buildMentorshipSessionUrl } from "../../../lib/mentorship";
+import {
+  buildMemberMentorshipSessionUrl,
+  buildMentorshipCalendarUrl,
+  buildMentorshipSessionUrl,
+  formatMentorshipDate,
+  MENTORSHIP_STATUS_LABEL,
+} from "../../../lib/mentorship";
 
-interface GuestSession {
+interface BaseSession {
+  id?: string;
   scheduledAt: string;
   durationMin: number;
   timeZone: string;
   status: "requested" | "confirmed" | "completed" | "canceled" | "no_show";
   meetLink: string | null;
-  menteeName: string;
-  menteeEmail: string;
   topicTags: string[];
   rating: number | null;
   feedback: string | null;
   cancelReason: string | null;
 }
 
-function MenteeSession({ token }: Readonly<{ token: string }>) {
+interface TokenSession extends BaseSession {
+  menteeName: string;
+  menteeEmail: string;
+}
+
+interface MemberSession extends BaseSession {
+  id: string;
+  mentor: { name: string; handle: string; avatarUrl: string | null };
+}
+
+type SessionDetails = TokenSession | MemberSession;
+type MenteeSessionProps = Readonly<
+  | { mode: "token"; token: string; onChange?: () => void }
+  | { mode: "member"; sessionId: string; onChange?: () => void }
+>;
+
+function MenteeSession(props: MenteeSessionProps) {
   const apiUrl = resolveApiUrl(import.meta.env.SITE);
-  const [session, setSession] = useState<GuestSession | null>(null);
+  const { authFetch, user } = useAuth();
+  const mode = props.mode;
+  const token = props.mode === "token" ? props.token : null;
+  const sessionId = props.mode === "member" ? props.sessionId : null;
+  const onChange = props.onChange;
+  const [session, setSession] = useState<SessionDetails | null>(null);
   const [reason, setReason] = useState("");
   const [rating, setRating] = useState("5");
   const [feedback, setFeedback] = useState("");
@@ -30,17 +57,23 @@ function MenteeSession({ token }: Readonly<{ token: string }>) {
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
+    setError("");
     try {
-      const response = await fetch(`${apiUrl}/mentorship/sessions/${encodeURIComponent(token)}`, { credentials: "include", headers: { Accept: "application/json" } });
+      const response = mode === "member"
+        ? await authFetch(`/mentorship/sessions/mine/${encodeURIComponent(sessionId!)}`)
+        : await fetch(`${apiUrl}/mentorship/sessions/${encodeURIComponent(token!)}`, {
+            credentials: "include",
+            headers: { Accept: "application/json" },
+          });
       if (!response.ok) {
         setError(await extractErrorMessage(response, "Sessão não encontrada."));
         return;
       }
-      setSession(await response.json() as GuestSession);
+      setSession(await response.json() as SessionDetails);
     } catch {
       setError("Não foi possível carregar a sessão.");
     }
-  }, [apiUrl, token]);
+  }, [apiUrl, authFetch, mode, sessionId, token]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -48,20 +81,28 @@ function MenteeSession({ token }: Readonly<{ token: string }>) {
     setSaving(true);
     setError("");
     setSuccess("");
-    const path = action === "cancel"
-      ? `by-token/${encodeURIComponent(token)}/cancel`
-      : `${encodeURIComponent(token)}/rating`;
+    const path = mode === "member"
+      ? `/mentorship/sessions/mine/${encodeURIComponent(sessionId!)}/${action === "cancel" ? "cancel" : "rating"}`
+      : action === "cancel"
+        ? `/mentorship/sessions/by-token/${encodeURIComponent(token!)}/cancel`
+        : `/mentorship/sessions/${encodeURIComponent(token!)}/rating`;
     try {
-      const response = await fetch(`${apiUrl}/mentorship/sessions/${path}`, {
-        method: "POST", credentials: "include", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(body),
-      });
+      const response = mode === "member"
+        ? await authFetch(path, { method: "POST", body: JSON.stringify(body) })
+        : await fetch(`${apiUrl}${path}`, {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify(body),
+          });
       if (!response.ok) {
         setError(await extractErrorMessage(response, "Não foi possível atualizar a sessão."));
         return;
       }
-      setSession(await response.json() as GuestSession);
+      setSession(await response.json() as SessionDetails);
       setSuccess(message);
       if (action === "cancel") setReason("");
+      onChange?.();
     } catch {
       setError("Não foi possível atualizar a sessão.");
     } finally {
@@ -70,12 +111,18 @@ function MenteeSession({ token }: Readonly<{ token: string }>) {
   };
 
   if (error && !session) return <Alert severity="error">{error}</Alert>;
-  if (!session) return <Typography>Carregando sessão…</Typography>;
+  if (!session) return <Typography role="status">Carregando sessão…</Typography>;
+
+  const calendarSessionUrl = mode === "member"
+    ? buildMemberMentorshipSessionUrl(window.location.origin, sessionId!)
+    : buildMentorshipSessionUrl(window.location.origin, token!);
+  const menteeName = "menteeName" in session ? session.menteeName : user?.name;
 
   return (
     <Stack spacing={3} sx={{ maxWidth: 680 }}>
       <Box>
         <Typography variant="h4" component="h2">Sessão de mentoria</Typography>
+        {"mentor" in session && <Typography>Mentor: {session.mentor.name} (@{session.mentor.handle})</Typography>}
         <Typography color="text.secondary">{formatMentorshipDate(session.scheduledAt, session.timeZone)} · {session.durationMin} min · {session.timeZone}</Typography>
         <Typography>Status: {MENTORSHIP_STATUS_LABEL[session.status]}</Typography>
         <Typography>Temas: {session.topicTags.join(", ")}</Typography>
@@ -89,8 +136,8 @@ function MenteeSession({ token }: Readonly<{ token: string }>) {
               href={buildMentorshipCalendarUrl({
                 scheduledAt: session.scheduledAt,
                 durationMin: session.durationMin,
-                sessionUrl: buildMentorshipSessionUrl(window.location.origin, token),
-                menteeName: session.menteeName,
+                sessionUrl: calendarSessionUrl,
+                menteeName,
                 meetLink: session.meetLink,
               })}
               target="_blank"
@@ -126,6 +173,6 @@ function MenteeSession({ token }: Readonly<{ token: string }>) {
   );
 }
 
-export default function MenteeSessionIsland(props: Readonly<{ token: string }>) {
+export default function MenteeSessionIsland(props: MenteeSessionProps) {
   return <MuiIslandProvider><MenteeSession {...props} /></MuiIslandProvider>;
 }

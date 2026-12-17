@@ -1,8 +1,13 @@
 import { ArgumentMetadata, BadRequestException, ParseArrayPipe } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { TURNSTILE_ACTION_KEY } from '../common/turnstile/turnstile-action.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
 import { MentorshipController } from './mentorship.controller';
-import { AvailabilityRuleDto } from './dto/mentorship.dto';
+import { AvailabilityRuleDto, ListMySessionsQueryDto, ReserveSlotDto } from './dto/mentorship.dto';
+import { GuestTurnstileGuard } from './guest-turnstile.guard';
 import { MemberRole } from '../members/entities/member.entity';
 import type { JwtPayload } from '../auth/jwt.strategy';
 
@@ -21,6 +26,10 @@ describe('MentorshipController sessions', () => {
     cancel: jest.fn(),
     cancelByToken: jest.fn(),
     listForAdmin: jest.fn(),
+    listForMentee: jest.fn(),
+    getForMentee: jest.fn(),
+    cancelByMentee: jest.fn(),
+    rateByMentee: jest.fn(),
   };
   const controller = new MentorshipController(mentorship as any, availability as any, sessions as any, {} as any);
 
@@ -44,6 +53,60 @@ describe('MentorshipController sessions', () => {
     await controller.listAdminSessions({ page: 2, limit: 25 }, { user: admin });
 
     expect(sessions.listForAdmin).toHaveBeenCalledWith(admin, 2, 25);
+  });
+
+  it('lists and details mentee sessions with the authenticated actor', async () => {
+    const query = { page: 2, limit: 10, period: 'history' as const };
+    await controller.listMySessions(query, { user: admin });
+    await controller.getMySession('session-1', { user: admin });
+
+    expect(sessions.listForMentee).toHaveBeenCalledWith(admin, query);
+    expect(sessions.getForMentee).toHaveBeenCalledWith('session-1', admin);
+  });
+
+  it('cancels and rates through member-scoped service methods', async () => {
+    await controller.cancelMySession('session-1', { reason: 'Conflito' }, { user: admin });
+    await controller.rateMySession('session-1', { rating: 5, feedback: 'Ótima' }, { user: admin });
+
+    expect(sessions.cancelByMentee).toHaveBeenCalledWith('session-1', 'Conflito', admin);
+    expect(sessions.rateByMentee).toHaveBeenCalledWith('session-1', 5, 'Ótima', admin);
+    expect(sessions.cancel).not.toHaveBeenCalled();
+    expect(sessions.cancelByToken).not.toHaveBeenCalled();
+  });
+
+  it('protects mentee routes and declares reads before the token route', () => {
+    for (const method of ['listMySessions', 'getMySession', 'cancelMySession', 'rateMySession'] as const) {
+      expect(Reflect.getMetadata(
+        GUARDS_METADATA,
+        MentorshipController.prototype[method],
+      )).toEqual([JwtAuthGuard]);
+    }
+    const methods = Object.getOwnPropertyNames(MentorshipController.prototype);
+    expect(methods.indexOf('listMySessions')).toBeLessThan(methods.indexOf('getSession'));
+    expect(methods.indexOf('getMySession')).toBeLessThan(methods.indexOf('getSession'));
+  });
+});
+
+describe('MentorshipController capabilities', () => {
+  const mentorship = { getCapabilities: jest.fn() };
+  const controller = new MentorshipController(mentorship as any, {} as any, {} as any, {} as any);
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('returns only the signed-in member program capability', async () => {
+    mentorship.getCapabilities.mockResolvedValue({ canMentor: true });
+
+    await expect(controller.getCapabilities({ user: admin })).resolves.toEqual({ canMentor: true });
+    expect(mentorship.getCapabilities).toHaveBeenCalledWith(admin);
+  });
+
+  it('requires JWT and declares the static route before session tokens', () => {
+    expect(Reflect.getMetadata(
+      GUARDS_METADATA,
+      MentorshipController.prototype.getCapabilities,
+    )).toEqual([JwtAuthGuard]);
+    const methods = Object.getOwnPropertyNames(MentorshipController.prototype);
+    expect(methods.indexOf('getCapabilities')).toBeLessThan(methods.indexOf('getSession'));
   });
 });
 
@@ -157,6 +220,68 @@ describe('MentorshipController publication status', () => {
 
     expect(methods.indexOf('getPublicationStatus')).toBeGreaterThan(-1);
     expect(methods.indexOf('getPublicationStatus')).toBeLessThan(methods.indexOf('updateMentor'));
+  });
+});
+
+describe('MentorshipController guest reservation protection', () => {
+  it('composes optional authentication and guest-only Turnstile with the mentorship action', () => {
+    expect(Reflect.getMetadata(
+      GUARDS_METADATA,
+      MentorshipController.prototype.reserveSlot,
+    )).toEqual([OptionalJwtAuthGuard, GuestTurnstileGuard]);
+    expect(Reflect.getMetadata(
+      TURNSTILE_ACTION_KEY,
+      MentorshipController.prototype.reserveSlot,
+    )).toBe('mentorship_request');
+  });
+});
+
+describe('ReserveSlotDto Turnstile contract', () => {
+  const validPayload = {
+    mentorId: '0a3e4f53-47a7-49b1-ae8f-ee02af25a38d',
+    scheduledAt: '2026-12-20T19:00',
+    durationMin: 60,
+    menteeName: 'Participante',
+    menteeEmail: 'participante@example.test',
+    topicTags: ['DevOps'],
+  };
+
+  it.each([
+    ['omitted', undefined],
+    ['present', 'turnstile-token'],
+  ])('accepts a valid payload with the token %s', async (_label, turnstileToken) => {
+    const dto = plainToInstance(ReserveSlotDto, { ...validPayload, turnstileToken });
+
+    await expect(validate(dto)).resolves.toEqual([]);
+  });
+
+  it.each([
+    ['non-string', 123],
+    ['over 2048 characters', 'x'.repeat(2049)],
+  ])('rejects a %s token', async (_label, turnstileToken) => {
+    const dto = plainToInstance(ReserveSlotDto, { ...validPayload, turnstileToken });
+    const errors = await validate(dto);
+
+    expect(errors.map((error) => error.property)).toContain('turnstileToken');
+  });
+});
+
+describe('ListMySessionsQueryDto contract', () => {
+  it('defaults to the first page of ten upcoming sessions', async () => {
+    const query = plainToInstance(ListMySessionsQueryDto, {});
+
+    await expect(validate(query)).resolves.toEqual([]);
+    expect(query).toMatchObject({ page: 1, limit: 10, period: 'upcoming' });
+  });
+
+  it.each([
+    [{ period: 'all' }],
+    [{ page: 0 }],
+    [{ limit: 101 }],
+  ])('rejects invalid mentee listing query %j', async (payload) => {
+    const query = plainToInstance(ListMySessionsQueryDto, payload);
+
+    expect(await validate(query)).not.toHaveLength(0);
   });
 });
 

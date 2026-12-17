@@ -1,7 +1,7 @@
 <!-- AGENT-INDEX
 purpose: Índice completo dos planos do monorepo, separando trabalho ativo, histórico implementado/superseded, planos executáveis Superpowers e visões fora do backlog.
 audience: Mantenedores, presidência e AI agents escolhendo ou executando trabalho.
-status: Revisado em 2026-12-15; mentoria com conta e convidados planejada sem versão prealocada; sequência 1.18.0–1.22.0 permanece sujeita às ratificações indicadas em cada plano.
+status: Revisado em 2026-12-17; mentoria com conta e convidados implementada sem versão prealocada; sequência 1.18.0–1.22.0 permanece sujeita às ratificações indicadas em cada plano.
 sections:
   - Como ler
   - Planos ativos e propostas
@@ -26,7 +26,7 @@ Este índice cobre todos os documentos em `docs/plans/` e todos os planos execut
 
 | Documento | Estado em 2026-12-15 | Próxima ação |
 |---|---|---|
-| [Mentoria com conta e convidados](../superpowers/plans/2026-12-15-mentorship-account-journey.md) | Desenho aprovado e plano com 7 tasks; sem migration ou versão prealocada. | Revisar e executar em branch própria; coordenar arquivos compartilhados com a issue #708. |
+| [Mentoria com conta e convidados](../superpowers/plans/2026-12-15-mentorship-account-journey.md) | Implementada na branch `feat/711-mentorship-account-journey`; sem migration ou versão prealocada; E2E PostgreSQL e gates aprovados. | Revisão final e homologação controlada; coordenar arquivos compartilhados com a issue #708. |
 | [Hotfixes do Admin 1.14.1](../superpowers/plans/2026-11-26-admin-hotfixes-1-14-1.md) | Implementados, revisados e mergeados pela PR #675. | Confirmar o rollout documentado. |
 | [Melhorias operacionais do Admin](../superpowers/specs/2026-11-26-admin-operations-improvements-design.md) | R1–R3 implementadas e mergeadas pela PR #675. | Confirmar publicação backend → sync → frontend. |
 | [Fluxos críticos do Admin R4](../superpowers/plans/2026-11-27-admin-critical-flows-r4.md) | R4A/1.16.1 e R4B/1.17.0 mergeadas pela PR #675 com CI/Sonar verdes. | Confirmar rollout combinado (backend/migration 056 → sync de Comunidades → frontend). |
