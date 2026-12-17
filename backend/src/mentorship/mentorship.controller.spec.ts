@@ -52,6 +52,29 @@ describe('MentorshipController sessions', () => {
   });
 });
 
+describe('MentorshipController capabilities', () => {
+  const mentorship = { getCapabilities: jest.fn() };
+  const controller = new MentorshipController(mentorship as any, {} as any, {} as any, {} as any);
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('returns only the signed-in member program capability', async () => {
+    mentorship.getCapabilities.mockResolvedValue({ canMentor: true });
+
+    await expect(controller.getCapabilities({ user: admin })).resolves.toEqual({ canMentor: true });
+    expect(mentorship.getCapabilities).toHaveBeenCalledWith(admin);
+  });
+
+  it('requires JWT and declares the static route before session tokens', () => {
+    expect(Reflect.getMetadata(
+      GUARDS_METADATA,
+      MentorshipController.prototype.getCapabilities,
+    )).toEqual([JwtAuthGuard]);
+    const methods = Object.getOwnPropertyNames(MentorshipController.prototype);
+    expect(methods.indexOf('getCapabilities')).toBeLessThan(methods.indexOf('getSession'));
+  });
+});
+
 describe('MentorshipController availability', () => {
   const mentorship = {};
   const availability = {

@@ -40,6 +40,13 @@ export class MentorshipController {
     return this.mentorship.getPublicationStatus(req.user);
   }
 
+  @Get('capabilities')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('jwt')
+  getCapabilities(@Req() req: { user: JwtPayload }) {
+    return this.mentorship.getCapabilities(req.user);
+  }
+
   @Put('availability/:weekday')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('jwt')
