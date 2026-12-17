@@ -1,9 +1,10 @@
 <!-- AGENT-INDEX
 purpose: Changelog consolidado do produto Codaqui desde o marco 1.0.0, com releases, PRs, migrations e pendências operacionais verificáveis.
 audience: Mantenedores, presidência, AI agents e operadores de release.
-status: Atualizado até 1.17.6 em preparação na develop; 1.14.0 publicada pela PR #674.
+status: Atualizado até 1.17.7 em preparação na develop; 1.17.6 integrada em main pela PR #715.
 sections:
   - Política de versão
+  - 1.17.7
   - 1.17.6
   - 1.17.5
   - 1.17.4
@@ -56,6 +57,29 @@ As mudanças são ordenadas da mais recente para a mais antiga. Até 1.2.0, as t
 - O `package.json` da raiz coordena scripts e não participa dessa regra.
 - Toda release exige entrada neste changelog; features usam bump minor e correções usam bump patch.
 - As tags e releases históricas não são reescritas para remover o sufixo `-backend`.
+
+## [1.17.7] — 2026-12-17
+
+**Estado:** código integrado em `main` pela PR #715; registro de versão em preparação. **Migration:** nenhuma nesta entrega. Patch antecipado a critério do mantenedor, sem ocupar a 1.18.0 reservada pela issue #678, cobrindo a solicitação de mentoria com conta e continuidade do participante (#711) e a correção do link externo de eventos importados (#710, #712).
+
+### Mentoria com conta e continuidade
+
+- A solicitação pública incentiva login GitHub após a escolha do horário e mantém “Continuar sem conta”. O retorno OAuth restaura o slot somente após nova consulta de disponibilidade, sem PII na URL; a conta preenche nome/e-mail de forma editável.
+- Convidados usam consentimento e Turnstile `mentorship_request`; membros autenticados não passam pelo desafio. Falhas renovam o widget sem reutilizar token nem apagar o formulário.
+- `/membro/mentoria` oferece próximas sessões e histórico paginados, detalhe, cancelamento e avaliação. As rotas `sessions/mine` filtram por `menteeMemberId`, retornam 404 para terceiros e projetam respostas sem token, e-mail ou IDs internos.
+- `GET /mentorship/capabilities` usa a elegibilidade real do programa. O painel do mentor só é carregado com `canMentor=true`, sem depender da role genérica; o calendário autenticado usa o ID da sessão, sem token.
+
+### Link externo de eventos
+
+- A página de detalhes exibe o CTA da fonte original para eventos importados com `href` HTTP(S), inclusive quando realizados ou cancelados. O rótulo usa `ctaLabel`, com fallback para “Ver página do evento”.
+- Hrefs vazios, relativos ou com protocolos não permitidos não geram ação. O link usa HTML estático, `target="_blank"`, `rel="noopener noreferrer"` e aviso acessível de abertura em nova aba.
+- A `EventRegistrationIsland` fica dedicada à inscrição de eventos internos; o link externo deixa de depender da ilha React e da condição de evento futuro.
+
+### Verificação e rollout
+
+- Resultado integrado: backend com build e 2.084 testes aprovados; frontend com `astro check` sem erros e 1.592 testes aprovados. `make astro-verify` foi aprovado durante a implementação.
+- O E2E PostgreSQL de #711 cobriu conta, convidado, vínculo por e-mail verificado, isolamento 404, cancelamento e avaliação. A revisão browser cobriu as jornadas principais e o 409 com preservação do formulário.
+- Nenhuma migration adicional nesta entrada. A homologação de Turnstile/SMTP permanece necessária antes de declarar a jornada publicada; nenhum rollout adicional foi executado nesta entrada.
 
 ## [1.17.6] — 2026-12-16
 
