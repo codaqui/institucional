@@ -47,6 +47,25 @@ export function eventRouteParam(event: {
   return buildEventPublicPath(event).replace(/^\/eventos\//, "");
 }
 
+/**
+ * Link para a página do evento na fonte original (Meetup, Sympla, OCGroups...).
+ * Vale também para evento já realizado: é a fonte que guarda fotos, gravação e
+ * a próxima edição (#710). Interno não tem link externo, tem inscrição própria;
+ * href fora de http(s) não vira link.
+ */
+export function resolveEventExternalLink(event: {
+  source?: string;
+  href?: string;
+  ctaLabel?: string;
+}): { href: string; label: string } | null {
+  if ((event.source ?? "internal") === "internal") return null;
+  const href = event.href?.trim() ?? "";
+  if (!URL.canParse(href)) return null;
+  const { protocol } = new URL(href);
+  if (protocol !== "https:" && protocol !== "http:") return null;
+  return { href, label: event.ctaLabel?.trim() || "Ver página do evento" };
+}
+
 const DEFAULT_OG_IMAGE = "/img/og-codaqui.jpg";
 
 /**
