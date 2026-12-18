@@ -12,6 +12,10 @@ import {
   createWebEdition,
   sha256Hex,
 } from "./lib/escritores-docx.mjs";
+import {
+  prepareMunicipalDataset,
+  writeMunicipalDatasetOutputs,
+} from "./lib/municipal-geojson.mjs";
 
 const DEFAULT_ROOT_DIR = resolve(import.meta.dirname, "..", "..");
 
@@ -19,9 +23,13 @@ function compareByName(a, b) {
   return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
 }
 
+/**
+ * @param {{ rootDir?: string, frontendDir?: string, municipalPropertyMap?: import("../src/lib/escritores-futuro/geojson.ts").MunicipalPropertyMap }} [options]
+ */
 export function syncEscritoresFuturo({
   rootDir = DEFAULT_ROOT_DIR,
   frontendDir = resolve(rootDir, "frontend"),
+  municipalPropertyMap = undefined,
 } = {}) {
   const sourceDir = join(rootDir, "escritores-do-futuro");
 
@@ -105,6 +113,11 @@ export function syncEscritoresFuturo({
     sourceVersion,
   };
 
+  const municipalPrepared = prepareMunicipalDataset({
+    rootDir,
+    propertyMap: municipalPropertyMap,
+  });
+
   const anexosDir = join(frontendDir, "public", "escritores-do-futuro", "anexos");
   const modelosDir = join(frontendDir, "public", "escritores-do-futuro", "modelos");
   const modelPath = join(frontendDir, "src", "data", "escritores-futuro", "anexo-i.generated.json");
@@ -121,13 +134,20 @@ export function syncEscritoresFuturo({
   mkdirSync(dirname(modelPath), { recursive: true });
   writeFileSync(modelPath, `${JSON.stringify(fullModel, null, 2)}\n`);
 
+  const municipalPaths = writeMunicipalDatasetOutputs(municipalPrepared, { frontendDir });
+
   for (const [name, originalBuffer] of sourceBuffers) {
     if (sha256Hex(readFileSync(join(sourceDir, name))) !== sha256Hex(originalBuffer)) {
       throw new Error(`Fonte canônica alterada durante o sync: ${name}`);
     }
   }
 
-  return { modelPath, documentCount: documents.length };
+  return {
+    modelPath,
+    documentCount: documents.length,
+    ...municipalPaths,
+    municipalFeatureCount: municipalPrepared.dataset.features.length,
+  };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -136,6 +156,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     frontendDir: resolve(DEFAULT_ROOT_DIR, "frontend"),
   });
   console.log(
-    `sync-escritores-futuro: ${result.documentCount} documentos em anexos/ e modelo em ${result.modelPath}`,
+    `sync-escritores-futuro: ${result.documentCount} documentos em anexos/, modelo em ${result.modelPath} e ${result.municipalFeatureCount} imóveis municipais em ${result.municipalGeojsonPath}`,
   );
 }
