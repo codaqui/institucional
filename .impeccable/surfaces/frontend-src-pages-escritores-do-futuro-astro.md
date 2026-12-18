@@ -1,8 +1,8 @@
 ---
 version: 1
 slug: "frontend-src-pages-escritores-do-futuro-astro"
-primary_target: "frontend/src/pages/escritores-do-futuro.astro"
-related_targets: []
+primary_target: "frontend/src/pages/escritores-do-futuro/index.astro"
+related_targets: ["frontend/src/pages/escritores-do-futuro/mapa.astro"]
 ---
 
 # Escritores do Futuro — superfície
@@ -28,3 +28,9 @@ FIRST VIEWPORT: Dentro do PublicLayout da Codaqui, abertura identifica a autoria
 FORM: Capítulos da proposta, posição 7 na lista ordenada; seed:3f2dafe7bd97096f.
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+
+## Revisão da superfície (Task 10)
+
+- Alvo primário confirmado: `frontend/src/pages/escritores-do-futuro/index.astro` (rota `/escritores-do-futuro/`, `PublicLayout` e ilha `client:only="react"` com fallback estático em HTML). Alvo relacionado: `frontend/src/pages/escritores-do-futuro/mapa.astro` (`/escritores-do-futuro/mapa/`).
+- Capturas Impeccable em `.impeccable/review/` (`desktop.png` e `mobile.png` via `impeccable first-viewport`, mais estados do fluxo em desktop e mobile).
+- Revisão visual independente fica com o controlador da execução (o implementador da Task 10 não despacha reviewer de agente, por instrução explícita do controlador). Este mundo estende tokens existentes do portal e não cria `DESIGN.md` próprio.

@@ -459,7 +459,7 @@ function MunicipalMapContent({
           </Box>
 
           {datasetStatus === "unpublished" && (
-            <Alert severity="info">
+            <Alert severity="info" role="status">
               <AlertTitle>{noticeText}</AlertTitle>
               A base cadastral municipal ainda não foi disponibilizada em formato aberto
               para esta ferramenta. O mapa-base do OpenStreetMap mostra apenas referências
@@ -469,7 +469,7 @@ function MunicipalMapContent({
           )}
 
           {datasetStatus === "published" && features.length === 0 && (
-            <Alert severity="info">
+            <Alert severity="info" role="status">
               <AlertTitle>{noticeText}</AlertTitle>
               A base oficial municipal está publicada, mas não lista imóveis neste conjunto.
             </Alert>

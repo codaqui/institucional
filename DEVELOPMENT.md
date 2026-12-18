@@ -212,6 +212,59 @@ Comentários e reações ficam no GitHub, fora do PostgreSQL e do snapshot. A re
 backend não os remove; moderação, exportação e exclusão seguem o GitHub. Remover ou renomear uma
 Discussion pode quebrar o vínculo e o histórico exibido.
 
+### Escritores do Futuro: sync, Nominatim e GeoJSON municipal
+
+Módulo público local em `/escritores-do-futuro/` (onboarding + ZIP para LLM externa) e
+`/escritores-do-futuro/mapa/` (mapa OSM + lista + GeoJSON). Não usa backend nem chaves de IA.
+Documentação viva completa: [docs/modules/escritores-do-futuro/README.md](docs/modules/escritores-do-futuro/README.md).
+
+- **Fonte canônica e sync:** os DOCX-base e PNGs estão em `escritores-do-futuro/` (raiz) e são preservados
+  byte a byte. Nunca edite `frontend/public/escritores-do-futuro/anexos/*.docx`,
+  `frontend/public/escritores-do-futuro/modelos/anexo_I_modelo.docx` nem
+  `frontend/src/data/escritores-futuro/*.generated.json`: são saídas do sync.
+  ```bash
+  # da raiz do monorepo (ou `cd frontend && npm run sync:content`, que também copia snapshots/conteúdo)
+  node frontend/scripts/sync-escritores-futuro.mjs
+  ```
+  Os patches de edição web substituem apenas links de Google My Maps por
+  `https://codaqui.dev/escritores-do-futuro/mapa/` (texto + relacionamento de hyperlink). Correspondência
+  literal ausente ou caderno referenciado ausente aborta o build. O manifesto guarda `sourceSha256`
+  (fonte) e `sha256` (edição web entregue).
+- **Ingestão GeoJSON municipal (build-time, sem fetch externo em runtime):**
+  - Coloque a base oficial em `escritores-do-futuro/dados/imoveis-municipais.geojson` antes do build/sync.
+    Sem esse arquivo, o resultado é `status: "unpublished"`, `features: []` e aviso literal
+    “Dados oficiais de imóveis ainda não publicados” (nunca dados fictícios).
+  - Limite de 50 MiB, JSON válido (`FeatureCollection`/`Feature` ou `features` array) e CRS somente
+    `EPSG:4326`, `EPSG:4674` ou `EPSG:31982` (membro `crs`/`sourceCrs`; URN/URL OGC também reconhecidos).
+    Reprojeção `proj4` para WGS 84 no build e validação de coordenadas finitas nos limites WGS 84.
+  - O mapeamento usa `PROPERTY_ALIASES` de `src/lib/escritores-futuro/geojson.ts`; para sobrescrever chaves
+    quando uma amostra oficial tiver nomes diferentes, passe `municipalPropertyMap` a
+    `syncEscritoresFuturo({ municipalPropertyMap })` (API programática em `scripts/sync-escritores-futuro.mjs`;
+    não há variável de ambiente para isso hoje). A allow-list só conserva campos públicos do art. 6º, § 7º:
+    ocupante pessoa física, CPF e dados pessoais de certidões são descartados. IDs duplicados abortam o build.
+  - Saídas: `frontend/public/escritores-do-futuro/dados/imoveis-municipais.geojson` (RFC 7946, sem membro
+    `crs`, com `status`/`notice`/`updatedAt`/`sourceCrs`/`sourceSha256`) e
+    `frontend/src/data/escritores-futuro/imoveis-municipais.generated.json`.
+- **Nominatim e OSM em runtime (browser):**
+  - Tiles `https://tile.openstreetmap.org/{z}/{x}/{y}.png` com atribuição `© OpenStreetMap contributors`.
+  - Busca `https://nominatim.openstreetmap.org/search` (`q`, `format=jsonv2`, `countrycodes=br`,
+    `addressdetails=1`, `limit=5`), HTTPS obrigatório (exceção HTTP só `localhost`/`127.0.0.1`), disparo
+    explícito sem autocomplete, intervalo mínimo de 1 s entre chamadas e timeout de 8 s com `AbortController`.
+    Só o texto da busca vai ao Nominatim; respostas de capítulos nunca vão na URL. O endpoint público não é
+    capacidade ilimitada nem SLA: falha/timeout/zero resultados mantêm campos manuais e “Ainda não sei o local”.
+  - Não rode testes em massa contra o Nominatim público real; testes unitários usam fetcher injetado/mock e
+    validação E2E usa no máximo consulta explícita pontual, verificando também fallback offline.
+- **Testes e servidor local para as URLs canônicas:**
+  ```bash
+  cd frontend
+  npx vitest run src/components/islands/escritores-futuro/ src/lib/escritores-futuro/ scripts/sync-escritores-futuro.test.mjs
+  npm run check && npm run test && npm run build
+  # para testar em browser as URLs com barra final (astro preview devolve 404 nelas por trailingSlash: "never"):
+  npx wrangler pages dev dist --port 8791
+  ```
+  Da raiz, `make astro-verify` inclui `astro build`, `check`, `test`, `tsc` das Pages Functions, smoke e
+  `diff-urls`. Não regenere `frontend/scripts/url-reference.json`.
+
 ### Convenções do app Astro
 
 - Tokens do Design System (`--cq-*`) em `src/styles/tokens.css` são a fonte única — Tailwind (`@theme inline` em `global.css`) e MUI (`src/lib/mui-theme.ts`) consomem deles. Nunca hardcode de hex.

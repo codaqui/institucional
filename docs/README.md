@@ -59,6 +59,7 @@ Esta pasta centraliza a documentação técnica do monorepo. A organização seg
 | Diretorias e designations | [ADR 006](adrs/006-directorates-designations.md) · [Mapa de papéis](modules/events/ROLES.md) |
 | Insights / Social Stats | [Estatísticas e presença digital](modules/insights/SOCIAL_STATS.md) |
 | Privacidade e proteção de dados | [Visão geral](modules/privacy/README.md) · [Inventário de tratamentos](modules/privacy/treatments.md) |
+| Escritores do Futuro | [Onboarding cívico, kit portátil para LLM, mapa OSM e dados municipais](modules/escritores-do-futuro/README.md) |
 
 ## Plans — índice completo
 

@@ -439,7 +439,7 @@ describe("MunicipalMap", () => {
       <MunicipalMap features={[]} updatedAt={null} />,
     );
 
-    expect(screen.getByRole("alert")).toHaveTextContent(
+    expect(screen.getByRole("status")).toHaveTextContent(
       "Dados oficiais de imóveis ainda não publicados",
     );
 
@@ -618,7 +618,7 @@ describe("MunicipalMap", () => {
         updatedAt={null}
       />,
     );
-    expect(screen.getByRole("alert")).toHaveTextContent(
+    expect(screen.getByRole("status")).toHaveTextContent(
       "Dados oficiais de imóveis ainda não publicados",
     );
 
@@ -631,9 +631,10 @@ describe("MunicipalMap", () => {
       />,
     );
     expect(screen.queryByText(/ainda não publicados/i)).toBeNull();
-    const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("Dados oficiais de imóveis publicados a partir da base municipal");
-    expect(alert).toHaveTextContent(/publicada/i);
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Dados oficiais de imóveis publicados a partir da base municipal");
+    expect(status).toHaveTextContent(/publicada/i);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   function currentMarkerColor(layer: FakeLayer): unknown {

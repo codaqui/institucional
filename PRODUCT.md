@@ -17,6 +17,7 @@ related-docs:
   - AGENTS.md — invariantes técnicos e operacionais.
   - docs/plans/frontend-jornadas/README.md — inventário vivo das jornadas.
   - docs/adrs/007-community-registry.md — registro de comunidades.
+  - docs/modules/escritores-do-futuro/README.md — onboarding cívico Escritores do Futuro (estado verificado e pendências de homologação).
 agent-protocol:
   - Confirmar fatos novos antes de alterar este registro; não incluir direção visual, métricas inventadas ou planos como capacidades publicadas.
 -->
@@ -67,6 +68,7 @@ O mecanismo combina portais com identidade própria, agenda e recursos compartil
 - Doações empresariais únicas para Tesouro ou comunidades Integradas, com login/CNPJ e recibo, sem transformar contribuição pontual em patrocínio ou benefício.
 - Transparência de atividades e finanças por comunidade, com vínculos públicos condicionados à privacidade.
 - Áreas de membro e administração para operar os domínios existentes com autorização.
+- Escritores do Futuro (implementado em `develop` e verificado localmente em navegador desktop/mobile/sem JavaScript em 2026-12-18; publicação em produção e homologação externa em duas LLMs ainda pendentes): onboarding público em `/escritores-do-futuro/` e mapa OSM com camada municipal opcional em `/escritores-do-futuro/mapa/`. Gera localmente no navegador um kit ZIP portátil (Anexo I preenchido, guia humano, resumo, JSON versionado `escritores-do-futuro/ideia-v1`, GeoJSON WGS 84, manifesto SHA-256 e cadernos aplicáveis em edição web) para continuar em IA escolhida pelo cidadão. Ferramenta cívica de autoria de Matheus Barros, secretário de Planejamento da Prefeitura de Maringá, com apoio da Codaqui; opera sobre minuta, não é canal oficial da Prefeitura, não recebe protocolo e não chama backend ou LLM.
 - URLs publicadas, conteúdo canônico, multi-tenant, privacidade e fontes de dados existentes devem ser preservados.
 - Não fabricar números, pessoas, atividades, atas, depoimentos ou disponibilidade de backend. Zero é um dado retornado, nunca um fallback para erro ou ausência.
 - A landing dedicada para integrar comunidades, atas/exportação comunitária e demais pendências do inventário são decisões abertas, não capacidades presumidas.
@@ -84,6 +86,7 @@ O mecanismo combina portais com identidade própria, agenda e recursos compartil
 - Conteúdo editorial e educacional em `blog/` e `trilhas/`.
 - Snapshots gerados por workflows em `static/`, incluindo comunidades, eventos, mentores, projetos e estatísticas; esses arquivos não são editados manualmente.
 - Dados financeiros e de atividades obtidos pelas APIs existentes, com estados de indisponibilidade tratados explicitamente.
+- Documentos-base da minuta Escritores do Futuro em `escritores-do-futuro/` (fonte canônica), documentação viva em `docs/modules/escritores-do-futuro/README.md` e base GeoJSON municipal opcional ainda não publicada (estado explícito “Dados oficiais de imóveis ainda não publicados”, sem imóveis de demonstração). Homologação em duas LLMs e tempo real de preenchimento não foram medidos/homologados ainda, portanto a UI não anuncia número de minutos nem compatibilidade homologada com fornecedores específicos.
 - Inventário de jornadas em `docs/plans/frontend-jornadas/README.md` e revisão Impeccable de 2026-11-23 em `.impeccable/critique/`.
 - Não há autorização para inventar depoimentos, clientes, benchmarks, atas, métricas ou atividades ausentes nessas fontes.
 

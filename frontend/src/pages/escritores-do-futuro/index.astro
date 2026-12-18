@@ -1,0 +1,165 @@
+---
+import PublicLayout from "../../layouts/PublicLayout.astro";
+import EscritoresFuturoOnboarding from "../../components/islands/escritores-futuro/EscritoresFuturoOnboarding";
+import model from "../../data/escritores-futuro/anexo-i.generated.json";
+
+const KIND_ORDER: Record<string, number> = {
+  "anexo-i": 0,
+  "anexo-ii": 1,
+  "regras-comuns": 2,
+  caderno: 3,
+};
+
+const KIND_LABEL: Record<string, string> = {
+  "anexo-i": "Anexo I: rascunho da ideia (edição web)",
+  "anexo-ii": "Anexo II: procedimentos e exigências legais (edição web)",
+  "regras-comuns": "Anexo III: regras comuns",
+  caderno: "Anexo III: caderno de documentos",
+};
+
+const orderedDocuments = [...model.documents].sort((a, b) => {
+  const rankDiff = (KIND_ORDER[a.kind] ?? 9) - (KIND_ORDER[b.kind] ?? 9);
+  return rankDiff !== 0 ? rankDiff : a.name.localeCompare(b.name, "pt-BR");
+});
+---
+
+<PublicLayout
+  title="Escritores do Futuro — Monte sua proposta | CODAQUI.dev"
+  ogTitle="Escritores do Futuro — Onboarding cívico portátil | CODAQUI.dev"
+  description="Ferramenta cívica de autoria de Matheus Barros com apoio da Codaqui: conceitue uma ideia, escolha local e instrumentos e baixe o kit para continuar na IA de sua escolha."
+>
+  <section aria-labelledby="escritores-titulo" class="border-b border-border bg-surface">
+    <div class="mx-auto max-w-[1440px] px-4 py-4 md:px-8 md:py-5">
+      <h1
+        id="escritores-titulo"
+        class="max-w-[28ch] text-2xl font-extrabold leading-tight tracking-tight text-text-primary md:max-w-[30ch] md:text-4xl"
+      >
+        Escritores do Futuro: proponha sua ideia
+      </h1>
+      <p class="mt-2 max-w-[72ch] text-sm leading-snug text-text-primary md:mt-2.5 md:text-base md:leading-relaxed">
+        Esta página é uma ferramenta cívica de autoria de Matheus Barros, secretário de Planejamento da Prefeitura de Maringá, com apoio da Codaqui.
+      </p>
+      <p class="mt-1.5 max-w-[72ch] text-xs leading-snug text-text-secondary md:mt-2 md:text-sm">
+        O decreto e os anexos estão em minuta: esta ferramenta independente é publicada no portal da Codaqui, não constitui canal oficial da Prefeitura de Maringá e não recebe protocolos.
+      </p>
+      <div class="mt-2 flex flex-wrap items-center gap-x-5 text-sm md:mt-3 md:gap-x-6">
+        <a
+          href="/escritores-do-futuro/mapa/"
+          class="inline-flex min-h-8 items-center font-semibold underline md:min-h-10"
+        >
+          Mapa público de imóveis
+        </a>
+        <a
+          href="#documentos-e-minuta"
+          class="inline-flex min-h-8 items-center font-semibold underline md:min-h-10"
+        >
+          Anexos sem o gerador
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section id="gerador-local" aria-label="Ferramenta de montagem da proposta" class="border-b border-border">
+    <EscritoresFuturoOnboarding client:only="react" />
+    <noscript>
+      <div class="bg-surface px-4 py-6 md:px-8">
+        <p class="mx-auto max-w-4xl rounded-xl border border-border bg-body p-4 font-semibold text-text-primary" role="status">
+          O preenchimento guiado precisa de JavaScript habilitado. Sem JavaScript, você ainda pode ler a explicação desta página, consultar o mapa público, baixar todas as edições web em DOCX e seguir a alternativa de preenchimento manual abaixo.
+        </p>
+      </div>
+    </noscript>
+  </section>
+
+  <section id="documentos-e-minuta" aria-labelledby="documentos-heading" class="bg-surface">
+    <div class="mx-auto max-w-6xl px-4 py-10 md:px-8 md:py-14">
+      <h2 id="documentos-heading" class="text-2xl font-bold text-text-primary md:text-3xl">
+        Documentos da minuta e alternativa de preenchimento manual
+      </h2>
+
+      <div class="mt-4 max-w-[32rem] space-y-3 leading-relaxed text-text-primary">
+        <p>
+          <strong>O que são as edições web:</strong> os arquivos abaixo foram gerados a partir da pasta canônica <code>escritores-do-futuro/</code>. Nos Anexos I, II e regras comuns do Anexo III, a única substituição de procedimento é o link antigo de mapa externo pelo endereço desta ferramenta (<code>https://codaqui.dev/escritores-do-futuro/mapa/</code>) e o texto de orientação correspondente. Os cadernos são copiados sem alteração. Comandos como <code>Iniciar</code> e <code>Continuar</code>, a ordem das conversas e a entrega única do Anexo II permanecem intactos.
+        </p>
+        <p>
+          <strong>Como ler o kit de continuação:</strong> o pacote ZIP contém o Anexo I preenchido na ordem oficial, um guia humano (<code>LEIA-PRIMEIRO.md</code>, que não deve ser anexado às conversas), o resumo legível da ideia, o JSON de backup, o GeoJSON do local, o manifesto com hashes SHA-256 e os cadernos aplicáveis.
+        </p>
+        <p>
+          <strong>Minuta e protocolo:</strong> o decreto-base não foi alterado e permanece minuta. Endereços, QR Codes, formulários e canais oficiais de protocolo dependem de publicação própria da Prefeitura de Maringá quando o programa for instituído. Não cadastramos contato nem protocolo nesta página.
+        </p>
+      </div>
+
+      <div class="mt-6 grid gap-6 lg:grid-cols-2">
+        <div>
+          <h3 class="text-xl font-bold text-text-primary">Como cada grupo entra na proposta</h3>
+          <dl class="mt-3 space-y-3 text-sm leading-relaxed text-text-secondary">
+            <div>
+              <dt class="font-bold text-text-primary">Anexo I: rascunho da ideia</dt>
+              <dd>Reúne conceituação, instrumentos, execução, divulgação e as instruções para a IA. Na primeira conversa, use somente o Anexo I preenchido junto com o Anexo II.</dd>
+            </div>
+            <div>
+              <dt class="font-bold text-text-primary">Anexo II: procedimentos e exigências legais</dt>
+              <dd>Define como os dados legais são preenchidos e exige revisão humana integral antes da montagem do decreto ou portaria.</dd>
+            </div>
+            <div>
+              <dt class="font-bold text-text-primary">Anexo III: regras comuns e cadernos</dt>
+              <dd>As regras comuns orientam a montagem documental; cada caderno corresponde aos instrumentos selecionados e conserva o nome original do arquivo.</dd>
+            </div>
+          </dl>
+        </div>
+
+        <div>
+          <h3 class="text-xl font-bold text-text-primary">Alternativa manual sem o gerador</h3>
+          <ol class="mt-3 list-decimal space-y-2 pl-6 text-sm leading-relaxed text-text-secondary">
+            <li>Baixe a edição web do Anexo I e do Anexo II abaixo e preencha em um editor de textos (como LibreOffice Writer ou Microsoft Word), preservando os enunciados oficiais e deixando contato e protocolo para a etapa formal.</li>
+            <li>Se usar uma IA de sua escolha, anexe <strong>somente</strong> o Anexo I e o Anexo II na primeira conversa, sem escrever comando e sem anexar arquivos do Anexo III.</li>
+            <li>Baixe e revise manualmente o Anexo II completo e o relatório de preenchimento, corrigindo dados assumidos e pontos de atenção.</li>
+            <li>Em nova conversa com janela de contexto e recursos de leitura/escrita de arquivos exigidos pelos anexos, anexe o Anexo I, o Anexo II revisado por você, as regras comuns e o primeiro caderno de documentos, e digite exatamente <code>Iniciar</code>.</li>
+            <li>Nas continuações, siga o guia e use <code>Continuar</code> com os cadernos indicados. Se a IA não gerar os formatos exigidos, use outra ferramenta capaz ou preencha manualmente.</li>
+          </ol>
+          <div class="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+            <a href="/escritores-do-futuro/mapa/" class="inline-flex min-h-12 items-center font-semibold underline">
+              Consultar mapa público de imóveis
+            </a>
+            <a
+              href="/escritores-do-futuro/dados/imoveis-municipais.geojson"
+              download="imoveis-municipais.geojson"
+              class="inline-flex min-h-12 items-center font-semibold underline"
+            >
+              Baixar GeoJSON municipal
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <h3 class="mt-10 text-xl font-bold text-text-primary">
+        Todas as edições web dos anexos ({orderedDocuments.length} arquivos DOCX)
+      </h3>
+      <p class="mt-2 max-w-3xl text-sm text-text-secondary">
+        Links estáticos em HTML: funcionam com JavaScript desativado. Os cadernos só precisam entrar conforme os instrumentos escolhidos.
+      </p>
+
+      <ul role="list" class="mt-5 divide-y divide-border border-y border-border">
+        {
+          orderedDocuments.map((document) => (
+            <li class="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+              <div class="min-w-0">
+                <p class="font-semibold text-text-primary">
+                  {KIND_LABEL[document.kind] ?? "Documento do programa"}
+                  {document.required ? " · obrigatório no pacote" : ""}
+                </p>
+                <p class="break-all text-sm text-text-secondary">{document.name}</p>
+              </div>
+              <a
+                href={document.publicPath}
+                download={document.name}
+                class="inline-flex min-h-12 shrink-0 items-center font-semibold underline"
+              >
+                Baixar DOCX
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </section>
+</PublicLayout>
