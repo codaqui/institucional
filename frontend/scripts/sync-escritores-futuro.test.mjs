@@ -1,0 +1,475 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import Docxtemplater from "docxtemplater";
+import PizZip from "pizzip";
+import { afterEach, describe, expect, it, test } from "vitest";
+
+import {
+  buildAnexoIModel,
+  compileAnexoITemplate,
+} from "./lib/escritores-docx.mjs";
+import { syncEscritoresFuturo } from "./sync-escritores-futuro.mjs";
+
+const frontendDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const rootDir = resolve(frontendDir, "..");
+const sourceDir = join(rootDir, "escritores-do-futuro");
+
+const ANEXO_I = "02_anexo_I_rascunho_da_ideia.docx";
+const ANEXO_II = "03_anexo_II_procedimentos_e_exigencias_legais.docx";
+const REGRAS_COMUNS = "anexo_III_regras_comuns.docx";
+const ANEXO_I_PATH = join(sourceDir, ANEXO_I);
+const WEB_EDITION_NAMES = [
+  "02_anexo_I_rascunho_da_ideia.docx",
+  "03_anexo_II_procedimentos_e_exigencias_legais.docx",
+  "anexo_III_regras_comuns.docx",
+];
+const MANDATORY_NAMES = [
+  "anexo_III_regras_comuns.docx",
+  "anexo_III_caderno_documentos_01_a_05_e_07.docx",
+  "anexo_III_caderno_documento_06.docx",
+];
+const OSM_MAP_URL = "https://codaqui.dev/escritores-do-futuro/mapa/";
+const MY_MAPS_URL =
+  "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing";
+
+/** @type {string[]} */
+const tempDirs = [];
+
+function makeTempDir(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length) rmSync(tempDirs.pop(), { recursive: true, force: true });
+});
+
+function sha256(input) {
+  return createHash("sha256").update(input).digest("hex");
+}
+
+function publicDocumentPath(targetFrontendDir, name) {
+  return join(targetFrontendDir, "public", "escritores-do-futuro", "anexos", name);
+}
+
+function templatePublicPath(targetFrontendDir) {
+  return join(
+    targetFrontendDir,
+    "public",
+    "escritores-do-futuro",
+    "modelos",
+    "anexo_I_modelo.docx",
+  );
+}
+
+function toDocxBuffer(docxOrPath) {
+  return typeof docxOrPath === "string" ? readFileSync(docxOrPath) : docxOrPath;
+}
+
+function readZipEntryText(docxOrPath, entry) {
+  const zip = new PizZip(toDocxBuffer(docxOrPath));
+  const file = zip.file(entry);
+  return file ? file.asText() : "";
+}
+
+function countUniquePlaceholders(docxOrPath) {
+  const xml = readZipEntryText(docxOrPath, "word/document.xml");
+  const matches = xml.match(/\[\[q\d+\]\]/g) || [];
+  return new Set(matches).size;
+}
+
+function hasPlaceholder(docxOrPath, questionNumber) {
+  const xml = readZipEntryText(docxOrPath, "word/document.xml");
+  return xml.includes(`[[q${questionNumber}]]`);
+}
+
+function containsGoogleMaps(docxOrPath) {
+  const zip = new PizZip(toDocxBuffer(docxOrPath));
+  for (const name of Object.keys(zip.files)) {
+    if (name.endsWith("/") || (!name.endsWith(".xml") && !name.endsWith(".rels"))) continue;
+    const content = zip.file(name).asText();
+    if (/google\.com\/maps|mymaps\.google|maps\.google\.|mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4/i.test(content)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function containsText(docxOrPath, text) {
+  const escaped = text.replace(/&/g, "&amp;");
+  const xml = readZipEntryText(docxOrPath, "word/document.xml");
+  return xml.includes(text) || xml.includes(escaped);
+}
+
+function readAllDocumentText(docxOrPath) {
+  const xml = readZipEntryText(docxOrPath, "word/document.xml");
+  return xml
+    .replace(/<w:tab\s*\/>/g, "\t")
+    .replace(/<w:br\s*\/>/g, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&");
+}
+
+function replaceDocxEntry(docxBuffer, entryName, transform) {
+  const zip = new PizZip(docxBuffer);
+  const entry = zip.file(entryName);
+  assert.ok(entry, `entrada ${entryName} deve existir no DOCX`);
+  zip.file(entryName, transform(entry.asText()), { date: entry.date });
+  return zip.generate({ type: "nodebuffer", compression: "DEFLATE" });
+}
+
+function stripUnderscoreLinesAfter(xml, questionNumber) {
+  const pRegex = /<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g;
+  const paragraphs = [];
+  let match;
+  while ((match = pRegex.exec(xml)) !== null) {
+    paragraphs.push({ start: match.index, end: match.index + match[0].length, raw: match[0] });
+  }
+  const qIndex = paragraphs.findIndex(
+    (p) =>
+      p.raw.includes(`Pergunta ${questionNumber}`) ||
+      (p.raw.includes("Pergunta") && p.raw.includes(`>${questionNumber}<`)),
+  );
+  assert.ok(qIndex >= 0, `Pergunta ${questionNumber} localizada na fixture`);
+  let removeStart = paragraphs[qIndex].end;
+  let removeEnd = removeStart;
+  let cursor = paragraphs[qIndex].end;
+  while (cursor < xml.length) {
+    const next = paragraphs.find((p) => p.start === cursor);
+    if (!next) break;
+    const text = next.raw.replace(/<[^>]+>/g, "").trim();
+    if (!/^_{5,}$/.test(text)) break;
+    removeEnd = next.end;
+    cursor = next.end;
+  }
+  assert.ok(removeEnd > removeStart, `espaços de resposta da pergunta ${questionNumber} removidos`);
+  return xml.slice(0, removeStart) + xml.slice(removeEnd);
+}
+
+function makeSourceFixture(mutate) {
+  const fixtureRoot = makeTempDir("escritores-fixture-");
+  const fixtureSource = join(fixtureRoot, "escritores-do-futuro");
+  cpSync(sourceDir, fixtureSource, { recursive: true });
+  if (mutate) mutate(fixtureSource);
+  return {
+    rootDir: fixtureRoot,
+    frontendDir: join(fixtureRoot, "frontend"),
+  };
+}
+
+function syncWithFixtureSemMapa() {
+  const fixture = makeSourceFixture((dir) => {
+    const anexoIIPath = join(dir, "03_anexo_II_procedimentos_e_exigencias_legais.docx");
+    const patchedWithoutTarget = replaceDocxEntry(
+      readFileSync(anexoIIPath),
+      "word/_rels/document.xml.rels",
+      (rels) => rels.replaceAll(MY_MAPS_URL.replace(/&/g, "&amp;"), "https://example.com/outro-mapa"),
+    );
+    writeFileSync(anexoIIPath, patchedWithoutTarget);
+  });
+  return syncEscritoresFuturo(fixture);
+}
+
+describe("compileAnexoITemplate", () => {
+  test("preserva a fonte, cria 105 placeholders e mantém 993–999 em branco", () => {
+    const before = sha256(readFileSync(ANEXO_I_PATH));
+    const template = compileAnexoITemplate(readFileSync(ANEXO_I_PATH));
+    assert.equal(sha256(readFileSync(ANEXO_I_PATH)), before);
+    assert.equal(countUniquePlaceholders(template), 105);
+    assert.equal(hasPlaceholder(template, 993), false);
+  });
+
+  test("insere cada delimitador q1–q105 exatamente uma vez no primeiro espaço de resposta", () => {
+    const source = readFileSync(ANEXO_I_PATH);
+    const template = compileAnexoITemplate(source);
+    const xml = readZipEntryText(template, "word/document.xml");
+    const allTags = xml.match(/\[\[q\d+\]\]/g) || [];
+    expect(allTags).toHaveLength(105);
+
+    for (let n = 1; n <= 105; n++) {
+      expect(allTags.filter((tag) => tag === `[[q${n}]]`)).toHaveLength(1);
+    }
+    for (let n = 993; n <= 999; n++) {
+      expect(hasPlaceholder(template, n)).toBe(false);
+      expect(readAllDocumentText(template)).toContain(`Pergunta ${n}.`);
+    }
+
+    const text = readAllDocumentText(template);
+    expect(text).toContain("Pergunta 72. Dê um nome à sua ideia.");
+    expect(text).toContain("Instruções para uma ferramenta");
+
+    // Cada delimitador deve aparecer depois do enunciado correspondente e antes do próximo.
+    const positions = [];
+    for (let n = 1; n <= 105; n++) {
+      const tagIndex = xml.indexOf(`[[q${n}]]`);
+      expect(tagIndex).toBeGreaterThan(-1);
+      positions.push(tagIndex);
+    }
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  });
+
+  test("é determinístico e compatível com Docxtemplater sem corromper XML, Unicode ou quebras", () => {
+    const source = readFileSync(ANEXO_I_PATH);
+    const sourceHashBefore = sha256(source);
+    const first = compileAnexoITemplate(source);
+    const second = compileAnexoITemplate(source);
+    expect(sha256(source)).toBe(sourceHashBefore);
+    expect(sha256(first)).toBe(sha256(second));
+
+    const zip = new PizZip(first);
+    const doc = new Docxtemplater(zip, {
+      delimiters: { start: "[[", end: "]]" },
+      linebreaks: true,
+    });
+    const data = {};
+    for (let n = 1; n <= 105; n++) data[`q${n}`] = "";
+    data.q73 = "Leitura & cultura <bairro>\nLinha 2 😀";
+    doc.render(data);
+    const rendered = doc.getZip().generate({ type: "nodebuffer", compression: "DEFLATE" });
+    const text = readAllDocumentText(rendered);
+    expect(text).toContain("Leitura & cultura <bairro>\nLinha 2 😀");
+    expect(text).toContain("Pergunta 999.");
+    expect(text).toContain("Instruções para uma ferramenta");
+    expect(text).not.toContain("[[q");
+  });
+
+  test("falha em DOCX inválido ou pergunta sem espaço de resposta", () => {
+    expect(() => compileAnexoITemplate(Buffer.from("não é zip"))).toThrow(/DOCX/i);
+    const withoutSpace = replaceDocxEntry(
+      readFileSync(ANEXO_I_PATH),
+      "word/document.xml",
+      (xml) => stripUnderscoreLinesAfter(xml, 73),
+    );
+    expect(() => compileAnexoITemplate(withoutSpace)).toThrow(/resposta/i);
+  });
+});
+
+describe("buildAnexoIModel", () => {
+  it("extrai 999 perguntas no mapa, 46 instrumentos com cadernos e o hash da fonte", () => {
+    const source = readFileSync(ANEXO_I_PATH);
+    const model = buildAnexoIModel(source);
+
+    expect(Object.keys(model.questions)).toHaveLength(999);
+    expect(model.questions[1].number).toBe(1);
+    expect(model.questions[72].prompt).toContain("Dê um nome");
+    expect(model.questions[73].prompt).toContain("Que problema");
+    expect(model.questions[993].prompt.length).toBeGreaterThan(0);
+    expect(model.questions[999].prompt).toContain("PDF");
+    expect(model.questions[106].inAnexoI).toBe(false);
+    expect(model.questions[992].inAnexoI).toBe(false);
+
+    expect(model.instruments).toHaveLength(46);
+    expect(new Set(model.instruments.map((item) => item.id)).size).toBe(46);
+    expect(new Set(model.instruments.map((item) => item.questionNumber)).size).toBe(46);
+    for (const item of model.instruments) {
+      expect(typeof item.id).toBe("string");
+      expect(item.id.length).toBeGreaterThan(0);
+      expect(Number.isInteger(item.questionNumber)).toBe(true);
+      expect(item.title.length).toBeGreaterThan(0);
+      expect(item.prompt.length).toBeGreaterThan(0);
+      expect(item.caderno).toMatch(/^anexo_III_caderno.*\.docx$/);
+      expect(existsSync(join(sourceDir, item.caderno))).toBe(true);
+    }
+
+    const subvencao = model.instruments.find((item) => item.questionNumber === 7);
+    expect(subvencao.title).toBe("Subvenção econômica");
+    expect(subvencao.caderno).toBe("anexo_III_caderno_documentos_14_a_17.docx");
+    expect(model.sourceSha256).toBe(sha256(source));
+    expect("documents" in model).toBe(false);
+    expect("sourceVersion" in model).toBe(false);
+  });
+
+  it("rejeita DOCX sem uma das perguntas obrigatórias do Anexo I", () => {
+    const broken = replaceDocxEntry(readFileSync(ANEXO_I_PATH), "word/document.xml", (xml) => {
+      const pRegex = /<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g;
+      return xml.replace(pRegex, (p) =>
+        p.includes(">Pergunta 999") || (p.includes("Pergunta") && p.includes(">999<")) ? "" : p,
+      );
+    });
+    expect(() => buildAnexoIModel(broken)).toThrow(/999|Pergunta/i);
+  });
+});
+
+describe("syncEscritoresFuturo", () => {
+  it("edições web substituem My Maps inclusive no relacionamento do hyperlink", () => {
+    const beforeHashes = new Map(
+      readdirSync(sourceDir).map((name) => [name, sha256(readFileSync(join(sourceDir, name)))]),
+    );
+    const tempFrontend = makeTempDir("escritores-public-");
+    const result = syncEscritoresFuturo({ rootDir, frontendDir: tempFrontend });
+
+    for (const name of [ANEXO_I, ANEXO_II, REGRAS_COMUNS]) {
+      const output = publicDocumentPath(tempFrontend, name);
+      assert.equal(existsSync(output), true);
+      assert.equal(containsGoogleMaps(output), false);
+      assert.equal(containsText(output, OSM_MAP_URL), true);
+      const rels = readZipEntryText(output, "word/_rels/document.xml.rels");
+      expect(rels).toContain(`Target="${OSM_MAP_URL}"`);
+      expect(rels).not.toMatch(/google\.com\/maps/i);
+    }
+
+    for (const [name, hash] of beforeHashes) {
+      expect(sha256(readFileSync(join(sourceDir, name)))).toBe(hash);
+    }
+
+    expect(result.documentCount).toBeGreaterThan(0);
+    expect(existsSync(result.modelPath)).toBe(true);
+    expect(result.modelPath).toBe(
+      join(tempFrontend, "src", "data", "escritores-futuro", "anexo-i.generated.json"),
+    );
+  });
+
+  it("mantém nomes originais, três documentos obrigatórios, cadernos intactos e hashes fiéis", () => {
+    const tempFrontend = makeTempDir("escritores-manifest-");
+    const { modelPath, documentCount } = syncEscritoresFuturo({ rootDir, frontendDir: tempFrontend });
+    const model = JSON.parse(readFileSync(modelPath, "utf8"));
+
+    expect(Object.keys(model.questions)).toHaveLength(999);
+    expect(model.instruments).toHaveLength(46);
+    expect(model.documents).toHaveLength(documentCount);
+    expect(model.sourceSha256).toBe(sha256(readFileSync(ANEXO_I_PATH)));
+    expect(model.sourceVersion).toMatch(/^[0-9a-f]{64}$/);
+
+    const required = model.documents.filter((doc) => doc.required);
+    expect(required.map((doc) => doc.name).sort()).toEqual([...MANDATORY_NAMES].sort());
+
+    const cadernoNamesOnDisk = readdirSync(sourceDir).filter((name) =>
+      /^anexo_III_caderno.*\.docx$/.test(name),
+    );
+    expect(cadernoNamesOnDisk.length).toBe(29);
+    const anexosDir = join(tempFrontend, "public", "escritores-do-futuro", "anexos");
+    const generatedNames = readdirSync(anexosDir).sort();
+    expect(generatedNames).toEqual(
+      [...WEB_EDITION_NAMES, ...cadernoNamesOnDisk].sort(),
+    );
+
+    for (const doc of model.documents) {
+      const publicPath = publicDocumentPath(tempFrontend, doc.name);
+      const sourcePath = join(sourceDir, doc.name);
+      expect(doc.path).toBe(`/escritores-do-futuro/anexos/${doc.name}`);
+      expect(publicPath).toBe(join(tempFrontend, "public", doc.path));
+      expect(doc.sourceSha256).toBe(sha256(readFileSync(sourcePath)));
+      expect(doc.sha256).toBe(sha256(readFileSync(publicPath)));
+      if (doc.kind === "caderno") {
+        expect(readFileSync(publicPath).equals(readFileSync(sourcePath))).toBe(true);
+      }
+    }
+
+    const modeloPath = templatePublicPath(tempFrontend);
+    expect(existsSync(modeloPath)).toBe(true);
+    const modelo = readFileSync(modeloPath);
+    expect(countUniquePlaceholders(modelo)).toBe(105);
+    expect(hasPlaceholder(modelo, 993)).toBe(false);
+    expect(containsGoogleMaps(modelo)).toBe(false);
+    expect(containsText(modelo, OSM_MAP_URL)).toBe(true);
+  });
+
+  it("é idempotente e calcula sourceVersion agregada das fontes", () => {
+    const tempFrontend = makeTempDir("escritores-idempotent-");
+    const first = syncEscritoresFuturo({ rootDir, frontendDir: tempFrontend });
+    const firstJson = readFileSync(first.modelPath, "utf8");
+    const firstModel = JSON.parse(firstJson);
+    const firstDocHashes = firstModel.documents.map((doc) =>
+      sha256(readFileSync(publicDocumentPath(tempFrontend, doc.name))),
+    );
+
+    const second = syncEscritoresFuturo({ rootDir, frontendDir: tempFrontend });
+    expect(readFileSync(second.modelPath, "utf8")).toBe(firstJson);
+    expect(
+      firstModel.documents.map((doc) =>
+        sha256(readFileSync(publicDocumentPath(tempFrontend, doc.name))),
+      ),
+    ).toEqual(firstDocHashes);
+    expect(second.documentCount).toBe(first.documentCount);
+
+    const fixture = makeSourceFixture((dir) => {
+      const target = join(dir, "anexo_III_caderno_documento_10.docx");
+      const updated = replaceDocxEntry(
+        readFileSync(target),
+        "docProps/core.xml",
+        (xml) => xml.replace("<", "<!-- versão alterada --><"),
+      );
+      writeFileSync(target, updated);
+    });
+    const fixtureResult = syncEscritoresFuturo(fixture);
+    const fixtureModel = JSON.parse(readFileSync(fixtureResult.modelPath, "utf8"));
+    expect(fixtureModel.sourceVersion).not.toBe(firstModel.sourceVersion);
+    expect(fixtureModel.sourceSha256).toBe(firstModel.sourceSha256);
+  });
+
+  test("patch ausente, DOCX inválido ou pergunta sem espaço interrompe o build", () => {
+    assert.throws(() => syncWithFixtureSemMapa(), /patch|mapa|resposta/i);
+
+    const badZip = makeSourceFixture((dir) => {
+      writeFileSync(join(dir, "03_anexo_II_procedimentos_e_exigencias_legais.docx"), Buffer.from("corrompido"));
+    });
+    assert.throws(() => syncEscritoresFuturo(badZip), /patch|mapa|resposta|DOCX|inválid/i);
+
+    const noSpace = makeSourceFixture((dir) => {
+      const anexoIPath = join(dir, "02_anexo_I_rascunho_da_ideia.docx");
+      writeFileSync(
+        anexoIPath,
+        replaceDocxEntry(readFileSync(anexoIPath), "word/document.xml", (xml) =>
+          stripUnderscoreLinesAfter(xml, 75),
+        ),
+      );
+    });
+    assert.throws(() => syncEscritoresFuturo(noSpace), /patch|mapa|resposta/i);
+
+    const missingCaderno = makeSourceFixture((dir) => {
+      rmSync(join(dir, "anexo_III_caderno_documento_31.docx"));
+    });
+    assert.throws(() => syncEscritoresFuturo(missingCaderno), /caderno|ausente/i);
+
+    for (const name of WEB_EDITION_NAMES) {
+      const missingRelsPatch = makeSourceFixture((dir) => {
+        const file = join(dir, name);
+        writeFileSync(
+          file,
+          replaceDocxEntry(readFileSync(file), "word/_rels/document.xml.rels", (rels) =>
+            rels.replace(/https:\/\/www\.google\.com\/maps\/d\/edit\?[^"]+/, OSM_MAP_URL),
+          ),
+        );
+      });
+      assert.throws(
+        () => syncEscritoresFuturo(missingRelsPatch),
+        /patch|mapa|resposta/i,
+        `deve falhar quando o patch de mapa falta no rels de ${name}`,
+      );
+    }
+  });
+
+  it("falha sem deixar saídas parciais quando a fonte está inválida", () => {
+    const fixture = makeSourceFixture((dir) => {
+      const target = join(dir, REGRAS_COMUNS);
+      writeFileSync(target, Buffer.from("arquivo quebrado"));
+    });
+    expect(() => syncEscritoresFuturo(fixture)).toThrow();
+    expect(existsSync(join(fixture.frontendDir, "public", "escritores-do-futuro", "anexos"))).toBe(false);
+    expect(existsSync(templatePublicPath(fixture.frontendDir))).toBe(false);
+  });
+
+  it("está integrado ao sync:content (predev/prebuild) do frontend", () => {
+    const pkg = JSON.parse(readFileSync(join(frontendDir, "package.json"), "utf8"));
+    expect(pkg.scripts["sync:content"].endsWith("node scripts/sync-escritores-futuro.mjs")).toBe(true);
+    expect(pkg.scripts.predev).toContain("sync:content");
+    expect(pkg.scripts.prebuild).toContain("sync:content");
+  });
+});
