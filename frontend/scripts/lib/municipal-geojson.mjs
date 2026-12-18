@@ -7,7 +7,10 @@ import {
   createEmptyMunicipalDataset,
   normalizeMunicipalDataset,
   parseSourceCrs,
+  toPublicMunicipalGeoJson,
 } from "../../src/lib/escritores-futuro/geojson.ts";
+
+export { toPublicMunicipalGeoJson } from "../../src/lib/escritores-futuro/geojson.ts";
 
 proj4.defs(
   "EPSG:4674",
@@ -229,7 +232,7 @@ export function prepareMunicipalDataset({
       hasOfficialSource: false,
       inputPath: resolvedInputPath,
       generatedJson: `${JSON.stringify(dataset, null, 2)}\n`,
-      publicGeojson: `${JSON.stringify({ type: "FeatureCollection", features: [] }, null, 2)}\n`,
+      publicGeojson: `${JSON.stringify(toPublicMunicipalGeoJson(dataset), null, 2)}\n`,
     };
   }
 
@@ -240,11 +243,7 @@ export function prepareMunicipalDataset({
     hasOfficialSource: true,
     inputPath: resolvedInputPath,
     generatedJson: `${JSON.stringify(dataset, null, 2)}\n`,
-    publicGeojson: `${JSON.stringify(
-      { type: "FeatureCollection", features: dataset.features },
-      null,
-      2,
-    )}\n`,
+    publicGeojson: `${JSON.stringify(toPublicMunicipalGeoJson(dataset), null, 2)}\n`,
   };
 }
 

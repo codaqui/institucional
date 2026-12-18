@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import MunicipalMap from "./MunicipalMap";
+import MunicipalMap, { MunicipalMap as NamedMunicipalMap } from "./MunicipalMap";
+import { UNPUBLISHED_DATA_NOTICE } from "../../../lib/escritores-futuro/geojson";
 import type { MunicipalFeature } from "../../../lib/escritores-futuro/geojson";
+import { createCodaquiTheme } from "../../../lib/mui-theme";
 import { renderWithMui } from "../../../test/render-mui";
 
 type FakeLayer = {
@@ -14,6 +16,10 @@ type FakeLayer = {
   options?: Record<string, unknown>;
   handlers: Record<string, (event?: unknown) => void>;
   popups: HTMLElement[];
+  popupContent?: HTMLElement | null;
+  popupOpen?: boolean;
+  children?: FakeLayer[];
+  removed?: boolean;
   styles: Record<string, unknown>[];
   addTo: (map: FakeMap) => FakeLayer;
   on: (event: string, handler: (event?: unknown) => void) => FakeLayer;
@@ -26,6 +32,7 @@ type FakeMap = {
   container: HTMLElement;
   options: Record<string, unknown>;
   layers: Set<unknown>;
+  openPopupLayer: FakeLayer | null;
   removed: boolean;
   addLayer: (layer: unknown) => void;
   removeLayer: (layer: unknown) => void;
@@ -67,6 +74,9 @@ function createFakeLayer(kind: string): FakeLayer {
     kind,
     handlers: {},
     popups: [],
+    popupContent: null,
+    popupOpen: false,
+    removed: false,
     styles: [],
     addTo(map) {
       map.addLayer(layer);
@@ -77,21 +87,25 @@ function createFakeLayer(kind: string): FakeLayer {
       return layer;
     },
     bindPopup(content) {
-      if (content instanceof HTMLElement) {
-        layer.popups.push(content);
-      } else {
-        const div = document.createElement("div");
-        div.innerHTML = String(content);
-        layer.popups.push(div);
-      }
+      const el =
+        content instanceof HTMLElement ? content : document.createElement("div");
+      if (!(content instanceof HTMLElement)) el.innerHTML = String(content);
+      layer.popupContent = el;
+      layer.popups = [el];
       return layer;
     },
     setStyle(style) {
       layer.styles.push(style);
+      layer.options = { ...(layer.options ?? {}), ...style };
       return layer;
     },
     remove() {
-      for (const map of leafletCalls.maps) map.removeLayer(layer);
+      layer.removed = true;
+      layer.popupOpen = false;
+      for (const map of leafletCalls.maps) {
+        if (map.openPopupLayer === layer) map.openPopupLayer = null;
+        map.removeLayer(layer);
+      }
     },
   };
   return layer;
@@ -104,18 +118,24 @@ function createFakeLeaflet() {
         container,
         options,
         layers: new Set(),
+        openPopupLayer: null,
         removed: false,
         addLayer(layer) {
           map.layers.add(layer);
         },
         removeLayer(layer) {
           map.layers.delete(layer);
+          if (map.openPopupLayer === layer) {
+            (layer as FakeLayer).popupOpen = false;
+            map.openPopupLayer = null;
+          }
         },
         setView: vi.fn(() => map),
         fitBounds: vi.fn(() => map),
         remove: vi.fn(() => {
           map.removed = true;
           map.layers.clear();
+          map.openPopupLayer = null;
           map.container.innerHTML = "";
           map.container.classList.remove("leaflet-container");
         }),
@@ -131,7 +151,7 @@ function createFakeLeaflet() {
     circleMarker(latlng: [number, number], options: Record<string, unknown> = {}) {
       const layer = createFakeLayer("circleMarker");
       layer.latlng = latlng;
-      layer.options = options;
+      layer.options = { ...options };
       leafletCalls.circleMarkers.push(layer);
       return layer;
     },
@@ -167,6 +187,11 @@ function createFakeLeaflet() {
         for (const child of group.children) child.addTo(map);
         return group;
       };
+      group.remove = () => {
+        group.removed = true;
+        for (const child of group.children) child.remove();
+        for (const map of leafletCalls.maps) map.removeLayer(group);
+      };
       (group as unknown as { getBounds: () => { isValid: () => boolean } }).getBounds = () => ({
         isValid: () => group.children.length > 0,
       });
@@ -174,6 +199,19 @@ function createFakeLeaflet() {
       return group;
     },
   };
+}
+
+function simulateMapLayerClick(map: FakeMap, layer: FakeLayer) {
+  act(() => {
+    if (layer.popupContent) {
+      if (map.openPopupLayer && map.openPopupLayer !== layer) {
+        map.openPopupLayer.popupOpen = false;
+      }
+      map.openPopupLayer = layer;
+      layer.popupOpen = true;
+    }
+    layer.handlers.click?.();
+  });
 }
 
 const imovel: MunicipalFeature = {
@@ -226,6 +264,7 @@ const segundoImovel: MunicipalFeature = {
 };
 
 afterEach(() => {
+  delete document.documentElement.dataset.theme;
   vi.restoreAllMocks();
 });
 
@@ -501,5 +540,181 @@ describe("MunicipalMap", () => {
     await user.click(screen.getByRole("button", { name: /selecionar.*matrícula/i }));
     expect(firstSelect).not.toHaveBeenCalled();
     expect(secondSelect).toHaveBeenCalledWith(imovel.id);
+  });
+
+  it("mantém o popup aberto e o viewport ao selecionar no mapa ou na lista", async () => {
+    const user = userEvent.setup();
+    renderWithMui(<MunicipalMap features={[imovel, segundoImovel]} />);
+    await waitFor(() => expect(leafletCalls.geoJsonGroups.length).toBeGreaterThan(0));
+
+    const map = leafletCalls.maps[0];
+    const initialGroup = leafletCalls.geoJsonGroups.at(-1)!.group;
+    const firstLayer = initialGroup.children![0];
+
+    const fitCallsAfterLoad = map.fitBounds.mock.calls.length;
+    const setViewCallsAfterLoad = map.setView.mock.calls.length;
+
+    simulateMapLayerClick(map, firstLayer);
+    expect(firstLayer.popupOpen).toBe(true);
+    expect(map.openPopupLayer).toBe(firstLayer);
+    expect(
+      screen.getByRole("button", { name: /selecionar.*matrícula.*12345/i }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    expect(initialGroup.removed).not.toBe(true);
+    expect(firstLayer.removed).not.toBe(true);
+    expect(firstLayer.popupOpen).toBe(true);
+    expect(map.openPopupLayer).toBe(firstLayer);
+    expect(map.fitBounds.mock.calls.length).toBe(fitCallsAfterLoad);
+    expect(map.setView.mock.calls.length).toBe(setViewCallsAfterLoad);
+
+    await user.click(
+      screen.getByRole("button", { name: /selecionar.*matrícula.*67890/i }),
+    );
+    expect(
+      screen.getByRole("button", { name: /selecionar.*matrícula.*67890/i }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    expect(leafletCalls.geoJsonGroups.at(-1)!.group).toBe(initialGroup);
+    expect(initialGroup.removed).not.toBe(true);
+    expect(firstLayer.removed).not.toBe(true);
+    expect(firstLayer.popupOpen).toBe(true);
+    expect(map.openPopupLayer).toBe(firstLayer);
+    expect(map.fitBounds.mock.calls.length).toBe(fitCallsAfterLoad);
+    expect(map.setView.mock.calls.length).toBe(setViewCallsAfterLoad);
+    expect(firstLayer.styles.length).toBeGreaterThan(1);
+  });
+
+  it("atualiza camadas na busca sem resetar o viewport a cada tecla e permite ajuste explícito", async () => {
+    const user = userEvent.setup();
+    renderWithMui(<MunicipalMap features={[imovel, segundoImovel]} />);
+    await waitFor(() => expect(leafletCalls.geoJsonGroups.length).toBeGreaterThan(0));
+    await waitFor(() => expect(leafletCalls.maps[0].fitBounds.mock.calls.length).toBeGreaterThan(0));
+
+    const map = leafletCalls.maps[0];
+    const fitAfterLoad = map.fitBounds.mock.calls.length;
+    const setViewAfterLoad = map.setView.mock.calls.length;
+
+    const search = screen.getByLabelText(/pesquisar imóveis/i);
+    await user.type(search, "67890");
+
+    const lastGroup = leafletCalls.geoJsonGroups.at(-1)!.group;
+    expect((lastGroup.children ?? []).map((child) => child.feature?.id)).toEqual([
+      segundoImovel.id,
+    ]);
+    expect(map.fitBounds.mock.calls.length).toBe(fitAfterLoad);
+    expect(map.setView.mock.calls.length).toBe(setViewAfterLoad);
+
+    await user.click(screen.getByRole("button", { name: /enquadrar.*no mapa/i }));
+    expect(map.fitBounds.mock.calls.length).toBeGreaterThan(fitAfterLoad);
+  });
+
+  it("distingue base publicada sem imóveis de base ainda não publicada", () => {
+    const { rerender } = renderWithMui(
+      <MunicipalMap
+        features={[]}
+        status="unpublished"
+        notice={UNPUBLISHED_DATA_NOTICE}
+        updatedAt={null}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Dados oficiais de imóveis ainda não publicados",
+    );
+
+    rerender(
+      <MunicipalMap
+        features={[]}
+        status="published"
+        notice="Dados oficiais de imóveis publicados a partir da base municipal"
+        updatedAt="2026-12-14"
+      />,
+    );
+    expect(screen.queryByText(/ainda não publicados/i)).toBeNull();
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Dados oficiais de imóveis publicados a partir da base municipal");
+    expect(alert).toHaveTextContent(/publicada/i);
+  });
+
+  function currentMarkerColor(layer: FakeLayer): unknown {
+    return layer.styles.at(-1)?.color ?? layer.options?.color;
+  }
+
+  function matchedTextColors(el: HTMLElement): string[] {
+    const colors: string[] = [];
+    const visit = (rules: CSSRuleList) => {
+      for (const rule of Array.from(rules)) {
+        if ("selectorText" in rule && typeof rule.selectorText === "string") {
+          const styleRule = rule as CSSStyleRule;
+          if (styleRule.style?.color && el.matches(rule.selectorText)) {
+            colors.push(styleRule.style.color.toLowerCase());
+          }
+        }
+        if ("cssRules" in rule) {
+          visit((rule as CSSGroupingRule).cssRules);
+        }
+      }
+    };
+    for (const sheet of Array.from(document.styleSheets)) {
+      try {
+        if (sheet.cssRules) visit(sheet.cssRules);
+      } catch {
+        // folhas externas sem acesso não contêm CSS local do Emotion
+      }
+    }
+    return colors;
+  }
+
+  it("aplica tema Codaqui e dark mode ao renderizar sem renderWithMui (export default)", async () => {
+    document.documentElement.dataset.theme = "dark";
+    render(<MunicipalMap features={[imovel]} />);
+
+    const darkTheme = createCodaquiTheme("dark");
+    await waitFor(() => expect(leafletCalls.circleMarkers.length).toBeGreaterThan(0));
+    const marker = leafletCalls.circleMarkers[0];
+    await waitFor(() =>
+      expect(currentMarkerColor(marker)).toBe(darkTheme.palette.primary.main),
+    );
+
+    await waitFor(() => {
+      const updatedParagraph = screen.getAllByText(/Data da última atualização geral/)[0];
+      const colors = matchedTextColors(updatedParagraph);
+      expect(colors.some((c) => c === "#c9bfd1" || c === "rgb(201, 191, 209)")).toBe(true);
+      expect(colors.some((c) => c === "#696169" || c === "rgb(105, 97, 105)")).toBe(false);
+    });
+  });
+
+  it("responde a troca light → dark via MutationObserver sem recriar camadas (named export sem wrapper)", async () => {
+    expect(NamedMunicipalMap).toBe(MunicipalMap);
+    document.documentElement.dataset.theme = "light";
+    render(<NamedMunicipalMap features={[imovel]} />);
+
+    await waitFor(() => expect(leafletCalls.circleMarkers.length).toBeGreaterThan(0));
+    const lightTheme = createCodaquiTheme("light");
+    const darkTheme = createCodaquiTheme("dark");
+    const marker = leafletCalls.circleMarkers[0];
+    await waitFor(() =>
+      expect(currentMarkerColor(marker)).toBe(lightTheme.palette.primary.main),
+    );
+
+    const updatedParagraph = screen.getAllByText(/Data da última atualização geral/)[0];
+    expect(matchedTextColors(updatedParagraph).some((c) => c === "#696169" || c === "rgb(105, 97, 105)")).toBe(true);
+
+    const groupBeforeThemeChange = leafletCalls.geoJsonGroups.at(-1)!.group;
+    await act(async () => {
+      document.documentElement.dataset.theme = "dark";
+    });
+
+    await waitFor(() =>
+      expect(currentMarkerColor(marker)).toBe(darkTheme.palette.primary.main),
+    );
+    expect(groupBeforeThemeChange.removed).not.toBe(true);
+    expect(leafletCalls.geoJsonGroups.at(-1)!.group).toBe(groupBeforeThemeChange);
+
+    await waitFor(() => {
+      const colors = matchedTextColors(updatedParagraph);
+      expect(colors.some((c) => c === "#c9bfd1" || c === "rgb(201, 191, 209)")).toBe(true);
+      expect(colors.some((c) => c === "#696169" || c === "rgb(105, 97, 105)")).toBe(false);
+    });
   });
 });

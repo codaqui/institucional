@@ -11,16 +11,26 @@ import {
   useTheme,
 } from "@mui/material";
 import type { FeatureCollection } from "geojson";
-import type { Map as LeafletMap } from "leaflet";
+import type { Map as LeafletMap, GeoJSON as LeafletGeoJSON } from "leaflet";
 import "leaflet/dist/leaflet.css";
 
-import type { MunicipalFeature } from "../../../lib/escritores-futuro/geojson";
+import MuiIslandProvider from "../MuiIslandProvider";
+import {
+  PUBLISHED_DATA_NOTICE,
+  UNPUBLISHED_DATA_NOTICE,
+} from "../../../lib/escritores-futuro/geojson";
+import type {
+  MunicipalDatasetStatus,
+  MunicipalFeature,
+} from "../../../lib/escritores-futuro/geojson";
 
 export interface MunicipalMapProps {
   features: MunicipalFeature[];
   updatedAt?: string | null;
   selectedId?: string | null;
   onSelect?: (featureId: string) => void;
+  status?: MunicipalDatasetStatus;
+  notice?: string | null;
 }
 
 export const MARINGA_MAP_CENTER: [number, number] = [-23.4253, -51.9386];
@@ -148,11 +158,28 @@ function buildPopupElement(feature: MunicipalFeature): HTMLElement {
   return root;
 }
 
-export function MunicipalMap({
+function vectorLayerStyle(
+  selected: boolean,
+  primaryColor: string,
+  selectedColor: string,
+): Record<string, unknown> {
+  return {
+    color: selected ? selectedColor : primaryColor,
+    fillColor: selected ? selectedColor : primaryColor,
+    weight: selected ? 4 : 2,
+    radius: selected ? 11 : 8,
+    opacity: 0.95,
+    fillOpacity: selected ? 0.5 : 0.35,
+  };
+}
+
+function MunicipalMapContent({
   features,
   updatedAt,
   selectedId,
   onSelect,
+  status,
+  notice,
 }: MunicipalMapProps) {
   const theme = useTheme();
   const mapTitleId = useId();
@@ -161,9 +188,15 @@ export function MunicipalMap({
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<LeafletMap | null>(null);
-  const layerGroupRef = useRef<{ remove: () => void } | null>(null);
+  const layerGroupRef = useRef<LeafletGeoJSON | null>(null);
+  const featureLayersRef = useRef<
+    Map<string, { setStyle: (style: Record<string, unknown>) => unknown }>
+  >(new Map());
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
+  const lastAutoFitFeaturesRef = useRef<MunicipalFeature[] | null>(null);
 
   const [mapLeaflet, setMapLeaflet] = useState<typeof import("leaflet") | null>(null);
   const [mapInstance, setMapInstance] = useState<LeafletMap | null>(null);
@@ -172,6 +205,17 @@ export function MunicipalMap({
   const [internalSelectedId, setInternalSelectedId] = useState<string | null>(null);
 
   const effectiveSelectedId = selectedId !== undefined ? selectedId : internalSelectedId;
+  const selectedIdRef = useRef<string | null>(effectiveSelectedId);
+  selectedIdRef.current = effectiveSelectedId;
+
+  const datasetStatus: MunicipalDatasetStatus =
+    status ?? (features.length === 0 ? "unpublished" : "published");
+  const noticeText =
+    typeof notice === "string" && notice.trim()
+      ? notice
+      : datasetStatus === "unpublished"
+        ? UNPUBLISHED_DATA_NOTICE
+        : PUBLISHED_DATA_NOTICE;
   const updatedAtText =
     typeof updatedAt === "string" && updatedAt.trim() ? updatedAt : "não informada";
 
@@ -257,8 +301,17 @@ export function MunicipalMap({
     }
 
     const byId = new Map(filteredFeatures.map((feature) => [feature.id, feature]));
+    const nextFeatureLayers = new Map<
+      string,
+      { setStyle: (style: Record<string, unknown>) => unknown }
+    >();
+    featureLayersRef.current = nextFeatureLayers;
+
+    const currentSelectedId = selectedIdRef.current;
+    const currentPrimary = themeRef.current.palette.primary.main;
+    const currentSelectedColor = themeRef.current.palette.info.main;
     const isSelectedFeature = (id: string) =>
-      effectiveSelectedId !== null && id === effectiveSelectedId;
+      currentSelectedId !== null && id === currentSelectedId;
 
     const leafletData = {
       type: "FeatureCollection",
@@ -273,29 +326,29 @@ export function MunicipalMap({
     const geoJsonLayer = mapLeaflet.geoJSON(leafletData, {
       pointToLayer: (geojsonFeature, latlng) => {
         const selected = isSelectedFeature(String(geojsonFeature.id ?? ""));
-        return mapLeaflet.circleMarker(latlng, {
-          radius: selected ? 11 : 8,
-          color: selected ? theme.palette.info.main : theme.palette.primary.main,
-          fillColor: selected ? theme.palette.info.main : theme.palette.primary.main,
-          weight: selected ? 3 : 2,
-          opacity: 0.95,
-          fillOpacity: selected ? 0.6 : 0.45,
-        });
+        return mapLeaflet.circleMarker(
+          latlng,
+          vectorLayerStyle(selected, currentPrimary, currentSelectedColor),
+        );
       },
-      style: (geojsonFeature) => {
-        const selected = isSelectedFeature(String(geojsonFeature?.id ?? ""));
-        return {
-          color: selected ? theme.palette.info.main : theme.palette.primary.main,
-          fillColor: selected ? theme.palette.info.main : theme.palette.primary.main,
-          weight: selected ? 4 : 2,
-          opacity: 0.95,
-          fillOpacity: selected ? 0.45 : 0.25,
-        };
-      },
+      style: (geojsonFeature) =>
+        vectorLayerStyle(
+          isSelectedFeature(String(geojsonFeature?.id ?? "")),
+          currentPrimary,
+          currentSelectedColor,
+        ),
       onEachFeature: (geojsonFeature, layer) => {
         const featureId = String(geojsonFeature.id);
         const original = byId.get(featureId);
         if (original) layer.bindPopup(buildPopupElement(original));
+        if ("setStyle" in layer && typeof layer.setStyle === "function") {
+          nextFeatureLayers.set(
+            featureId,
+            layer as unknown as {
+              setStyle: (style: Record<string, unknown>) => unknown;
+            },
+          );
+        }
         layer.on("click", () => {
           const current = byId.get(featureId);
           if (current) handleSelectRef.current(current.id);
@@ -306,13 +359,32 @@ export function MunicipalMap({
     geoJsonLayer.addTo(mapInstance);
     layerGroupRef.current = geoJsonLayer;
 
-    const bounds = geoJsonLayer.getBounds();
-    if (bounds && bounds.isValid()) {
-      mapInstance.fitBounds(bounds, { padding: [24, 24], maxZoom: 17 });
-    } else {
-      mapInstance.setView(MARINGA_MAP_CENTER, 13);
+    if (lastAutoFitFeaturesRef.current !== features) {
+      lastAutoFitFeaturesRef.current = features;
+      const bounds = geoJsonLayer.getBounds();
+      if (bounds && bounds.isValid()) {
+        mapInstance.fitBounds(bounds, { padding: [24, 24], maxZoom: 17 });
+      }
+    }
+  }, [mapLeaflet, mapInstance, filteredFeatures, features]);
+
+  useEffect(() => {
+    if (!mapLeaflet || !mapInstance) return;
+    const primaryColor = theme.palette.primary.main;
+    const selectedColor = theme.palette.info.main;
+    for (const [id, layer] of featureLayersRef.current) {
+      const selected = effectiveSelectedId !== null && id === effectiveSelectedId;
+      layer.setStyle(vectorLayerStyle(selected, primaryColor, selectedColor));
     }
   }, [mapLeaflet, mapInstance, filteredFeatures, effectiveSelectedId, theme]);
+
+  const handleFitVisibleFeatures = () => {
+    if (!mapInstance || !layerGroupRef.current) return;
+    const bounds = layerGroupRef.current.getBounds();
+    if (bounds && bounds.isValid()) {
+      mapInstance.fitBounds(bounds, { padding: [24, 24], maxZoom: 17 });
+    }
+  };
 
   return (
     <Stack spacing={3}>
@@ -321,7 +393,7 @@ export function MunicipalMap({
           <Typography component="h2" variant="h5" id={mapTitleId}>
             Mapa interativo
           </Typography>
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="body2" sx={{ color: "text.secondary" }}>
             {`Data da última atualização geral: ${updatedAtText}`}
           </Typography>
 
@@ -331,6 +403,19 @@ export function MunicipalMap({
             className="h-[420px] w-full rounded-md border border-border bg-sunken"
           />
 
+          {mapInstance && !mapUnavailable && filteredFeatures.length > 0 && (
+            <Box>
+              <Button
+                type="button"
+                variant="outlined"
+                size="small"
+                onClick={handleFitVisibleFeatures}
+              >
+                Enquadrar imóveis no mapa
+              </Button>
+            </Box>
+          )}
+
           {mapUnavailable && (
             <Alert severity="warning">
               Mapa interativo indisponível no momento. A lista pesquisável e a seleção de
@@ -338,7 +423,7 @@ export function MunicipalMap({
             </Alert>
           )}
 
-          <Typography variant="caption" component="p" color="text.secondary">
+          <Typography variant="caption" component="p" sx={{ color: "text.secondary" }}>
             ©{" "}
             <a
               href="https://www.openstreetmap.org/copyright"
@@ -357,7 +442,7 @@ export function MunicipalMap({
           <Typography component="h2" variant="h5" id={listTitleId}>
             Lista de imóveis municipais
           </Typography>
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="body2" sx={{ color: "text.secondary" }}>
             {`Data da última atualização geral: ${updatedAtText}`}
           </Typography>
 
@@ -373,15 +458,24 @@ export function MunicipalMap({
             </Button>
           </Box>
 
-          {features.length === 0 ? (
+          {datasetStatus === "unpublished" && (
             <Alert severity="info">
-              <AlertTitle>Dados oficiais de imóveis ainda não publicados</AlertTitle>
+              <AlertTitle>{noticeText}</AlertTitle>
               A base cadastral municipal ainda não foi disponibilizada em formato aberto
               para esta ferramenta. O mapa-base do OpenStreetMap mostra apenas referências
               geográficas da cidade; nenhum imóvel foi inventado ou preenchido com dados de
               demonstração.
             </Alert>
-          ) : (
+          )}
+
+          {datasetStatus === "published" && features.length === 0 && (
+            <Alert severity="info">
+              <AlertTitle>{noticeText}</AlertTitle>
+              A base oficial municipal está publicada, mas não lista imóveis neste conjunto.
+            </Alert>
+          )}
+
+          {features.length > 0 && (
             <>
               <TextField
                 id={searchInputId}
@@ -395,7 +489,7 @@ export function MunicipalMap({
               />
 
               {filteredFeatures.length === 0 ? (
-                <Typography variant="body1" color="text.secondary">
+                <Typography variant="body1" sx={{ color: "text.secondary" }}>
                   Nenhum imóvel encontrado para a pesquisa informada.
                 </Typography>
               ) : (
@@ -496,6 +590,16 @@ export function MunicipalMap({
         </Stack>
       </section>
     </Stack>
+  );
+}
+
+// Contrato de ilha reutilizável: o export já envolve o conteúdo em MuiIslandProvider,
+// portanto pode ser montado direto por mapa.astro (ou por outra página) sem provider externo.
+export function MunicipalMap(props: Readonly<MunicipalMapProps>) {
+  return (
+    <MuiIslandProvider>
+      <MunicipalMapContent {...props} />
+    </MuiIslandProvider>
   );
 }
 

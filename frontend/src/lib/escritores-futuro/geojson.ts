@@ -57,12 +57,31 @@ export interface MunicipalFeature {
   properties: MunicipalProperties;
 }
 
+export type MunicipalDatasetStatus = "published" | "unpublished";
+
+export const UNPUBLISHED_DATA_NOTICE =
+  "Dados oficiais de imóveis ainda não publicados";
+export const PUBLISHED_DATA_NOTICE =
+  "Dados oficiais de imóveis publicados a partir da base municipal";
+
 export interface MunicipalDataset {
   type: "FeatureCollection";
   features: MunicipalFeature[];
   updatedAt: string | null;
   sourceCrs: SupportedMunicipalCrs;
   sourceSha256: string | null;
+  status: MunicipalDatasetStatus;
+  notice: string;
+}
+
+export interface PublicMunicipalGeoJson {
+  type: "FeatureCollection";
+  features: MunicipalFeature[];
+  updatedAt: string | null;
+  sourceCrs: SupportedMunicipalCrs;
+  sourceSha256: string | null;
+  status: MunicipalDatasetStatus;
+  notice: string;
 }
 
 export interface NormalizeMunicipalOptions {
@@ -70,6 +89,8 @@ export interface NormalizeMunicipalOptions {
   updatedAt?: string | null;
   sourceCrs?: SupportedMunicipalCrs | string;
   sourceSha256?: string | null;
+  status?: MunicipalDatasetStatus;
+  notice?: string | null;
 }
 
 export const MUNICIPAL_PROPERTY_ALLOWLIST: readonly MunicipalPropertyKey[] = [
@@ -204,6 +225,22 @@ export function createEmptyMunicipalDataset(): MunicipalDataset {
     updatedAt: null,
     sourceCrs: "EPSG:4326",
     sourceSha256: null,
+    status: "unpublished",
+    notice: UNPUBLISHED_DATA_NOTICE,
+  };
+}
+
+export function toPublicMunicipalGeoJson(
+  dataset: MunicipalDataset,
+): PublicMunicipalGeoJson {
+  return {
+    type: "FeatureCollection",
+    features: dataset.features,
+    updatedAt: dataset.updatedAt,
+    sourceCrs: dataset.sourceCrs,
+    sourceSha256: dataset.sourceSha256,
+    status: dataset.status,
+    notice: dataset.notice,
   };
 }
 
@@ -523,11 +560,30 @@ export function normalizeMunicipalDataset(
         ? container.sourceSha256.trim()
         : null;
 
+  const status: MunicipalDatasetStatus =
+    options?.status !== undefined
+      ? options.status
+      : container.status === "published" || container.status === "unpublished"
+        ? container.status
+        : "published";
+  const rawNotice =
+    options?.notice !== undefined && options?.notice !== null
+      ? options.notice
+      : container.notice;
+  const notice =
+    typeof rawNotice === "string" && rawNotice.trim()
+      ? rawNotice.trim()
+      : status === "unpublished"
+        ? UNPUBLISHED_DATA_NOTICE
+        : PUBLISHED_DATA_NOTICE;
+
   return {
     type: "FeatureCollection",
     features,
     updatedAt: resolveUpdatedAt(container, features, options),
     sourceCrs,
     sourceSha256,
+    status,
+    notice,
   };
 }

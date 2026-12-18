@@ -453,6 +453,8 @@ describe("normalizeMunicipalDataset — CRS, geometria e domínio de coordenadas
       updatedAt: null,
       sourceCrs: "EPSG:4326",
       sourceSha256: null,
+      status: "unpublished",
+      notice: "Dados oficiais de imóveis ainda não publicados",
     });
   });
 });
@@ -588,6 +590,11 @@ describe("municipal-geojson.mjs — ingestão no build e reprojeção Proj4", ()
     expect("crs" in publicGeo).toBe(false);
     expect(publicGeo.features).toHaveLength(1);
     expect(publicGeo.features[0].properties).not.toHaveProperty("sourceCrs");
+    expect(publicGeo.updatedAt).toBe("2026-12-12");
+    expect(publicGeo.sourceCrs).toBe("EPSG:4674");
+    expect(publicGeo.sourceSha256).toBe(sha256Hex(JSON.stringify(raw4674)));
+    expect(publicGeo.status).toBe("published");
+    expect(typeof publicGeo.notice).toBe("string");
     expect(JSON.parse(prepared.generatedJson)).toEqual(prepared.dataset);
     expect(MUNICIPAL_GEOJSON_PUBLIC_URL).toBe(
       "/escritores-do-futuro/dados/imoveis-municipais.geojson",
@@ -637,7 +644,7 @@ describe("municipal-geojson.mjs — ingestão no build e reprojeção Proj4", ()
     expect(projected.coordinates[1]).toBeCloseTo(-23.4253, 6);
   });
 
-  it("gera dataset vazio explícito e GeoJSON público vazio quando arquivo oficial está ausente", () => {
+  it("gera dataset vazio explícito e GeoJSON público com status/notice e metadados quando fonte está ausente", () => {
     const missingPath = join(makeTempDir("municipal-missing-"), "imoveis-municipais.geojson");
     const prepared = prepareMunicipalDataset({ inputPath: missingPath });
     expect(prepared.hasOfficialSource).toBe(false);
@@ -647,12 +654,46 @@ describe("municipal-geojson.mjs — ingestão no build e reprojeção Proj4", ()
       updatedAt: null,
       sourceCrs: "EPSG:4326",
       sourceSha256: null,
+      status: "unpublished",
+      notice: "Dados oficiais de imóveis ainda não publicados",
     });
     expect(JSON.parse(prepared.publicGeojson)).toEqual({
       type: "FeatureCollection",
       features: [],
+      updatedAt: null,
+      sourceCrs: "EPSG:4326",
+      sourceSha256: null,
+      status: "unpublished",
+      notice: "Dados oficiais de imóveis ainda não publicados",
     });
     expect("crs" in JSON.parse(prepared.publicGeojson)).toBe(false);
+  });
+
+  it("distingue fonte oficial publicada com zero imóveis de fonte ausente no dataset e no GeoJSON público", () => {
+    const tempDir = makeTempDir("municipal-published-empty-");
+    const inputPath = join(tempDir, "imoveis-municipais.geojson");
+    const officialEmptyText = `${JSON.stringify(featureCollection([], { updatedAt: "2026-12-14" }))}\n`;
+    writeFileSync(inputPath, officialEmptyText);
+
+    const prepared = prepareMunicipalDataset({ inputPath });
+    expect(prepared.hasOfficialSource).toBe(true);
+    expect(prepared.dataset.features).toEqual([]);
+    expect(prepared.dataset.status).toBe("published");
+    expect(prepared.dataset.updatedAt).toBe("2026-12-14");
+    expect(prepared.dataset.notice).not.toContain("ainda não publicados");
+
+    const publicGeo = JSON.parse(prepared.publicGeojson);
+    expect("crs" in publicGeo).toBe(false);
+    expect(publicGeo).toEqual({
+      type: "FeatureCollection",
+      features: [],
+      updatedAt: "2026-12-14",
+      sourceCrs: "EPSG:4326",
+      sourceSha256: sha256Hex(officialEmptyText),
+      status: "published",
+      notice: prepared.dataset.notice,
+    });
+    expect(publicGeo.notice).not.toBe("Dados oficiais de imóveis ainda não publicados");
   });
 });
 
@@ -711,9 +752,19 @@ describe("integração com syncEscritoresFuturo", () => {
       updatedAt: null,
       sourceCrs: "EPSG:4326",
       sourceSha256: null,
+      status: "unpublished",
+      notice: "Dados oficiais de imóveis ainda não publicados",
     });
     const publicGeo = JSON.parse(readFileSync(publicPath, "utf8"));
-    expect(publicGeo).toEqual({ type: "FeatureCollection", features: [] });
+    expect(publicGeo).toEqual({
+      type: "FeatureCollection",
+      features: [],
+      updatedAt: null,
+      sourceCrs: "EPSG:4326",
+      sourceSha256: null,
+      status: "unpublished",
+      notice: "Dados oficiais de imóveis ainda não publicados",
+    });
     expect("crs" in publicGeo).toBe(false);
   });
 
@@ -781,6 +832,11 @@ describe("integração com syncEscritoresFuturo", () => {
     expect(publicGeo.type).toBe("FeatureCollection");
     expect("crs" in publicGeo).toBe(false);
     expect(publicGeo.features).toHaveLength(1);
+    expect(publicGeo.updatedAt).toBe("2026-12-15");
+    expect(publicGeo.sourceCrs).toBe("EPSG:31982");
+    expect(publicGeo.sourceSha256).toBe(sourceHashBefore);
+    expect(publicGeo.status).toBe("published");
+    expect(typeof publicGeo.notice).toBe("string");
     expect(sha256Hex(readFileSync(officialPath))).toBe(sourceHashBefore);
 
     const firstGeneratedText = readFileSync(datasetPath, "utf8");

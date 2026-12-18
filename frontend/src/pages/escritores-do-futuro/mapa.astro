@@ -58,9 +58,16 @@ const geojsonDownloadUrl = "/escritores-do-futuro/dados/imoveis-municipais.geojs
       </div>
 
       {
-        dataset.features.length === 0 && (
+        dataset.status === "unpublished" && (
           <p class="mt-6 rounded-xl border border-primary-200 bg-primary-50 p-4 font-semibold text-text-primary" role="status">
-            Dados oficiais de imóveis ainda não publicados — nenhum imóvel, matrícula ou perímetro foi inventado para preencher o mapa.
+            {dataset.notice} — nenhum imóvel, matrícula ou perímetro foi inventado para preencher o mapa.
+          </p>
+        )
+      }
+      {
+        dataset.status === "published" && dataset.features.length === 0 && (
+          <p class="mt-6 rounded-xl border border-border bg-sunken p-4 font-semibold text-text-primary" role="status">
+            {dataset.notice}
           </p>
         )
       }
@@ -79,7 +86,13 @@ const geojsonDownloadUrl = "/escritores-do-futuro/dados/imoveis-municipais.geojs
       </div>
     </section>
 
-    <MunicipalMap client:load features={dataset.features} updatedAt={dataset.updatedAt} />
+    <MunicipalMap
+      client:load
+      features={dataset.features}
+      updatedAt={dataset.updatedAt}
+      status={dataset.status}
+      notice={dataset.notice}
+    />
 
     <footer class="mt-10 border-t border-border pt-6 text-sm text-text-secondary">
       <p class="mb-2">Mapa-base e dados geográficos de referência:</p>
