@@ -1,0 +1,102 @@
+---
+import PublicLayout from "../../layouts/PublicLayout.astro";
+import PageHero from "../../components/astro/PageHero.astro";
+import MunicipalMap from "../../components/islands/escritores-futuro/MunicipalMap";
+import municipalData from "../../data/escritores-futuro/imoveis-municipais.generated.json";
+import type { MunicipalDataset } from "../../lib/escritores-futuro/geojson";
+
+const dataset = municipalData as unknown as MunicipalDataset;
+const geojsonDownloadUrl = "/escritores-do-futuro/dados/imoveis-municipais.geojson";
+---
+
+<PublicLayout
+  title="Mapa de imóveis municipais — Escritores do Futuro | CODAQUI.dev"
+  ogTitle="Mapa de imóveis municipais — Escritores do Futuro | CODAQUI.dev"
+  description="Mapa público OpenStreetMap com camada municipal opcional de imóveis para propostas do programa Escritores do Futuro, lista pesquisável equivalente e download GeoJSON."
+>
+  <PageHero
+    eyebrow="Escritores do Futuro"
+    title="Mapa de imóveis municipais"
+    subtitle="Localize imóveis públicos e consulte a situação registrada para apresentar ideias e propostas no programa."
+    align="left"
+  />
+
+  <div class="mx-auto max-w-6xl px-4 py-12 md:py-16">
+    <section aria-labelledby="sobre-mapa" class="mb-10 rounded-2xl border border-border bg-surface p-6 md:p-8">
+      <h2 id="sobre-mapa" class="mb-4 text-2xl font-bold text-text-primary">
+        Uma ferramenta cívica com fonte de dados transparente
+      </h2>
+
+      <p class="mb-3 text-text-primary">
+        Esta página é uma ferramenta cívica de autoria de Matheus Barros, secretário de Planejamento da Prefeitura de Maringá, com apoio da Codaqui.
+      </p>
+      <p class="mb-6 text-text-secondary">
+        A ferramenta é publicada no portal da Codaqui e não constitui canal oficial da Prefeitura de Maringá. Os documentos do programa estão em minuta; apenas o órgão gestor municipal pode publicar o cadastro oficial de imóveis e atualizá-lo nos canais oficiais.
+      </p>
+
+      <div class="grid gap-6 md:grid-cols-3">
+        <div class="rounded-xl border border-border bg-body p-4">
+          <h3 class="mb-2 text-lg font-bold text-text-primary">Mapa-base OpenStreetMap</h3>
+          <p class="text-sm leading-relaxed text-text-secondary">
+            Ruas, bairros e referências geográficas abertas servidas pelo OpenStreetMap. O mapa-base mostra o contexto da cidade e não representa, por si só, o cadastro imobiliário municipal. Ao carregar o mapa, o navegador solicita os tiles ao OpenStreetMap.
+          </p>
+        </div>
+
+        <div class="rounded-xl border border-border bg-body p-4">
+          <h3 class="mb-2 text-lg font-bold text-text-primary">Camada municipal opcional</h3>
+          <p class="text-sm leading-relaxed text-text-secondary">
+            Dados oficiais só aparecem quando a Prefeitura disponibiliza a base aberta e ela é validada no build. São aceitos SIRGAS 2000 geográfico (EPSG:4674), UTM 22S (EPSG:31982) e WGS 84 (EPSG:4326), sempre convertidos para WGS 84 no padrão GeoJSON (RFC 7946).
+          </p>
+        </div>
+
+        <div class="rounded-xl border border-border bg-body p-4">
+          <h3 class="mb-2 text-lg font-bold text-text-primary">Privacidade e proteção de dados</h3>
+          <p class="text-sm leading-relaxed text-text-secondary">
+            Somente campos públicos do art. 6º, § 7º são preservados. Ocupante pessoa física, CPF e dados pessoais de certidões são descartados. A busca da lista acontece somente no seu navegador: nenhuma consulta é enviada a backend, analytics ou IA.
+          </p>
+        </div>
+      </div>
+
+      {
+        dataset.status === "unpublished" && (
+          <p class="mt-6 rounded-xl border border-primary-200 bg-primary-50 p-4 font-semibold text-text-primary" role="status">
+            {dataset.notice} — nenhum imóvel, matrícula ou perímetro foi inventado para preencher o mapa.
+          </p>
+        )
+      }
+      {
+        dataset.status === "published" && dataset.features.length === 0 && (
+          <p class="mt-6 rounded-xl border border-border bg-sunken p-4 font-semibold text-text-primary" role="status">
+            {dataset.notice}
+          </p>
+        )
+      }
+
+      <div class="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
+        <a
+          href={geojsonDownloadUrl}
+          download="imoveis-municipais.geojson"
+          class="font-semibold underline"
+        >
+          Baixar GeoJSON municipal (formato aberto, WGS 84)
+        </a>
+        <a href="/escritores-do-futuro/" class="font-semibold underline">
+          Ir para o onboarding de propostas
+        </a>
+      </div>
+    </section>
+
+    <MunicipalMap
+      client:load
+      features={dataset.features}
+      updatedAt={dataset.updatedAt}
+      status={dataset.status}
+      notice={dataset.notice}
+    />
+
+    <footer class="mt-10 border-t border-border pt-6 text-sm text-text-secondary">
+      <p class="mb-2">Mapa-base e dados geográficos de referência:</p>
+      <p>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors</p>
+    </footer>
+  </div>
+</PublicLayout>
