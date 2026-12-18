@@ -376,6 +376,132 @@ describe("EscritoresFuturoOnboarding", () => {
     expect(JSON.parse(localStorage.getItem(DRAFT_KEY)!).concept.q72).toBe("Nome persistido imediatamente");
   });
 
+  it("não deixa user.dblClick em Começar minha ideia contornar confirmação nem alterar rascunho/salvo", async () => {
+    const user = userEvent.setup();
+    const originalDraft = createKitReadyDraft();
+    const originalRaw = serializeDraft(originalDraft);
+    localStorage.setItem(DRAFT_KEY, originalRaw);
+    mockKitAssets();
+    renderWithMui(<EscritoresFuturoOnboarding />);
+
+    await user.dblClick(screen.getByRole("button", { name: "Começar minha ideia" }));
+
+    expect(screen.getByRole("heading", { name: "Conte sua ideia" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Conceituação da ideia" })).toBeNull();
+    expect(screen.getByText(/Já existe um rascunho salvo neste navegador/i)).toBeInTheDocument();
+    expect(localStorage.getItem(DRAFT_KEY)).toBe(originalRaw);
+
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(localStorage.getItem(DRAFT_KEY)).toBe(originalRaw);
+    await user.click(screen.getByRole("button", { name: "Retomar rascunho" }));
+    expect(await screen.findByLabelText(/O problema, com suas palavras/i)).toHaveValue(originalDraft.concept.q73);
+    expect(localStorage.getItem(DRAFT_KEY)).toBe(originalRaw);
+  });
+
+  it("não deixa duplo Enter no gatilho Começar minha ideia confirmar nem apagar rascunho/salvo", async () => {
+    const user = userEvent.setup();
+    const originalDraft = createKitReadyDraft();
+    const originalRaw = serializeDraft(originalDraft);
+    localStorage.setItem(DRAFT_KEY, originalRaw);
+    mockKitAssets();
+    renderWithMui(<EscritoresFuturoOnboarding />);
+
+    const trigger = screen.getByRole("button", { name: "Começar minha ideia" });
+    trigger.focus();
+    await user.keyboard("{Enter}{Enter}");
+
+    expect(screen.getByRole("heading", { name: "Conte sua ideia" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Conceituação da ideia" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Confirmar ideia nova" })).toBeInTheDocument();
+    expect(localStorage.getItem(DRAFT_KEY)).toBe(originalRaw);
+
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(localStorage.getItem(DRAFT_KEY)).toBe(originalRaw);
+    expect(screen.getByRole("button", { name: "Retomar rascunho" })).toBeInTheDocument();
+  });
+
+  it("preserva DRAFT_KEY após Confirmar até a primeira edição real e grava só respostas novas", async () => {
+    const user = userEvent.setup();
+    const originalDraft = createKitReadyDraft();
+    const originalRaw = serializeDraft(originalDraft);
+    localStorage.setItem(DRAFT_KEY, originalRaw);
+    mockKitAssets();
+    renderWithMui(<EscritoresFuturoOnboarding />);
+
+    await user.click(screen.getByRole("button", { name: "Começar minha ideia" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar ideia nova" }));
+
+    expect(await screen.findByRole("heading", { name: "Conceituação da ideia" })).toBeInTheDocument();
+    expect(screen.getByLabelText(/O problema, com suas palavras/i)).toHaveValue("");
+    expect(screen.getByLabelText(/Nome da ideia/i)).toHaveValue("");
+    expect(localStorage.getItem(DRAFT_KEY)).toBe(originalRaw);
+
+    window.dispatchEvent(new Event("pagehide"));
+    expect(localStorage.getItem(DRAFT_KEY)).toBe(originalRaw);
+
+    await user.type(screen.getByLabelText(/O problema, com suas palavras/i), "Primeira resposta real da nova ideia");
+
+    const saved = JSON.parse(localStorage.getItem(DRAFT_KEY)!) as IdeaDraftV1;
+    expect(saved.proposalId).not.toBe(originalDraft.proposalId);
+    expect(saved.concept.q73).toBe("Primeira resposta real da nova ideia");
+    expect(saved.concept.q72).toBe("");
+    expect(saved.communication.q80).toBe("");
+    expect(saved.execution.selectedInstruments).toEqual([]);
+    expect(localStorage.getItem(DRAFT_KEY)).not.toBe(originalRaw);
+  });
+
+  it("gerencia foco, ARIA, Escape e ciclo de Tab na confirmação de Começar minha ideia", async () => {
+    const user = userEvent.setup();
+    const originalRaw = serializeDraft(createKitReadyDraft());
+    localStorage.setItem(DRAFT_KEY, originalRaw);
+    mockKitAssets();
+    renderWithMui(<EscritoresFuturoOnboarding />);
+
+    const trigger = screen.getByRole("button", { name: "Começar minha ideia" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).toHaveAttribute("aria-controls", "new-idea-confirmation");
+
+    await user.click(trigger);
+
+    expect(trigger).toBeDisabled();
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(document.getElementById("new-idea-confirm-desc")).toHaveFocus();
+    const confirmButton = screen.getByRole("button", { name: "Confirmar ideia nova" });
+    const cancelButton = screen.getByRole("button", { name: "Cancelar" });
+
+    await user.tab();
+    expect(confirmButton).toHaveFocus();
+    await user.tab();
+    expect(cancelButton).toHaveFocus();
+    await user.tab();
+    expect(confirmButton).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Retomar rascunho" })).toBeInTheDocument();
+
+    await user.tab();
+    expect(cancelButton).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("button", { name: "Confirmar ideia nova" })).toBeNull();
+    expect(trigger).toBeEnabled();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).toHaveFocus();
+    expect(localStorage.getItem(DRAFT_KEY)).toBe(originalRaw);
+
+    await user.keyboard("{Enter}");
+    expect(trigger).toBeDisabled();
+    expect(document.getElementById("new-idea-confirm-desc")).toHaveFocus();
+
+    await user.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "Cancelar" })).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("button", { name: "Confirmar ideia nova" })).toBeNull();
+    expect(trigger).toBeEnabled();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).toHaveFocus();
+    expect(localStorage.getItem(DRAFT_KEY)).toBe(originalRaw);
+    expect(screen.getByRole("button", { name: "Retomar rascunho" })).toBeInTheDocument();
+  });
+
   it("mantém ZIP bloqueado sem prontidão e libera apenas JSON do rascunho", async () => {
     const user = userEvent.setup();
     mockKitAssets();

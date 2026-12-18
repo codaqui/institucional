@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -39,6 +39,8 @@ const MUNICIPAL_DATASET = municipalData as unknown as MunicipalDataset;
 const ANEXO_I_WEB_PATH = "/escritores-do-futuro/anexos/02_anexo_I_rascunho_da_ideia.docx";
 const ANEXO_II_WEB_PATH =
   "/escritores-do-futuro/anexos/03_anexo_II_procedimentos_e_exigencias_legais.docx";
+const NEW_IDEA_CONFIRMATION_ID = "new-idea-confirmation";
+const NEW_IDEA_CONFIRM_DESC_ID = "new-idea-confirm-desc";
 
 const VISUALLY_HIDDEN_SX = {
   position: "absolute",
@@ -162,8 +164,14 @@ function EscritoresFuturoOnboardingFlow() {
   const readiness = useMemo(() => getKitReadiness(canonicalDraft), [canonicalDraft]);
 
   const skipNextSaveRef = useRef(false);
+  const awaitingFirstAnswerRef = useRef(false);
   const lastPersistedRef = useRef(canonicalDraft);
   const buildingKitRef = useRef(false);
+  const startButtonRef = useRef<HTMLButtonElement | null>(null);
+  const confirmMessageRef = useRef<HTMLParagraphElement | null>(null);
+  const confirmButtonRef = useRef<HTMLButtonElement | null>(null);
+  const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
+  const restoreStartFocusRef = useRef(false);
   const storageWarningRef = useRef<DraftWarning>(state.storageWarning);
   storageWarningRef.current = state.storageWarning;
   const latestRef = useRef({ draft: canonicalDraft, documents });
@@ -174,6 +182,7 @@ function EscritoresFuturoOnboardingFlow() {
     try {
       if (!storage) throw new Error("storage unavailable");
       saveDraft(storage, draft);
+      awaitingFirstAnswerRef.current = false;
       lastPersistedRef.current = draft;
       setHasSavedDraft(hasMeaningfulDraftContent(draft));
       setSaveAnnouncement("Rascunho salvo neste navegador.");
@@ -200,7 +209,7 @@ function EscritoresFuturoOnboardingFlow() {
 
   useEffect(() => {
     function flushBeforeLeave() {
-      if (skipNextSaveRef.current) return;
+      if (skipNextSaveRef.current || awaitingFirstAnswerRef.current) return;
       const current = latestRef.current.draft;
       if (lastPersistedRef.current !== current) persistDraft(current);
     }
@@ -233,16 +242,64 @@ function EscritoresFuturoOnboardingFlow() {
     dispatch({ type: "goToStep", step: previousStep });
   }, [state.currentStep, state.editingFromReview]);
 
-  function handleStartNewIdea() {
-    if (hasSavedDraft && !confirmingNewIdea) {
+  useEffect(() => {
+    if (confirmingNewIdea) {
+      confirmMessageRef.current?.focus();
+    } else if (restoreStartFocusRef.current) {
+      restoreStartFocusRef.current = false;
+      startButtonRef.current?.focus();
+    }
+  }, [confirmingNewIdea]);
+
+  function requestNewIdea() {
+    if (hasSavedDraft) {
       setConfirmingNewIdea(true);
       return;
     }
+    handleContinue();
+  }
+
+  function confirmNewIdea() {
+    if (!confirmingNewIdea) return;
+    skipNextSaveRef.current = true;
+    awaitingFirstAnswerRef.current = true;
+    restoreStartFocusRef.current = false;
     setConfirmingNewIdea(false);
+    setHasSavedDraft(false);
     setImportFeedback(null);
     setKitFeedback(null);
     dispatch({ type: "reset" });
     dispatch({ type: "completeStep" });
+  }
+
+  function cancelNewIdeaConfirmation() {
+    restoreStartFocusRef.current = true;
+    setConfirmingNewIdea(false);
+  }
+
+  function handleNewIdeaConfirmationKeyDown(event: KeyboardEvent<HTMLFieldSetElement>) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      cancelNewIdeaConfirmation();
+      return;
+    }
+    if (event.key !== "Tab") return;
+
+    const active = document.activeElement;
+    if (event.shiftKey) {
+      if (active === confirmMessageRef.current || active === confirmButtonRef.current) {
+        event.preventDefault();
+        cancelButtonRef.current?.focus();
+      }
+      return;
+    }
+    if (active === confirmMessageRef.current) {
+      event.preventDefault();
+      confirmButtonRef.current?.focus();
+    } else if (active === cancelButtonRef.current) {
+      event.preventDefault();
+      confirmButtonRef.current?.focus();
+    }
   }
 
   async function handleImportFile(event: ChangeEvent<HTMLInputElement>) {
@@ -266,6 +323,7 @@ function EscritoresFuturoOnboardingFlow() {
       });
       setKitFeedback(null);
       setConfirmingNewIdea(false);
+      awaitingFirstAnswerRef.current = false;
       setHasSavedDraft(true);
       dispatch({ type: "reset", draft: imported });
     } catch (error) {
@@ -327,6 +385,7 @@ function EscritoresFuturoOnboardingFlow() {
 
   function handleClearDraft() {
     skipNextSaveRef.current = true;
+    awaitingFirstAnswerRef.current = false;
     setImportFeedback(null);
     setKitFeedback(null);
     setSaveAnnouncement("");
@@ -394,9 +453,13 @@ function EscritoresFuturoOnboardingFlow() {
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1.5, mb: 2 }}>
             <Button
               id="welcome-start-button"
+              ref={startButtonRef}
               type="button"
               variant={hasSavedDraft ? "outlined" : "contained"}
-              onClick={handleStartNewIdea}
+              disabled={confirmingNewIdea}
+              aria-expanded={hasSavedDraft ? confirmingNewIdea : undefined}
+              aria-controls={hasSavedDraft ? NEW_IDEA_CONFIRMATION_ID : undefined}
+              onClick={requestNewIdea}
               sx={{ minHeight: "48px", px: 3 }}
             >
               Começar minha ideia
@@ -432,7 +495,10 @@ function EscritoresFuturoOnboardingFlow() {
 
         {confirmingNewIdea ? (
           <Box
+            id={NEW_IDEA_CONFIRMATION_ID}
             component="fieldset"
+            aria-describedby={NEW_IDEA_CONFIRM_DESC_ID}
+            onKeyDown={handleNewIdeaConfirmationKeyDown}
             sx={{
               m: 0,
               mb: 3.5,
@@ -445,22 +511,40 @@ function EscritoresFuturoOnboardingFlow() {
             <Box component="legend" sx={{ px: 1, fontWeight: 700, color: "text.primary" }}>
               Começar uma ideia nova
             </Box>
-            <Typography component="p" color="text.secondary" sx={{ mt: 0, mb: 2 }}>
+            <Typography
+              ref={confirmMessageRef}
+              id={NEW_IDEA_CONFIRM_DESC_ID}
+              component="p"
+              tabIndex={-1}
+              color="text.secondary"
+              sx={{
+                mt: 0,
+                mb: 2,
+                outline: "none",
+                "&:focus-visible": {
+                  outline: "3px solid var(--cq-focus-ring)",
+                  outlineOffset: "2px",
+                },
+              }}
+            >
               Já existe um rascunho salvo neste navegador. Começar do zero substitui esse rascunho quando a nova resposta for salva. Se preferir manter o trabalho atual, escolha Retomar rascunho ou baixe o JSON antes.
             </Typography>
             <Box sx={{ display: "flex", flexWrap: "wrap", gap: 2 }}>
               <Button
+                ref={confirmButtonRef}
                 type="button"
                 variant="contained"
-                onClick={handleStartNewIdea}
+                onClick={confirmNewIdea}
+                aria-describedby={NEW_IDEA_CONFIRM_DESC_ID}
                 sx={{ minHeight: "48px" }}
               >
                 Confirmar ideia nova
               </Button>
               <Button
+                ref={cancelButtonRef}
                 type="button"
                 variant="outlined"
-                onClick={() => setConfirmingNewIdea(false)}
+                onClick={cancelNewIdeaConfirmation}
                 sx={{ minHeight: "48px" }}
               >
                 Cancelar
