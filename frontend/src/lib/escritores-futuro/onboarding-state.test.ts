@@ -11,7 +11,7 @@ import {
   type OnboardingState,
   type StepId,
 } from "./onboarding-state";
-import { getOpenQuestions } from "./readiness";
+import { getKitReadiness, getOpenQuestions } from "./readiness";
 import type { LocationData } from "./types";
 
 function failingStorage(): Storage {
@@ -140,8 +140,10 @@ describe("atualizações de campos (setConcept, setCommunication, setLocation, s
     expect(state.draft.communication.q80).not.toBe("Público jovem");
   });
 
-  it("setLocation faz merge parcial e sincroniza q75 com texto e referência quando local é conhecido", () => {
-    const state = makeState({ currentStep: "location" });
+  it("setLocation faz merge parcial e nunca escreve concept.q75", () => {
+    const base = createKitReadyDraft();
+    base.concept.q75 = "Resposta q75 mantida manualmente";
+    const state = makeState({ draft: base, currentStep: "location" });
     const located = onboardingReducer(state, {
       type: "setLocation",
       value: { text: "Praça do Jardim Novo", reference: "em frente à escola", source: "manual" },
@@ -149,23 +151,17 @@ describe("atualizações de campos (setConcept, setCommunication, setLocation, s
 
     expect(located.draft.location.text).toBe("Praça do Jardim Novo");
     expect(located.draft.location.reference).toBe("em frente à escola");
-    expect(located.draft.location.address).toBe(state.draft.location.address);
-    expect(located.draft.concept.q75).toContain("Praça do Jardim Novo");
-    expect(located.draft.concept.q75).toContain("em frente à escola");
+    expect(located.draft.location.address).toBe(base.location.address);
+    expect(located.draft.concept).toBe(base.concept);
+    expect(located.draft.concept.q75).toBe("Resposta q75 mantida manualmente");
 
-    const overridden = onboardingReducer(located, {
+    const composedByTask6 = onboardingReducer(located, {
       type: "setConcept",
       field: "q75",
-      value: "Resposta composta editada explicitamente",
+      value: "Resposta composta explicitamente pela Task 6",
     });
-    expect(overridden.draft.concept.q75).toBe("Resposta composta editada explicitamente");
-
-    const pointOnly = onboardingReducer(overridden, {
-      type: "setLocation",
-      value: { point: [-51.94, -23.42] },
-    });
-    expect(pointOnly.draft.location.point).toEqual([-51.94, -23.42]);
-    expect(pointOnly.draft.concept.q75).toBe("Resposta composta editada explicitamente");
+    expect(composedByTask6.draft.concept.q75).toBe("Resposta composta explicitamente pela Task 6");
+    expect(composedByTask6.draft.location).toBe(located.draft.location);
   });
 
   it("setExecution atualiza files por selectKitDocuments e openQuestions por getOpenQuestions", () => {
@@ -276,24 +272,24 @@ describe("completeStep: validação por capítulo, códigos estáveis e avanço"
     expect(fieldNames(partialNext.errors)).toEqual(["q74", "q76", "q77", "q78", "q79", "q72"]);
   });
 
-  it("valida location aceitando local desconhecido com q75 vazio e exigindo q75 quando conhecido", () => {
-    const knownBlank = createKitReadyDraft({ location: { ...createKitReadyDraft().location, status: "known" } });
-    knownBlank.concept.q75 = "";
-    const blocked = onboardingReducer(makeState({ draft: knownBlank, currentStep: "location" }), {
+  it("valida location pelos dados atuais de location, independentemente de concept.q75", () => {
+    const knownLocation = createKitReadyDraft();
+    knownLocation.concept.q75 = "";
+    const advanced = onboardingReducer(makeState({ draft: knownLocation, currentStep: "location" }), {
       type: "completeStep",
     });
-    expect(blocked.currentStep).toBe("location");
-    expect(fieldNames(blocked.errors)).toEqual(["q75"]);
-    expect(errorCodes(blocked.errors)).toEqual(["required"]);
+    expect(advanced.currentStep).toBe("execution");
+    expect(advanced.errors).toEqual([]);
+    expect(getKitReadiness(knownLocation).missing.map((item) => item.questionNumber)).toContain(75);
 
     const unknownState: LocationData = {
-      ...knownBlank.location,
+      ...knownLocation.location,
       status: "unknown",
       text: "",
       address: "",
       point: null,
     };
-    const unknownDraft = { ...knownBlank, location: unknownState, concept: { ...knownBlank.concept, q75: "" } };
+    const unknownDraft = { ...knownLocation, location: unknownState };
     const allowed = onboardingReducer(makeState({ draft: unknownDraft, currentStep: "location" }), {
       type: "completeStep",
     });
@@ -382,6 +378,135 @@ describe("completeStep: validação por capítulo, códigos estáveis e avanço"
     });
     expect(ready.currentStep).toBe("review");
     expect(ready.visitedSteps).toContain("review");
+  });
+});
+
+describe("regressão: setLocation sem q75 obsoleto e validação direta de location", () => {
+  it("1. limpar texto do local conhecido bloqueia conclusão mesmo com q75 antigo preenchido", () => {
+    for (const blankText of ["", "   \n  "]) {
+      const draft = createKitReadyDraft();
+      const oldQ75 = draft.concept.q75;
+      expect(oldQ75.trim().length).toBeGreaterThan(0);
+      draft.location.text = blankText;
+
+      const state = makeState({
+        draft,
+        currentStep: "location",
+        visitedSteps: ["welcome", "concept", "location"],
+      });
+      const next = onboardingReducer(state, { type: "completeStep" });
+
+      expect(next.currentStep).toBe("location");
+      expect(next.visitedSteps).toEqual(["welcome", "concept", "location"]);
+      expect(next.draft).toBe(draft);
+      expect(next.draft.concept.q75).toBe(oldQ75);
+      expect(fieldNames(next.errors)).toEqual(["location.text"]);
+      expect(errorCodes(next.errors)).toEqual(["required"]);
+    }
+
+    const clearedViaAction = createKitReadyDraft();
+    const clearedState = makeState({ draft: clearedViaAction, currentStep: "location" });
+    const edited = onboardingReducer(clearedState, { type: "setLocation", value: { text: "" } });
+    expect(edited.draft.concept.q75).toBe(clearedViaAction.concept.q75);
+    expect(onboardingReducer(edited, { type: "completeStep" }).currentStep).toBe("location");
+  });
+
+  it("2. patch de objeto completo mudando só point não sobrescreve concept.q75 manual", () => {
+    const draft = createKitReadyDraft();
+    const manualQ75 = "Resposta manual composta pelo cidadão, preservada integralmente.";
+    draft.concept.q75 = manualQ75;
+    const state = makeState({ draft, currentStep: "location" });
+
+    const fullObjectPatch: LocationData = { ...draft.location, point: [-51.95, -23.43] };
+    expect(fullObjectPatch.text).not.toBe("");
+
+    const next = onboardingReducer(state, { type: "setLocation", value: fullObjectPatch });
+    expect(next.draft.location).toEqual(fullObjectPatch);
+    expect(next.draft.location.point).toEqual([-51.95, -23.43]);
+    expect(next.draft.concept.q75).toBe(manualQ75);
+    expect(next.draft.concept).toBe(draft.concept);
+
+    const partialPoint = onboardingReducer(next, {
+      type: "setLocation",
+      value: { point: [-51.96, -23.44] },
+    });
+    expect(partialPoint.draft.location.point).toEqual([-51.96, -23.44]);
+    expect(partialPoint.draft.concept.q75).toBe(manualQ75);
+  });
+
+  it("3. marcar local como desconhecido limpa erro q75/location existente e permite avançar", () => {
+    const base = createKitReadyDraft();
+    const draft = {
+      ...base,
+      location: { ...base.location, status: "known" as const, text: "" },
+    };
+    const blocked = onboardingReducer(
+      makeState({
+        draft,
+        currentStep: "location",
+        errors: [
+          { field: "q75", code: "required", message: "erro antigo q75" },
+          { field: "location.text", code: "required", message: "erro location.text" },
+        ],
+      }),
+      { type: "completeStep" },
+    );
+    expect(blocked.currentStep).toBe("location");
+    expect(blocked.errors.length).toBeGreaterThan(0);
+
+    const withSeededErrors: OnboardingState = {
+      ...blocked,
+      errors: [
+        ...blocked.errors,
+        { field: "q75", code: "required", message: "erro q75 legado" },
+        { field: "selectedInstruments", code: "instrument-selection", message: "erro de outro capítulo" },
+      ],
+    };
+
+    const markedUnknown = onboardingReducer(withSeededErrors, {
+      type: "setLocation",
+      value: { status: "unknown" },
+    });
+    expect(markedUnknown.draft.location.status).toBe("unknown");
+    expect(markedUnknown.draft.concept.q75).toBe(draft.concept.q75);
+    expect(markedUnknown.errors.map((error) => error.field)).toEqual(["selectedInstruments"]);
+
+    const advanced = onboardingReducer(markedUnknown, { type: "completeStep" });
+    expect(advanced.currentStep).toBe("execution");
+    expect(advanced.errors).toEqual([]);
+    expect(advanced.visitedSteps).toContain("location");
+
+    const correctedText = onboardingReducer(blocked, {
+      type: "setLocation",
+      value: { text: "Praça central descrita novamente" },
+    });
+    expect(correctedText.errors).toEqual([]);
+    expect(onboardingReducer(correctedText, { type: "completeStep" }).currentStep).toBe("execution");
+  });
+
+  it("4. local válido existente e demais dados do rascunho permanecem intactos", () => {
+    const draft = createKitReadyDraft();
+    const snapshot = structuredClone(draft);
+    const state = makeState({ draft, currentStep: "location" });
+
+    const directComplete = onboardingReducer(state, { type: "completeStep" });
+    expect(directComplete.currentStep).toBe("execution");
+    expect(directComplete.errors).toEqual([]);
+    expect(directComplete.draft).toBe(draft);
+
+    const edited = onboardingReducer(state, {
+      type: "setLocation",
+      value: { neighborhood: "Novo bairro", point: [-51.93, -23.41] },
+    });
+    expect(edited.draft.location.neighborhood).toBe("Novo bairro");
+    expect(edited.draft.location.point).toEqual([-51.93, -23.41]);
+    expect(edited.draft.location.text).toBe(draft.location.text);
+    expect(edited.draft.concept).toBe(draft.concept);
+    expect(edited.draft.execution).toBe(draft.execution);
+    expect(edited.draft.communication).toBe(draft.communication);
+    expect(edited.draft.files).toBe(draft.files);
+    expect(edited.draft.openQuestions).toBe(draft.openQuestions);
+    expect(draft).toEqual(snapshot);
   });
 });
 

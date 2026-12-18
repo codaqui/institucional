@@ -61,6 +61,12 @@ const COMMUNICATION_REQUIRED_QUESTIONS: readonly number[] = Array.from(
   { length: 20 },
   (_, index) => 80 + index,
 );
+const LOCATION_TEXT_FIELD = "location.text";
+const LOCATION_ERROR_FIELDS: ReadonlySet<string> = new Set([
+  "q75",
+  "location",
+  LOCATION_TEXT_FIELD,
+]);
 
 function isStepId(value: unknown): value is StepId {
   return typeof value === "string" && (STEP_ORDER as readonly string[]).includes(value);
@@ -99,13 +105,6 @@ function definedPatch<T extends object>(patch: Partial<T>): Partial<T> {
     }
   }
   return result;
-}
-
-function composeLocationAnswer(location: LocationData): string {
-  const text = location.text.trim();
-  const reference = location.reference.trim();
-  if (!reference) return text;
-  return `${text} — Referência: ${reference}`;
 }
 
 function markVisited(visited: readonly StepId[], additions: readonly StepId[]): StepId[] {
@@ -153,21 +152,31 @@ function toInstrumentFieldError(item: MissingField): FieldError {
   };
 }
 
+function validateLocationStep(location: LocationData): FieldError[] {
+  if (location.status === "unknown" || location.text.trim().length > 0) return [];
+  return [
+    {
+      field: LOCATION_TEXT_FIELD,
+      code: "required",
+      message: "Descreva onde a ideia acontece ou marque que ainda não sabe o local.",
+    },
+  ];
+}
+
 function validateStep(draft: IdeaDraftV1, step: StepId): FieldError[] {
-  const { missing } = getKitReadiness(draft);
   switch (step) {
     case "concept":
-      return orderQuestionErrors(missing, CONCEPT_STEP_QUESTIONS);
+      return orderQuestionErrors(getKitReadiness(draft).missing, CONCEPT_STEP_QUESTIONS);
     case "location":
-      return orderQuestionErrors(missing, [75]);
+      return validateLocationStep(draft.location);
     case "execution":
-      return missing
-        .filter(
+      return getKitReadiness(draft)
+        .missing.filter(
           (item) => item.kind === "instrument-selection" || item.kind === "instrument-answer",
         )
         .map(toInstrumentFieldError);
     case "communication":
-      return orderQuestionErrors(missing, COMMUNICATION_REQUIRED_QUESTIONS);
+      return orderQuestionErrors(getKitReadiness(draft).missing, COMMUNICATION_REQUIRED_QUESTIONS);
     case "welcome":
     case "review":
       return [];
@@ -271,29 +280,18 @@ export function onboardingReducer(
     case "setLocation": {
       const patch = definedPatch(action.value);
       const location: LocationData = { ...state.draft.location, ...patch };
-      let concept = state.draft.concept;
-
-      if (
-        location.status === "known" &&
-        (patch.text !== undefined || patch.reference !== undefined) &&
-        location.text.trim().length > 0
-      ) {
-        concept = { ...concept, q75: composeLocationAnswer(location) };
-      }
-
       const draft: IdeaDraftV1 = {
         ...state.draft,
         location,
-        concept,
         updatedAt: new Date().toISOString(),
       };
+      const clearLocationErrors = patch.status !== undefined || patch.text !== undefined;
       return {
         ...state,
         draft,
-        errors:
-          concept !== state.draft.concept
-            ? state.errors.filter((error) => error.field !== "q75")
-            : state.errors,
+        errors: clearLocationErrors
+          ? state.errors.filter((error) => !LOCATION_ERROR_FIELDS.has(error.field))
+          : state.errors,
       };
     }
 
