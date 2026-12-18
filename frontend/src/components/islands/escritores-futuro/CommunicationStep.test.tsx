@@ -106,6 +106,14 @@ function questionInput(questionNumber: number): HTMLElement {
 }
 
 describe("CommunicationStep", () => {
+  it("não renderiza kicker acima do h2 e preserva introdução de divulgação", () => {
+    renderCommunicationStep();
+    expect(screen.queryByText("Divulgação e jornada do site · ideia em construção")).toBeNull();
+    const heading = screen.getByRole("heading", { name: "Como contar à cidade" });
+    expect(heading).toBeInTheDocument();
+    expect(heading.previousElementSibling).toBeNull();
+    expect(screen.getByText(/As perguntas de 80 a 99 são necessárias/i)).toBeInTheDocument();
+  });
   it("exige 80–99 e mantém 100–105 opcionais", () => {
     expect(getKitReadiness(createKitReadyDraft()).ready).toBe(true);
     const draft = createKitReadyDraft();

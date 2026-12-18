@@ -403,19 +403,6 @@ export function ExecutionStep({ draft, dispatch, errors, onContinue, onBack }: S
       aria-labelledby="execution-step-heading"
     >
       <Typography
-        component="p"
-        sx={{
-          m: 0,
-          mb: 1.5,
-          fontSize: "var(--cq-font-size-sm)",
-          fontWeight: 700,
-          color: "var(--cq-link)",
-        }}
-      >
-        Instrumentos, atividades e obras · ideia em construção
-      </Typography>
-
-      <Typography
         component="h2"
         id="execution-step-heading"
         variant="h4"

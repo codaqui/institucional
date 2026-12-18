@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -500,6 +500,49 @@ describe("EscritoresFuturoOnboarding", () => {
     expect(trigger).toHaveFocus();
     expect(localStorage.getItem(DRAFT_KEY)).toBe(originalRaw);
     expect(screen.getByRole("button", { name: "Retomar rascunho" })).toBeInTheDocument();
+  });
+
+  it("fecha com Escape mesmo se foco cair em body fora do fieldset durante confirmação", async () => {
+    const user = userEvent.setup();
+    const originalRaw = serializeDraft(createKitReadyDraft());
+    localStorage.setItem(DRAFT_KEY, originalRaw);
+    mockKitAssets();
+    renderWithMui(<EscritoresFuturoOnboarding />);
+
+    await user.click(screen.getByRole("button", { name: "Começar minha ideia" }));
+    expect(screen.getByRole("button", { name: "Confirmar ideia nova" })).toBeInTheDocument();
+
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("button", { name: "Confirmar ideia nova" })).toBeNull();
+    const trigger = screen.getByRole("button", { name: "Começar minha ideia" });
+    expect(trigger).toBeEnabled();
+    expect(trigger).toHaveFocus();
+    expect(localStorage.getItem(DRAFT_KEY)).toBe(originalRaw);
+  });
+
+  it("previne default de mousedown fora do fieldset durante confirmação e permite dentro", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(DRAFT_KEY, serializeDraft(createKitReadyDraft()));
+    mockKitAssets();
+    renderWithMui(<EscritoresFuturoOnboarding />);
+
+    await user.click(screen.getByRole("button", { name: "Começar minha ideia" }));
+    const trigger = screen.getByRole("button", { name: "Começar minha ideia" });
+    const confirmButton = screen.getByRole("button", { name: "Confirmar ideia nova" });
+    expect(trigger).toBeDisabled();
+
+    const outsideTriggerCancelled = fireEvent.mouseDown(trigger, { bubbles: true, cancelable: true });
+    const outsideSection = screen.getByRole("region", { name: /trabalho do capítulo/i });
+    const outsideSectionCancelled = fireEvent.mouseDown(outsideSection, { bubbles: true, cancelable: true });
+    const insideConfirmCancelled = fireEvent.mouseDown(confirmButton, { bubbles: true, cancelable: true });
+
+    expect(outsideTriggerCancelled).toBe(false);
+    expect(outsideSectionCancelled).toBe(false);
+    expect(insideConfirmCancelled).toBe(true);
+    expect(document.getElementById("new-idea-confirm-desc")).toHaveFocus();
   });
 
   it("mantém ZIP bloqueado sem prontidão e libera apenas JSON do rascunho", async () => {

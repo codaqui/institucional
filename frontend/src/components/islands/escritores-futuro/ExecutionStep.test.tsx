@@ -157,6 +157,13 @@ function cardFor(instrumentId: string): HTMLElement {
 }
 
 describe("ExecutionStep", () => {
+  it("não renderiza kicker acima do h2 e preserva conteúdo de instrumentos", () => {
+    renderExecutionStep({ actionTags: ["cultura"] });
+    expect(screen.queryByText("Instrumentos, atividades e obras · ideia em construção")).toBeNull();
+    const heading = screen.getByRole("heading", { name: "Como pode acontecer" });
+    expect(heading).toBeInTheDocument();
+    expect(heading.previousElementSibling).toBeNull();
+  });
   it("destaca somente por tags e exige atividade textual no instrumento confirmado", async () => {
     renderExecutionStep({ actionTags: ["cultura"], participantTags: ["osc"] });
     expect(screen.getByText(/termo de colaboração/i)).toHaveTextContent(/pode se aplicar/i);

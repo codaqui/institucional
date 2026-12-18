@@ -6,6 +6,7 @@ import type {
   KitDocumentKind,
   KitDocumentRef,
 } from "../../../lib/escritores-futuro/types";
+import { RAIL_STICKY_MAX_HEIGHT, RAIL_STICKY_TOP } from "./ChapterNav";
 
 export interface KitSummaryProps {
   kitDocuments: KitDocumentRef[];
@@ -48,87 +49,53 @@ export function KitSummary({ kitDocuments, storageWarning = null }: KitSummaryPr
         alignSelf: "stretch",
         bgcolor: "var(--cq-bg-surface)",
         color: "text.primary",
-        p: { xs: 3, lg: "38px 28px" },
+        p: { xs: 3, lg: 0 },
         borderLeft: { xs: 0, lg: "1px solid var(--cq-border-default)" },
         borderTop: { xs: "1px solid var(--cq-border-default)", lg: 0 },
       }}
     >
-      <Typography
-        component="h2"
-        id={KIT_SUMMARY_HEADING_ID}
+      <Box
         sx={{
-          m: 0,
-          mb: 1,
-          fontSize: "1.375rem",
-          fontWeight: 700,
-          lineHeight: 1.25,
+          position: { lg: "sticky" },
+          top: { lg: RAIL_STICKY_TOP },
+          maxHeight: { lg: RAIL_STICKY_MAX_HEIGHT },
+          overflowY: { lg: "auto" },
+          bgcolor: "inherit",
+          p: { xs: 0, lg: "38px 28px" },
+          scrollbarWidth: { lg: "thin" },
         }}
       >
-        Seu kit de continuação
-      </Typography>
-      <Typography
-        component="p"
-        variant="body2"
-        color="text.secondary"
-        sx={{ m: 0, mb: 2.5 }}
-      >
-        Ao final, você baixa estes arquivos para levar à IA de sua escolha. Nada é enviado ao nosso servidor.
-      </Typography>
+        <Typography
+          component="h2"
+          id={KIT_SUMMARY_HEADING_ID}
+          sx={{
+            m: 0,
+            mb: 1,
+            fontSize: "1.375rem",
+            fontWeight: 700,
+            lineHeight: 1.25,
+          }}
+        >
+          Seu kit de continuação
+        </Typography>
+        <Typography
+          component="p"
+          variant="body2"
+          color="text.secondary"
+          sx={{ m: 0, mb: 2.5 }}
+        >
+          Ao final, você baixa estes arquivos para levar à IA de sua escolha. Nada é enviado ao nosso servidor.
+        </Typography>
 
-      <Box component="ul" role="list" sx={{ listStyle: "none", p: 0, m: 0 }}>
-        {FIXED_KIT_FORMATS.map((item) => (
-          <Box
-            component="li"
-            role="listitem"
-            key={item.title}
-            sx={{
-              listStyle: "none",
-              py: 1.5,
-              borderTop: "1px solid var(--cq-border-default)",
-            }}
-          >
-            <Typography
-              component="strong"
-              sx={{
-                display: "block",
-                fontSize: "var(--cq-font-size-sm)",
-                fontWeight: 700,
-              }}
-            >
-              {item.title}
-            </Typography>
-            <Typography
-              component="p"
-              sx={{
-                m: 0,
-                fontSize: "0.8125rem",
-                color: "text.secondary",
-              }}
-            >
-              {item.format}
-            </Typography>
-          </Box>
-        ))}
-      </Box>
-
-      <Typography
-        component="h3"
-        variant="h6"
-        sx={{ mt: 3, mb: 1.5, fontSize: "var(--cq-font-size-base)" }}
-      >
-        {`Anexos selecionados (${documents.length})`}
-      </Typography>
-
-      {documents.length > 0 ? (
         <Box component="ul" role="list" sx={{ listStyle: "none", p: 0, m: 0 }}>
-          {documents.map((document) => (
+          {FIXED_KIT_FORMATS.map((item) => (
             <Box
               component="li"
               role="listitem"
-              key={document.name}
+              key={item.title}
               sx={{
                 listStyle: "none",
-                py: 1.25,
+                py: 1.5,
                 borderTop: "1px solid var(--cq-border-default)",
               }}
             >
@@ -136,77 +103,123 @@ export function KitSummary({ kitDocuments, storageWarning = null }: KitSummaryPr
                 component="strong"
                 sx={{
                   display: "block",
-                  fontSize: "var(--cq-font-size-xs)",
+                  fontSize: "var(--cq-font-size-sm)",
                   fontWeight: 700,
                 }}
               >
-                {KIND_LABEL[document.kind] ?? "Documento do Anexo III"}
+                {item.title}
               </Typography>
               <Typography
                 component="p"
                 sx={{
                   m: 0,
-                  fontSize: "var(--cq-font-size-xs)",
+                  fontSize: "0.8125rem",
                   color: "text.secondary",
                 }}
               >
-                {`DOCX · ${document.required ? "Obrigatório" : "Conforme os instrumentos"}`}
-              </Typography>
-              <Typography
-                component="p"
-                sx={{
-                  m: 0,
-                  mt: 0.5,
-                  fontSize: "0.75rem",
-                  fontFamily: "var(--cq-font-family-mono)",
-                  overflowWrap: "anywhere",
-                  color: "text.secondary",
-                }}
-              >
-                {document.name}
+                {item.format}
               </Typography>
             </Box>
           ))}
         </Box>
-      ) : (
-        <Typography component="p" variant="body2" color="text.secondary" sx={{ m: 0 }}>
-          Os cadernos aplicáveis entram aqui conforme os instrumentos confirmados.
-        </Typography>
-      )}
 
-      {storageWarning ? (
-        <Box
-          sx={{
-            mt: 3,
-            display: "inline-block",
-            px: 1.5,
-            py: 1,
-            borderRadius: "var(--cq-radius-sm)",
-            bgcolor: "var(--cq-color-warning-bg)",
-            color: "var(--cq-color-warning)",
-            fontSize: "var(--cq-font-size-xs)",
-            fontWeight: 700,
-          }}
+        <Typography
+          component="h3"
+          variant="h6"
+          sx={{ mt: 3, mb: 1.5, fontSize: "var(--cq-font-size-base)" }}
         >
-          Rascunho mantido apenas nesta sessão
-        </Box>
-      ) : (
-        <Box
-          sx={{
-            mt: 3,
-            display: "inline-block",
-            px: 1.5,
-            py: 1,
-            borderRadius: "var(--cq-radius-sm)",
-            bgcolor: "var(--cq-color-primary-50)",
-            color: "var(--cq-color-primary-900)",
-            fontSize: "var(--cq-font-size-xs)",
-            fontWeight: 700,
-          }}
-        >
-          Rascunho salvo neste navegador
-        </Box>
-      )}
+          {`Anexos selecionados (${documents.length})`}
+        </Typography>
+
+        {documents.length > 0 ? (
+          <Box component="ul" role="list" sx={{ listStyle: "none", p: 0, m: 0 }}>
+            {documents.map((document) => (
+              <Box
+                component="li"
+                role="listitem"
+                key={document.name}
+                sx={{
+                  listStyle: "none",
+                  py: 1.25,
+                  borderTop: "1px solid var(--cq-border-default)",
+                }}
+              >
+                <Typography
+                  component="strong"
+                  sx={{
+                    display: "block",
+                    fontSize: "var(--cq-font-size-xs)",
+                    fontWeight: 700,
+                  }}
+                >
+                  {KIND_LABEL[document.kind] ?? "Documento do Anexo III"}
+                </Typography>
+                <Typography
+                  component="p"
+                  sx={{
+                    m: 0,
+                    fontSize: "var(--cq-font-size-xs)",
+                    color: "text.secondary",
+                  }}
+                >
+                  {`DOCX · ${document.required ? "Obrigatório" : "Conforme os instrumentos"}`}
+                </Typography>
+                <Typography
+                  component="p"
+                  sx={{
+                    m: 0,
+                    mt: 0.5,
+                    fontSize: "0.75rem",
+                    fontFamily: "var(--cq-font-family-mono)",
+                    overflowWrap: "anywhere",
+                    color: "text.secondary",
+                  }}
+                >
+                  {document.name}
+                </Typography>
+              </Box>
+            ))}
+          </Box>
+        ) : (
+          <Typography component="p" variant="body2" color="text.secondary" sx={{ m: 0 }}>
+            Os cadernos aplicáveis entram aqui conforme os instrumentos confirmados.
+          </Typography>
+        )}
+
+        {storageWarning ? (
+          <Box
+            sx={{
+              mt: 3,
+              display: "inline-block",
+              px: 1.5,
+              py: 1,
+              borderRadius: "var(--cq-radius-sm)",
+              bgcolor: "var(--cq-color-warning-bg)",
+              color: "var(--cq-color-warning)",
+              fontSize: "var(--cq-font-size-xs)",
+              fontWeight: 700,
+            }}
+          >
+            Rascunho mantido apenas nesta sessão
+          </Box>
+        ) : (
+          <Box
+            sx={{
+              mt: 3,
+              display: "inline-block",
+              px: 1.5,
+              py: 1,
+              borderRadius: "var(--cq-radius-sm)",
+              bgcolor: "var(--cq-color-primary-50)",
+              color: "var(--cq-color-primary-900)",
+              fontSize: "var(--cq-font-size-xs)",
+              fontWeight: 700,
+            }}
+          >
+            Rascunho salvo neste navegador
+          </Box>
+        )}
+      </Box>
     </Box>
   );
 }

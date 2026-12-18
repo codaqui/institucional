@@ -107,6 +107,13 @@ function ReviewCommunicationRoundTrip({ initialDraft }: { initialDraft: IdeaDraf
 }
 
 describe("ReviewStep", () => {
+  it("não renderiza kicker acima do h2 e preserva explicação da revisão", () => {
+    renderReviewStep();
+    expect(screen.queryByText("Revisão final · confira antes de gerar o pacote")).toBeNull();
+    const heading = screen.getByRole("heading", { name: "Revisão e download" });
+    expect(heading).toBeInTheDocument();
+    expect(heading.previousElementSibling).toBeNull();
+  });
   it("revisão lista arquivos e pendências e permite editar sem perder dados", async () => {
     renderReviewStep(createKitReadyDraft());
     expect(screen.getByText(/anexo_III_regras_comuns\.docx/i)).toBeTruthy();

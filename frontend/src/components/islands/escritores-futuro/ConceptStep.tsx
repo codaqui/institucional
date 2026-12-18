@@ -180,19 +180,6 @@ export function ConceptStep({ draft, dispatch, errors, onContinue, onBack }: Ste
       aria-labelledby="concept-step-heading"
     >
       <Typography
-        component="p"
-        sx={{
-          m: 0,
-          mb: 1.5,
-          fontSize: "var(--cq-font-size-sm)",
-          fontWeight: 700,
-          color: "var(--cq-link)",
-        }}
-      >
-        Conceituação · ideia em construção
-      </Typography>
-
-      <Typography
         component="h2"
         id="concept-step-heading"
         variant="h4"
@@ -297,9 +284,8 @@ export function ConceptStep({ draft, dispatch, errors, onContinue, onBack }: Ste
               id={exampleId}
               sx={{
                 p: 2,
-                bgcolor: "var(--cq-bg-surface)",
+                bgcolor: "color-mix(in srgb, var(--cq-color-primary-500) 10%, var(--cq-bg-surface))",
                 border: "1px solid var(--cq-border-default)",
-                borderLeft: "4px solid var(--cq-color-primary-500)",
                 borderRadius: "var(--cq-radius-md)",
               }}
             >

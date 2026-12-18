@@ -56,10 +56,9 @@ export const InstrumentCard = memo(function InstrumentCard({
         p: { xs: 2.5, sm: 3 },
         mb: 2.5,
         bgcolor: "var(--cq-bg-surface)",
+        borderWidth: "1px",
+        borderStyle: "solid",
         borderColor: selected ? "var(--cq-border-strong)" : "var(--cq-border-default)",
-        borderLeft: selected
-          ? "4px solid var(--cq-color-primary-500)"
-          : "1px solid var(--cq-border-default)",
         borderRadius: "var(--cq-radius-md)",
       }}
     >

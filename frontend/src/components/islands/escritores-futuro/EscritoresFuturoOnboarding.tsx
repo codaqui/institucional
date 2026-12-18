@@ -168,6 +168,7 @@ function EscritoresFuturoOnboardingFlow() {
   const lastPersistedRef = useRef(canonicalDraft);
   const buildingKitRef = useRef(false);
   const startButtonRef = useRef<HTMLButtonElement | null>(null);
+  const confirmationRef = useRef<HTMLFieldSetElement | null>(null);
   const confirmMessageRef = useRef<HTMLParagraphElement | null>(null);
   const confirmButtonRef = useRef<HTMLButtonElement | null>(null);
   const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -277,12 +278,44 @@ function EscritoresFuturoOnboardingFlow() {
     setConfirmingNewIdea(false);
   }
 
-  function handleNewIdeaConfirmationKeyDown(event: KeyboardEvent<HTMLFieldSetElement>) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      cancelNewIdeaConfirmation();
-      return;
+  useEffect(() => {
+    if (!confirmingNewIdea) return;
+
+    function preventOutsideFocusOnMouseDown(event: MouseEvent) {
+      const fieldset = confirmationRef.current;
+      const target = event.target as Node | null;
+      if (fieldset && target && !fieldset.contains(target)) {
+        event.preventDefault();
+      }
     }
+
+    document.addEventListener("mousedown", preventOutsideFocusOnMouseDown, true);
+    return () => document.removeEventListener("mousedown", preventOutsideFocusOnMouseDown, true);
+  }, [confirmingNewIdea]);
+
+  useEffect(() => {
+    if (!confirmingNewIdea) return;
+
+    function handleGlobalConfirmationKeyDown(event: globalThis.KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        cancelNewIdeaConfirmation();
+        return;
+      }
+      if (event.key === "Tab") {
+        const fieldset = confirmationRef.current;
+        if (fieldset && !fieldset.contains(document.activeElement)) {
+          event.preventDefault();
+          confirmButtonRef.current?.focus();
+        }
+      }
+    }
+
+    window.addEventListener("keydown", handleGlobalConfirmationKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalConfirmationKeyDown);
+  }, [confirmingNewIdea]);
+
+  function handleNewIdeaConfirmationKeyDown(event: KeyboardEvent<HTMLFieldSetElement>) {
     if (event.key !== "Tab") return;
 
     const active = document.activeElement;
@@ -496,6 +529,7 @@ function EscritoresFuturoOnboardingFlow() {
         {confirmingNewIdea ? (
           <Box
             id={NEW_IDEA_CONFIRMATION_ID}
+            ref={confirmationRef}
             component="fieldset"
             aria-describedby={NEW_IDEA_CONFIRM_DESC_ID}
             onKeyDown={handleNewIdeaConfirmationKeyDown}

@@ -345,19 +345,6 @@ export function LocationStep({
       aria-labelledby="location-step-heading"
     >
       <Typography
-        component="p"
-        sx={{
-          m: 0,
-          mb: 1.5,
-          fontSize: "var(--cq-font-size-sm)",
-          fontWeight: 700,
-          color: "var(--cq-link)",
-        }}
-      >
-        Onde acontece · pergunta 75 do Anexo I
-      </Typography>
-
-      <Typography
         component="h2"
         id="location-step-heading"
         variant="h4"
@@ -373,7 +360,7 @@ export function LocationStep({
       </Typography>
 
       <Typography component="p" color="text.secondary" sx={{ maxWidth: "66ch", mb: 3 }}>
-        Pergunta 75: “Onde o problema acontece e onde a ideia seria feita?”. Você pode buscar um
+        Esta etapa responde à pergunta 75 do Anexo I: “Onde o problema acontece e onde a ideia seria feita?”. Você pode buscar um
         endereço aberto no OpenStreetMap, escolher um imóvel da base municipal quando publicada ou
         preencher os campos manualmente. Se ainda não souber o local, marque “Ainda não sei o local” e
         siga adiante sem bloqueio.

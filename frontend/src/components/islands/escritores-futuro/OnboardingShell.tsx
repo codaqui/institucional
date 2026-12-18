@@ -126,6 +126,7 @@ export function OnboardingShell({
             lg: "270px minmax(0, 1fr) 320px",
           },
           alignItems: "stretch",
+          overflow: "visible",
         }}
       >
         <ChapterNav

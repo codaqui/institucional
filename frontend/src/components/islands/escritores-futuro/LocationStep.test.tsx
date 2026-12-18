@@ -221,6 +221,21 @@ function renderStatefulLocation(options?: {
 }
 
 describe("LocationStep", () => {
+  it("não renderiza kicker acima do h2 e move pergunta 75 do Anexo I para a introdução", () => {
+    renderStaticLocation();
+    expect(screen.queryByText("Onde acontece · pergunta 75 do Anexo I")).toBeNull();
+    const heading = screen.getByRole("heading", { name: "Onde acontece" });
+    expect(heading).toBeInTheDocument();
+    expect(heading.previousElementSibling).toBeNull();
+    expect(
+      screen.getByText(
+        (content, element) =>
+          element?.tagName === "P" &&
+          content.includes("pergunta 75 do Anexo I") &&
+          content.includes("Onde o problema acontece"),
+      ),
+    ).toBeInTheDocument();
+  });
   beforeEach(() => {
     leafletMock.maps.length = 0;
   });

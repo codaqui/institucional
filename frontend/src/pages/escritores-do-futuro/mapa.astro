@@ -15,7 +15,6 @@ const geojsonDownloadUrl = "/escritores-do-futuro/dados/imoveis-municipais.geojs
   description="Mapa público OpenStreetMap com camada municipal opcional de imóveis para propostas do programa Escritores do Futuro, lista pesquisável equivalente e download GeoJSON."
 >
   <PageHero
-    eyebrow="Escritores do Futuro"
     title="Mapa de imóveis municipais"
     subtitle="Localize imóveis públicos e consulte a situação registrada para apresentar ideias e propostas no programa."
     align="left"
@@ -30,26 +29,26 @@ const geojsonDownloadUrl = "/escritores-do-futuro/dados/imoveis-municipais.geojs
       <p class="mb-3 text-text-primary">
         Esta página é uma ferramenta cívica de autoria de Matheus Barros, secretário de Planejamento da Prefeitura de Maringá, com apoio da Codaqui.
       </p>
-      <p class="mb-6 text-text-secondary">
+      <p class="mb-6 max-w-[32rem] text-text-secondary">
         A ferramenta é publicada no portal da Codaqui e não constitui canal oficial da Prefeitura de Maringá. Os documentos do programa estão em minuta; apenas o órgão gestor municipal pode publicar o cadastro oficial de imóveis e atualizá-lo nos canais oficiais.
       </p>
 
-      <div class="grid gap-6 md:grid-cols-3">
-        <div class="rounded-xl border border-border bg-body p-4">
+      <div class="grid gap-8 md:grid-cols-3 md:gap-10">
+        <div>
           <h3 class="mb-2 text-lg font-bold text-text-primary">Mapa-base OpenStreetMap</h3>
           <p class="text-sm leading-relaxed text-text-secondary">
             Ruas, bairros e referências geográficas abertas servidas pelo OpenStreetMap. O mapa-base mostra o contexto da cidade e não representa, por si só, o cadastro imobiliário municipal. Ao carregar o mapa, o navegador solicita os tiles ao OpenStreetMap.
           </p>
         </div>
 
-        <div class="rounded-xl border border-border bg-body p-4">
+        <div>
           <h3 class="mb-2 text-lg font-bold text-text-primary">Camada municipal opcional</h3>
           <p class="text-sm leading-relaxed text-text-secondary">
             Dados oficiais só aparecem quando a Prefeitura disponibiliza a base aberta e ela é validada no build. São aceitos SIRGAS 2000 geográfico (EPSG:4674), UTM 22S (EPSG:31982) e WGS 84 (EPSG:4326), sempre convertidos para WGS 84 no padrão GeoJSON (RFC 7946).
           </p>
         </div>
 
-        <div class="rounded-xl border border-border bg-body p-4">
+        <div>
           <h3 class="mb-2 text-lg font-bold text-text-primary">Privacidade e proteção de dados</h3>
           <p class="text-sm leading-relaxed text-text-secondary">
             Somente campos públicos do art. 6º, § 7º são preservados. Ocupante pessoa física, CPF e dados pessoais de certidões são descartados. A busca da lista acontece somente no seu navegador: nenhuma consulta é enviada a backend, analytics ou IA.
@@ -59,7 +58,7 @@ const geojsonDownloadUrl = "/escritores-do-futuro/dados/imoveis-municipais.geojs
 
       {
         dataset.status === "unpublished" && (
-          <p class="mt-6 rounded-xl border border-primary-200 bg-primary-50 p-4 font-semibold text-text-primary" role="status">
+          <p class="mt-6 rounded-xl border border-border bg-sunken p-4 font-semibold text-text-primary" role="status">
             {dataset.notice} — nenhum imóvel, matrícula ou perímetro foi inventado para preencher o mapa.
           </p>
         )

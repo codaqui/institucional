@@ -70,7 +70,81 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function mediaStylesFor(element: HTMLElement, insideMinWidthMedia: boolean): CSSStyleDeclaration[] {
+  type CandidateRule = CSSRule & {
+    cssRules?: CSSRuleList;
+    conditionText?: string;
+    selectorText?: string;
+    style?: CSSStyleDeclaration;
+  };
+  const matches: CSSStyleDeclaration[] = [];
+
+  function walk(rules: CSSRuleList, inMedia: boolean) {
+    for (const raw of Array.from(rules)) {
+      const rule = raw as CandidateRule;
+      if (rule.selectorText && rule.style) {
+        try {
+          if (element.matches(rule.selectorText) && inMedia === insideMinWidthMedia) {
+            matches.push(rule.style);
+          }
+        } catch {
+          // seletores complexos não suportados pelo jsdom são ignorados
+        }
+      } else if (rule.cssRules && rule.cssRules.length > 0) {
+        const condition = rule.conditionText ?? "";
+        walk(rule.cssRules, inMedia || condition.includes("min-width"));
+      }
+    }
+  }
+
+  for (const sheet of Array.from(document.styleSheets)) {
+    try {
+      if (sheet.cssRules) walk(sheet.cssRules, false);
+    } catch {
+      // folha externa inacessível
+    }
+  }
+  return matches;
+}
+
+function expectInnerStickyLg(inner: HTMLElement, outer: HTMLElement) {
+  const mediaStyles = mediaStylesFor(inner, true);
+  const nonMediaStyles = mediaStylesFor(inner, false);
+
+  expect(mediaStyles.some((s) => s.getPropertyValue("position") === "sticky")).toBe(true);
+  expect(mediaStyles.some((s) => s.getPropertyValue("top") !== "")).toBe(true);
+  expect(mediaStyles.some((s) => s.getPropertyValue("max-height") !== "")).toBe(true);
+  expect(mediaStyles.some((s) => s.getPropertyValue("overflow-y") === "auto")).toBe(true);
+  expect(nonMediaStyles.some((s) => s.getPropertyValue("position") === "sticky")).toBe(false);
+  expect(mediaStylesFor(outer, true).some((s) => s.getPropertyValue("position") === "sticky")).toBe(false);
+}
+
 describe("OnboardingShell", () => {
+  it("envolve rail e kit em conteúdo interno sticky em lg, mantendo containers externos esticados e mobile sem sticky base", () => {
+    mockCompactViewport(false);
+    renderWithMui(
+      <OnboardingShell {...makeProps()}>
+        <div style={{ minHeight: "2400px" }}>Capítulo longo</div>
+      </OnboardingShell>,
+    );
+
+    const nav = screen.getByRole("navigation", { name: /capítulos/i });
+    const navInner = nav.firstElementChild as HTMLElement;
+    expect(navInner).not.toBeNull();
+    expect(navInner.querySelector("h2")).not.toBeNull();
+    expect(navInner.querySelector('[role="progressbar"]')).not.toBeNull();
+
+    expectInnerStickyLg(navInner, nav);
+
+    const kitAside = screen.getByRole("complementary", { name: /seu kit/i });
+    const kitInner = kitAside.firstElementChild as HTMLElement;
+    expect(kitInner).not.toBeNull();
+    expect(kitInner.querySelector("h2#onboarding-kit-heading")).not.toBeNull();
+    expect(kitInner.querySelector("ul")).not.toBeNull();
+
+    expectInnerStickyLg(kitInner, kitAside);
+  });
+
   it("mostra capítulos, progresso e kit sem depender só de cor", () => {
     const props = makeProps();
     renderWithMui(<OnboardingShell {...props}><h2>Conteúdo atual</h2></OnboardingShell>);

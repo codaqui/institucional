@@ -370,19 +370,6 @@ export function ReviewStep({
   return (
     <Box sx={{ minWidth: 0 }}>
       <Typography
-        component="p"
-        sx={{
-          m: 0,
-          mb: 1.5,
-          fontSize: "var(--cq-font-size-sm)",
-          fontWeight: 700,
-          color: "var(--cq-link)",
-        }}
-      >
-        Revisão final · confira antes de gerar o pacote
-      </Typography>
-
-      <Typography
         component="h2"
         id="review-step-heading"
         variant="h4"

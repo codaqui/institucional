@@ -65,6 +65,13 @@ function StatefulConcept({
 }
 
 describe("ConceptStep", () => {
+  it("não renderiza kicker acima do heading e mantém título e conteúdo substantivo", () => {
+    renderWithMui(<ConceptStep {...makeStaticProps()} />);
+    expect(screen.queryByText("Conceituação · ideia em construção")).toBeNull();
+    const heading = screen.getByRole("heading", { name: "Conceituação da ideia" });
+    expect(heading).toBeInTheDocument();
+    expect(heading.previousElementSibling).toBeNull();
+  });
   it("pergunta problema antes do nome e anuncia erro sem apagar a resposta", async () => {
     const user = userEvent.setup();
     const onContinue = vi.fn();

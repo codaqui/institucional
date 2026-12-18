@@ -453,6 +453,10 @@ function MunicipalMapContent({
               download="imoveis-municipais.geojson"
               variant="outlined"
               size="small"
+              sx={{
+                color: "var(--cq-link)",
+                "&:hover": { color: "var(--cq-link-hover)" },
+              }}
             >
               Baixar GeoJSON dos imóveis
             </Button>
