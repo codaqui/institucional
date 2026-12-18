@@ -162,7 +162,7 @@ describe("ReviewStep", () => {
 
   it("mostra local marcado como ainda não sei sem bloquear o ZIP", () => {
     const draft = createKitReadyDraft({
-      concept: { ...createKitReadyDraft().concept, q75: "" },
+      concept: { ...createKitReadyDraft().concept, q75: "Ainda não sei o local" },
       location: {
         ...createKitReadyDraft().location,
         status: "unknown",
@@ -179,8 +179,32 @@ describe("ReviewStep", () => {
 
     renderReviewStep(draft, { readiness });
 
-    expect(screen.getByText(/ainda não sei o local/i)).toBeTruthy();
+    expect(screen.getAllByText(/ainda não sei o local/i).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: /baixar kit completo/i })).toBeEnabled();
+  });
+
+  it("unknown em review nunca exibe matrícula, imóvel ou coordenadas residuais, mas mostra notas e q75 (C2/I2)", () => {
+    const draft = createKitReadyDraft({
+      concept: {
+        ...createKitReadyDraft().concept,
+        q75: "Ainda não sei o local. Perto da praça, a confirmar",
+      },
+      location: {
+        ...createKitReadyDraft().location,
+        status: "unknown",
+        text: "Perto da praça, a confirmar",
+        registration: "556677",
+        propertyId: "imovel-residual-1",
+        point: [-51.9386, -23.4205],
+      },
+    });
+    renderReviewStep(draft, { readiness: getKitReadiness(draft) });
+
+    expect(screen.getByText("Ainda não sei o local. Perto da praça, a confirmar")).toBeTruthy();
+    expect(screen.queryByText(/556677/)).toBeNull();
+    expect(screen.queryByText(/imovel-residual-1/)).toBeNull();
+    expect(screen.queryByText(/Longitude -51\.9386/)).toBeNull();
+    expect(screen.queryByText(/Matrícula ou inscrição informada/)).toBeNull();
   });
 
   it("exibe openQuestions sem bloquear o kit quando só há pontos de obra em aberto", () => {

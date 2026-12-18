@@ -21,6 +21,7 @@ import {
   type OnboardingState,
 } from "../../../lib/escritores-futuro/onboarding-state";
 import { getKitReadiness, getOpenQuestions } from "../../../lib/escritores-futuro/readiness";
+import { buildAnexoIAnswers } from "../../../lib/escritores-futuro/docx";
 import type {
   ExecutionData,
   IdeaDraftV1,
@@ -293,7 +294,7 @@ describe("ExecutionStep", () => {
     expect(within(cardFor("q24-colaboracao")).getByRole("textbox")).toHaveValue(answerText);
   });
 
-  it("mantém instrumentos não confirmados em branco, exige ao menos um e limpa ao desmarcar", async () => {
+  it("preserva texto digitado ao desmarcar/remarcar instrumento e mantém DOCX em branco só enquanto desmarcado (I5)", async () => {
     const onContinueSpy = vi.fn();
     const { draftRef } = renderExecutionStep(
       { actionTags: ["cultura"], participantTags: ["osc"] },
@@ -313,14 +314,22 @@ describe("ExecutionStep", () => {
     expect(draftRef.current.execution.answers["20"]).toBeUndefined();
     expect(draftRef.current.execution.selectedInstruments).toEqual(["q24-colaboracao"]);
     expect(getKitReadiness(draftRef.current).missing.filter((m) => m.kind.startsWith("instrument"))).toHaveLength(0);
+    expect(buildAnexoIAnswers(draftRef.current).q24).toBe(text);
 
     await user.click(screen.getByRole("checkbox", { name: /usar termo de colaboração/i }));
     expect(draftRef.current.execution.selectedInstruments).toEqual([]);
-    expect(draftRef.current.execution.answers["24"] ?? "").toBe("");
+    expect(draftRef.current.execution.answers["24"]).toBe(text);
+    expect(buildAnexoIAnswers(draftRef.current).q24).toBe("");
     expect(screen.queryByRole("alert")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: /salvar e continuar/i }));
     expect(screen.getByRole("alert")).toHaveTextContent(/pelo menos um instrumento/i);
+
+    await user.click(screen.getByRole("checkbox", { name: /usar termo de colaboração/i }));
+    expect(draftRef.current.execution.selectedInstruments).toEqual(["q24-colaboracao"]);
+    expect(draftRef.current.execution.answers["24"]).toBe(text);
+    expect(within(cardFor("q24-colaboracao")).getByRole("textbox")).toHaveValue(text);
+    expect(buildAnexoIAnswers(draftRef.current).q24).toBe(text);
   });
 
   it("mostra caderno de cada escolha e deduplica caderno agrupado compartilhado", async () => {

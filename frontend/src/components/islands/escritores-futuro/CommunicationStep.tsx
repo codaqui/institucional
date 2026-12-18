@@ -435,7 +435,7 @@ const CommunicationQuestionField = memo(function CommunicationQuestionField({
           m: 0,
           color: "text.primary",
           p: 1.5,
-          bgcolor: "var(--cq-color-primary-50)",
+          bgcolor: "var(--cq-bg-sunken)",
           borderRadius: "var(--cq-radius-sm)",
         }}
       >

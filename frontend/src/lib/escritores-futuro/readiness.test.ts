@@ -59,15 +59,25 @@ describe("getKitReadiness", () => {
     expect(questionNumbers(draft)).toContain(75);
   });
 
-  it("aceita local desconhecido (status unknown) com q75 vazio", () => {
-    const draft = createKitReadyDraft();
-    draft.location.status = "unknown";
-    draft.location.text = "";
-    draft.location.address = "";
-    draft.location.point = null;
-    draft.concept.q75 = "";
+  it("exige q75 preenchido também em unknown, aceitando o texto 'Ainda não sei o local' composto (C2)", () => {
+    const withUncertainty = createKitReadyDraft();
+    withUncertainty.location = {
+      ...withUncertainty.location,
+      status: "unknown",
+      text: "",
+      address: "",
+      point: null,
+    };
+    withUncertainty.concept.q75 = "Ainda não sei o local";
+    expect(getKitReadiness(withUncertainty)).toEqual({ ready: true, missing: [] });
 
-    expect(getKitReadiness(draft)).toEqual({ ready: true, missing: [] });
+    const blankQ75 = {
+      ...withUncertainty,
+      location: { ...withUncertainty.location, text: "Talvez no centro" },
+      concept: { ...withUncertainty.concept, q75: "" },
+    };
+    expect(getKitReadiness(blankQ75).ready).toBe(false);
+    expect(questionNumbers(blankQ75)).toContain(75);
   });
 
   it("aceita q75 respondido em texto quando local é conhecido", () => {

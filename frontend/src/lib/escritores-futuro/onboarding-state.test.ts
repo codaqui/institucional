@@ -12,7 +12,7 @@ import {
   type StepId,
 } from "./onboarding-state";
 import { getKitReadiness, getOpenQuestions } from "./readiness";
-import type { LocationData } from "./types";
+import type { IdeaDraftV1, LocationData } from "./types";
 
 function failingStorage(): Storage {
   return {
@@ -382,12 +382,19 @@ describe("completeStep: validação por capítulo, códigos estáveis e avanço"
 });
 
 describe("regressão: setLocation sem q75 obsoleto e validação direta de location", () => {
-  it("1. limpar texto do local conhecido bloqueia conclusão mesmo com q75 antigo preenchido", () => {
+  it("1. limpar todos os campos do local conhecido bloqueia conclusão mesmo com q75 antigo preenchido", () => {
     for (const blankText of ["", "   \n  "]) {
       const draft = createKitReadyDraft();
       const oldQ75 = draft.concept.q75;
       expect(oldQ75.trim().length).toBeGreaterThan(0);
-      draft.location.text = blankText;
+      draft.location = {
+        ...draft.location,
+        text: blankText,
+        address: "",
+        neighborhood: "",
+        reference: "",
+        point: null,
+      };
 
       const state = makeState({
         draft,
@@ -406,9 +413,72 @@ describe("regressão: setLocation sem q75 obsoleto e validação direta de locat
 
     const clearedViaAction = createKitReadyDraft();
     const clearedState = makeState({ draft: clearedViaAction, currentStep: "location" });
-    const edited = onboardingReducer(clearedState, { type: "setLocation", value: { text: "" } });
+    const edited = onboardingReducer(clearedState, {
+      type: "setLocation",
+      value: { text: "", address: "", neighborhood: "", reference: "", point: null },
+    });
     expect(edited.draft.concept.q75).toBe(clearedViaAction.concept.q75);
     expect(onboardingReducer(edited, { type: "completeStep" }).currentStep).toBe("location");
+  });
+
+  it("I3: conclui location com address, bairro, referência ou ponto composto sem exigir text sozinho", () => {
+    const variants: Partial<LocationData>[] = [
+      { text: "", address: "Rua Paraná, 1200" },
+      { text: "", neighborhood: "Jardim Novo" },
+      { text: "", reference: "Em frente à escola" },
+      { text: "", point: [-51.9386, -23.4253], address: "", neighborhood: "", reference: "" },
+    ];
+    for (const locationPatch of variants) {
+      const draft = createKitReadyDraft({
+        location: {
+          ...createKitReadyDraft().location,
+          ...locationPatch,
+        },
+        concept: { ...createKitReadyDraft().concept, q75: "" },
+      });
+      const next = onboardingReducer(makeState({ draft, currentStep: "location" }), {
+        type: "completeStep",
+      });
+      expect(next.currentStep, JSON.stringify(locationPatch)).toBe("execution");
+      expect(next.errors).toEqual([]);
+    }
+  });
+
+  it("I2: status unknown no state limpa point/geometry/registration/propertyId e preserva notas", () => {
+    const base = createKitReadyDraft();
+    const withMunicipal: IdeaDraftV1 = {
+      ...base,
+      location: {
+        ...base.location,
+        registration: "12345",
+        propertyId: "imovel-9",
+        geometry: { type: "Point", coordinates: [-51.9386, -23.4205] },
+        point: [-51.9386, -23.4205],
+        source: "municipal",
+      },
+    };
+    const next = onboardingReducer(makeState({ draft: withMunicipal, currentStep: "location" }), {
+      type: "setLocation",
+      value: { status: "unknown" },
+    });
+    expect(next.draft.location).toMatchObject({
+      status: "unknown",
+      text: withMunicipal.location.text,
+      address: withMunicipal.location.address,
+      neighborhood: withMunicipal.location.neighborhood,
+      reference: withMunicipal.location.reference,
+      point: null,
+      geometry: null,
+      registration: "",
+      propertyId: null,
+    });
+
+    const typedNote = onboardingReducer(next, {
+      type: "setLocation",
+      value: { reference: "perto de uma praça qualquer" },
+    });
+    expect(typedNote.draft.location.status).toBe("unknown");
+    expect(typedNote.draft.location.reference).toBe("perto de uma praça qualquer");
   });
 
   it("2. patch de objeto completo mudando só point não sobrescreve concept.q75 manual", () => {
@@ -438,7 +508,15 @@ describe("regressão: setLocation sem q75 obsoleto e validação direta de locat
     const base = createKitReadyDraft();
     const draft = {
       ...base,
-      location: { ...base.location, status: "known" as const, text: "" },
+      location: {
+        ...base.location,
+        status: "known" as const,
+        text: "",
+        address: "",
+        neighborhood: "",
+        reference: "",
+        point: null,
+      },
     };
     const blocked = onboardingReducer(
       makeState({

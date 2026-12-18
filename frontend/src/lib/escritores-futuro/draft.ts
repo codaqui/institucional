@@ -1,4 +1,5 @@
 import { actionTagOptions, participantTagOptions } from "./instrument-rules";
+import { isValidWgs84Geometry, isValidWgs84Point } from "./location";
 import { IDEA_SCHEMA_VERSION } from "./types";
 import type {
   CommunicationData,
@@ -112,10 +113,6 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
-}
-
 function hasStringFields(record: Record<string, unknown>, keys: readonly string[]): boolean {
   return keys.every((key) => typeof record[key] === "string");
 }
@@ -133,19 +130,12 @@ function isAnswersMap(value: unknown): value is Record<string, string> {
 }
 
 function isLocationPoint(value: unknown): value is [number, number] {
-  return (
-    Array.isArray(value) &&
-    value.length === 2 &&
-    value.every(isFiniteNumber)
-  );
+  return isValidWgs84Point(value);
 }
 
 function isLocationGeometry(value: unknown): boolean {
   if (value === null) return true;
-  if (!isRecord(value)) return false;
-  const typeOk =
-    value.type === "Point" || value.type === "Polygon" || value.type === "MultiPolygon";
-  return typeOk && Array.isArray(value.coordinates);
+  return isValidWgs84Geometry(value);
 }
 
 function isLocationData(value: unknown): boolean {

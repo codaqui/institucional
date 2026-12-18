@@ -2,6 +2,7 @@ import model from "../../data/escritores-futuro/anexo-i.generated.json";
 import { instrumentCatalog } from "./catalog";
 import { actionTagLabels, instrumentRules, participantTagLabels } from "./instrument-rules";
 import { getOpenQuestions } from "./readiness";
+import { sanitizeLocationForStatus } from "./location";
 import type {
   CommunicationData,
   IdeaDraftV1,
@@ -255,7 +256,7 @@ function displayAnswer(value: unknown, fallback: string): string {
 export function buildConceptSummary(draft: IdeaDraftV1): string {
   const concept = draft.concept;
   const communication = draft.communication;
-  const location = draft.location;
+  const location = sanitizeLocationForStatus(draft.location);
   const execution = draft.execution;
   const answers = execution?.answers ?? {};
   const name = concept?.q72?.trim() || "Ideia sem título preenchido";
@@ -287,8 +288,8 @@ export function buildConceptSummary(draft: IdeaDraftV1): string {
     "",
     "### Pergunta 75 — Onde a ideia acontece",
     "",
-    location.status === "unknown" && !concept?.q75?.trim()
-      ? "Ainda não sei o local (incerteza registrada; não impede o kit)."
+    location.status === "unknown"
+      ? displayAnswer(concept?.q75, "Ainda não sei o local")
       : displayAnswer(concept?.q75, "Local ainda não respondido."),
     "",
     `- Situação do local: ${location.status === "unknown" ? "Ainda não sei o local" : "Local informado"}`,

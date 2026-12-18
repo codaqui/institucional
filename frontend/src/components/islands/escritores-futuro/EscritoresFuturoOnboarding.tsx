@@ -18,7 +18,16 @@ import {
 } from "../../../lib/escritores-futuro/draft";
 import { downloadBlob } from "../../../lib/escritores-futuro/download";
 import type { MunicipalDataset } from "../../../lib/escritores-futuro/geojson";
-import { buildKit, loadKitAssets, suggestKitFilename } from "../../../lib/escritores-futuro/kit";
+import {
+  KitAssetLoadError,
+  buildKit,
+  loadKitAssets,
+  suggestKitFilename,
+} from "../../../lib/escritores-futuro/kit";
+import {
+  composeLocationQ75,
+  sanitizeLocationForStatus,
+} from "../../../lib/escritores-futuro/location";
 import {
   STEP_ORDER,
   createInitialOnboardingState,
@@ -115,7 +124,16 @@ function loadInitialWorkspace(): InitialWorkspace {
 }
 
 function withCanonicalFiles(draft: IdeaDraftV1): IdeaDraftV1 {
-  return { ...draft, files: selectKitDocuments(draft.execution) };
+  const location = sanitizeLocationForStatus(draft.location);
+  return {
+    ...draft,
+    location,
+    concept:
+      location.status === "unknown" && !draft.concept.q75.trim()
+        ? { ...draft.concept, q75: composeLocationQ75(location) }
+        : draft.concept,
+    files: selectKitDocuments(draft.execution),
+  };
 }
 
 function importErrorMessage(error: unknown): string {
@@ -377,7 +395,8 @@ function EscritoresFuturoOnboardingFlow() {
   }
 
   async function handleDownloadKit() {
-    const current = withCanonicalFiles(latestRef.current.draft);
+    const startedDraftSnapshot = latestRef.current.draft;
+    const current = withCanonicalFiles(startedDraftSnapshot);
     const currentDocuments = selectKitDocuments(current.execution);
     if (!getKitReadiness(current).ready) {
       setKitFeedback({
@@ -390,6 +409,7 @@ function EscritoresFuturoOnboardingFlow() {
     if (buildingKitRef.current) return;
     buildingKitRef.current = true;
     const startedProposalId = current.proposalId;
+    const startedUpdatedAt = current.updatedAt;
     setKitFeedback({
       kind: "progress",
       text: "Gerando o kit completo localmente no seu navegador. Aguarde um instante.",
@@ -398,19 +418,42 @@ function EscritoresFuturoOnboardingFlow() {
     try {
       const assets = await loadKitAssets(currentDocuments);
       const zipBytes = await buildKit(current, assets);
-      if (latestRef.current.draft.proposalId !== startedProposalId) return;
+      const latestDraft = latestRef.current.draft;
+      if (
+        latestDraft !== startedDraftSnapshot ||
+        latestDraft.updatedAt !== startedUpdatedAt ||
+        latestDraft.proposalId !== startedProposalId
+      ) {
+        if (latestDraft.proposalId === startedProposalId) {
+          setKitFeedback({
+            kind: "error",
+            text: "O rascunho foi alterado durante a geração do kit. Por segurança, nada foi baixado: revise a versão atual e clique novamente em Baixar kit completo.",
+          });
+        }
+        return;
+      }
 
       downloadBlob(zipBytes, suggestKitFilename(current), "application/zip");
       setKitFeedback({
         kind: "success",
         text: "Kit baixado. Seu rascunho continua salvo neste navegador.",
       });
-    } catch {
+    } catch (error) {
       if (latestRef.current.draft.proposalId !== startedProposalId) return;
-      setKitFeedback({
-        kind: "error",
-        text: "Não foi possível gerar o kit agora. Confira sua conexão para carregar os arquivos públicos ou baixe o rascunho em JSON para continuar.",
-      });
+      const isAssetFetchFailure =
+        error instanceof KitAssetLoadError ||
+        (error instanceof Error && error.name === "KitAssetLoadError");
+      if (isAssetFetchFailure) {
+        setKitFeedback({
+          kind: "error",
+          text: "Não foi possível carregar os arquivos públicos do kit pela rede. Confira sua conexão e tente novamente, ou baixe o rascunho em JSON para continuar.",
+        });
+      } else {
+        setKitFeedback({
+          kind: "error",
+          text: "Não foi possível montar o kit com os dados atuais do rascunho. Revise as informações do local e dos instrumentos ou baixe o rascunho em JSON para continuar.",
+        });
+      }
     } finally {
       buildingKitRef.current = false;
     }
@@ -827,35 +870,17 @@ function EscritoresFuturoOnboardingFlow() {
         );
       case "review":
         return (
-          <>
-            {kitFeedback ? (
-              <Alert
-                severity={
-                  kitFeedback.kind === "success"
-                    ? "success"
-                    : kitFeedback.kind === "error"
-                      ? "error"
-                      : "info"
-                }
-                role={kitFeedback.kind === "error" ? "alert" : "status"}
-                aria-live="polite"
-                sx={{ mb: 3 }}
-              >
-                {kitFeedback.text}
-              </Alert>
-            ) : null}
-            <ReviewStep
-              draft={canonicalDraft}
-              readiness={readiness}
-              documents={documents}
-              onEdit={(step) => dispatch({ type: "goToStep", step })}
-              onDownloadDraft={handleDownloadDraft}
-              onDownloadKit={() => {
-                void handleDownloadKit();
-              }}
-              onClear={handleClearDraft}
-            />
-          </>
+          <ReviewStep
+            draft={canonicalDraft}
+            readiness={readiness}
+            documents={documents}
+            onEdit={(step) => dispatch({ type: "goToStep", step })}
+            onDownloadDraft={handleDownloadDraft}
+            onDownloadKit={() => {
+              void handleDownloadKit();
+            }}
+            onClear={handleClearDraft}
+          />
         );
       default:
         return renderWelcome();
@@ -881,6 +906,22 @@ function EscritoresFuturoOnboardingFlow() {
         onNavigate={(step) => dispatch({ type: "goToStep", step })}
         kitDocuments={documents}
       >
+        {kitFeedback ? (
+          <Alert
+            severity={
+              kitFeedback.kind === "success"
+                ? "success"
+                : kitFeedback.kind === "error"
+                  ? "error"
+                  : "info"
+            }
+            role={kitFeedback.kind === "error" ? "alert" : "status"}
+            aria-live="polite"
+            sx={{ mb: 3 }}
+          >
+            {kitFeedback.text}
+          </Alert>
+        ) : null}
         {renderCurrentStep()}
       </OnboardingShell>
     </Box>

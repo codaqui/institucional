@@ -45,7 +45,6 @@ export function getKitReadiness(draft: IdeaDraftV1): { ready: boolean; missing: 
   const missing: MissingField[] = [];
 
   for (const question of CONCEPT_REQUIRED_QUESTIONS) {
-    if (question === 75 && draft.location.status === "unknown") continue;
     const value = draft.concept?.[`q${question}`];
     if (isBlank(value)) {
       missing.push({

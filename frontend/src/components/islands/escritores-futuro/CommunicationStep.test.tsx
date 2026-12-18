@@ -29,6 +29,27 @@ beforeEach(() => {
   user = userEvent.setup();
 });
 
+function backgroundDeclarationsFor(element: HTMLElement): string[] {
+  const classes = Array.from(element.classList);
+  const results: string[] = [];
+  for (const sheet of Array.from(document.styleSheets)) {
+    let rules: CSSRuleList;
+    try {
+      rules = sheet.cssRules;
+    } catch {
+      continue;
+    }
+    for (const rule of Array.from(rules)) {
+      if (!(rule instanceof CSSStyleRule)) continue;
+      const selectors = rule.selectorText.split(",").map((s) => s.trim());
+      if (!selectors.some((sel) => classes.some((cls) => sel.includes(`.${cls}`)))) continue;
+      const bg = rule.style.backgroundColor || rule.style.getPropertyValue("background-color");
+      if (bg) results.push(bg);
+    }
+  }
+  return results;
+}
+
 function communicationState(draft: IdeaDraftV1): OnboardingState {
   return {
     ...createInitialOnboardingState(draft),
@@ -400,5 +421,48 @@ describe("CommunicationStep", () => {
     for (const box of screen.getAllByRole("textbox")) {
       expect(Number.parseFloat(window.getComputedStyle(box).fontSize)).toBeGreaterThanOrEqual(16);
     }
+  });
+
+  it("usa superfície semântica adaptativa em Onde será usada (sem primary-50 fixo) e --cq-link no lead (C1)", () => {
+    document.documentElement.dataset.theme = "dark";
+    renderWithMui(<CommunicationStep {...makeStaticProps({})} />);
+
+    const whyBlocks = Array.from(document.querySelectorAll<HTMLElement>('[id$="-why"]')).filter((el) =>
+      el.textContent?.includes("Onde será usada:"),
+    );
+    expect(whyBlocks.length).toBeGreaterThanOrEqual(26);
+    for (const block of whyBlocks) {
+      const backgrounds = backgroundDeclarationsFor(block);
+      expect(backgrounds.length, `regra de fundo de #${block.id}`).toBeGreaterThan(0);
+      for (const bg of backgrounds) {
+        expect(bg).not.toContain("--cq-color-primary-50");
+      }
+      const lead = block.querySelector("strong");
+      expect(lead).not.toBeNull();
+      const leadColors: string[] = [];
+      for (const sheet of Array.from(document.styleSheets)) {
+        let rules: CSSRuleList;
+        try {
+          rules = sheet.cssRules;
+        } catch {
+          continue;
+        }
+        for (const rule of Array.from(rules)) {
+          if (!(rule instanceof CSSStyleRule)) continue;
+          if (
+            rule.selectorText
+              .split(",")
+              .some((sel) =>
+                Array.from(lead!.classList).some((cls) => sel.trim().includes(`.${cls}`)),
+              )
+          ) {
+            const color = rule.style.color;
+            if (color) leadColors.push(color);
+          }
+        }
+      }
+      expect(leadColors.some((c) => c.includes("--cq-link"))).toBe(true);
+    }
+    delete document.documentElement.dataset.theme;
   });
 });

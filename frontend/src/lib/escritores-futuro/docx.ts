@@ -3,6 +3,7 @@ import PizZip from "pizzip";
 
 import model from "../../data/escritores-futuro/anexo-i.generated.json";
 import { instrumentRules } from "./instrument-rules";
+import { composeLocationQ75 } from "./location";
 import type { CommunicationData, ConceptData, IdeaDraftV1 } from "./types";
 
 const FIXED_ZIP_DATE = new Date("2000-01-01T00:00:00.000Z");
@@ -25,6 +26,9 @@ export function buildAnexoIAnswers(draft: IdeaDraftV1): Record<string, string> {
     answers[`q${question}`] = toAnswerText(
       draft.concept?.[`q${question}` as keyof ConceptData],
     );
+  }
+  if (draft.location?.status === "unknown" && answers.q75.trim().length === 0) {
+    answers.q75 = composeLocationQ75(draft.location);
   }
 
   for (let question = 80; question <= 105; question += 1) {

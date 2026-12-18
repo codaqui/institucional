@@ -304,19 +304,13 @@ export function ExecutionStep({ draft, dispatch, errors, onContinue, onBack }: S
 
   const handleInstrumentToggle = useCallback((instrumentId: string, checked: boolean) => {
     focusFirstErrorPendingRef.current = false;
-    const definition = DEFINITION_BY_ID.get(instrumentId);
     const current = executionRef.current;
     const nextSelected = checked
       ? Array.from(new Set([...current.selectedInstruments, instrumentId]))
       : current.selectedInstruments.filter((id) => id !== instrumentId);
-    const nextAnswers =
-      !checked && definition
-        ? { ...current.answers, [String(definition.questionNumber)]: "" }
-        : current.answers;
     const nextExecution: ExecutionData = {
       ...current,
       selectedInstruments: nextSelected,
-      answers: nextAnswers,
     };
     executionRef.current = nextExecution;
     setLocalExecution(nextExecution);
@@ -332,18 +326,6 @@ export function ExecutionStep({ draft, dispatch, errors, onContinue, onBack }: S
         return issue.questionNumber !== undefined && nextSelectedQuestionNumbers.has(issue.questionNumber);
       }),
     );
-
-    if (!checked && definition) {
-      const key = String(definition.questionNumber);
-      dispatch({
-        type: "setExecution",
-        value: {
-          selectedInstruments: nextSelected,
-          answers: { [key]: "" },
-        },
-      });
-      return;
-    }
 
     dispatch({
       type: "setExecution",

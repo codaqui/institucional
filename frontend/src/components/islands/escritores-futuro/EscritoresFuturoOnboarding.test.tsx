@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import PizZip from "pizzip";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,6 +12,7 @@ import {
 } from "../../../lib/escritores-futuro/draft";
 import { createEmptyIdea, selectKitDocuments } from "../../../lib/escritores-futuro/catalog";
 import { downloadBlob } from "../../../lib/escritores-futuro/download";
+import { buildKit, loadKitAssets } from "../../../lib/escritores-futuro/kit";
 import type { IdeaDraftV1 } from "../../../lib/escritores-futuro/types";
 import { createKitReadyDraft } from "../../../test/fixtures/escritores-futuro";
 import { renderWithMui } from "../../../test/render-mui";
@@ -19,6 +21,15 @@ import { EscritoresFuturoOnboarding } from "./EscritoresFuturoOnboarding";
 vi.mock("../../../lib/escritores-futuro/download", () => ({
   downloadBlob: vi.fn(),
 }));
+
+vi.mock("../../../lib/escritores-futuro/kit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../lib/escritores-futuro/kit")>();
+  return {
+    ...actual,
+    loadKitAssets: vi.fn(actual.loadKitAssets),
+    buildKit: vi.fn(actual.buildKit),
+  };
+});
 
 vi.mock("leaflet", () => {
   function createLayer(kind: string) {
@@ -39,6 +50,9 @@ vi.mock("leaflet", () => {
       on() {
         return layer;
       },
+      off() {
+        return layer;
+      },
       getBounds() {
         return { isValid: () => false };
       },
@@ -52,6 +66,16 @@ vi.mock("leaflet", () => {
         const map = {
           container,
           layers: new Set<unknown>(),
+          handlers: {} as Record<string, Array<(event?: unknown) => void>>,
+          on(event: string, handler: (event?: unknown) => void) {
+            map.handlers[event] = [...(map.handlers[event] ?? []), handler];
+            return map;
+          },
+          off(event: string, handler?: (event?: unknown) => void) {
+            if (!handler) delete map.handlers[event];
+            else map.handlers[event] = (map.handlers[event] ?? []).filter((h) => h !== handler);
+            return map;
+          },
           addLayer(item: unknown) {
             map.layers.add(item);
           },
@@ -119,6 +143,8 @@ describe("EscritoresFuturoOnboarding", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.mocked(downloadBlob).mockReset();
+    vi.mocked(loadKitAssets).mockClear();
+    vi.mocked(buildKit).mockClear();
   });
 
   afterEach(() => {
@@ -634,6 +660,123 @@ describe("EscritoresFuturoOnboarding", () => {
     await new Promise((resolveTimer) => setTimeout(resolveTimer, 300));
     expect(downloadBlob).toHaveBeenCalledTimes(1);
   }, 20_000);
+
+  it("rejeita importação JSON com point fora do domínio ou anel de geometria inválido sem tocar rascunho (I4)", async () => {
+    const user = userEvent.setup();
+    const existing = createKitReadyDraft();
+    localStorage.setItem(DRAFT_KEY, serializeDraft(existing));
+    const fetchMock = mockKitAssets();
+    renderWithMui(<EscritoresFuturoOnboarding />);
+    fetchMock.mockClear();
+
+    const input = screen.getByLabelText(/importar rascunho em json/i);
+    const existingRaw = localStorage.getItem(DRAFT_KEY);
+
+    const outOfDomain = {
+      ...existing,
+      location: { ...existing.location, point: [999, 999] },
+    };
+    await user.upload(
+      input,
+      new File([JSON.stringify(outOfDomain)], "ponto-invalido.json", { type: "application/json" }),
+    );
+    const firstError = await screen.findByRole("alert");
+    expect(firstError).toHaveTextContent(/estrutura do rascunho é inválida/i);
+
+    const emptyRing = {
+      ...existing,
+      location: {
+        ...existing.location,
+        geometry: { type: "Polygon", coordinates: [] },
+        point: null,
+      },
+    };
+    await user.upload(
+      input,
+      new File([JSON.stringify(emptyRing)], "anel-vazio.json", { type: "application/json" }),
+    );
+    await waitFor(() => {
+      expect(screen.getAllByRole("alert").some((el) => /estrutura do rascunho é inválida/i.test(el.textContent ?? ""))).toBe(true);
+    });
+
+    expect(localStorage.getItem(DRAFT_KEY)).toBe(existingRaw);
+    expect(screen.queryByText(/Rascunho importado com sucesso/)).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("distingue falha de fetch de assets (conexão) de erro local determinístico do kit (I4)", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(DRAFT_KEY, serializeDraft(createKitReadyDraft()));
+    mockKitAssets();
+    renderWithMui(<EscritoresFuturoOnboarding />);
+    await resumeAndOpenReview(user);
+
+    const networkError = new Error("fetch failed");
+    networkError.name = "KitAssetLoadError";
+    vi.mocked(loadKitAssets).mockImplementationOnce(async () => {
+      throw networkError;
+    });
+    await user.click(screen.getByRole("button", { name: /baixar kit completo/i }));
+    const networkAlert = await screen.findByText(/confira sua conexão|carregar os arquivos públicos pela rede/i);
+    expect(networkAlert.closest('[role="alert"]')).not.toBeNull();
+    expect(downloadBlob).not.toHaveBeenCalled();
+
+    vi.mocked(buildKit).mockImplementationOnce(async () => {
+      throw new Error("Modelo do Anexo I inválido: word/document.xml ausente.");
+    });
+    await user.click(screen.getByRole("button", { name: /baixar kit completo/i }));
+    const localAlert = await screen.findByText(/montar o kit com os dados atuais do rascunho/i);
+    const alertBox = localAlert.closest('[role="alert"]');
+    expect(alertBox).not.toBeNull();
+    expect(alertBox?.textContent ?? "").not.toMatch(/conexão/i);
+    expect(downloadBlob).not.toHaveBeenCalled();
+  }, 20_000);
+
+  it("não baixa ZIP desatualizado nem anuncia sucesso se o rascunho mudar durante build pausado (I6)", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(DRAFT_KEY, serializeDraft(createKitReadyDraft()));
+    mockKitAssets();
+
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolveGate) => {
+      release = resolveGate;
+    });
+    vi.mocked(buildKit).mockImplementationOnce(async () => {
+      await gate;
+      return new Uint8Array([0x50, 0x4b, 0x05, 0x06]);
+    });
+
+    renderWithMui(<EscritoresFuturoOnboarding />);
+    await resumeAndOpenReview(user);
+    await user.click(screen.getByRole("button", { name: /baixar kit completo/i }));
+    await waitFor(() => expect(vi.mocked(buildKit)).toHaveBeenCalledTimes(1));
+
+    await user.click(screen.getByRole("button", { name: /editar conceituação/i }));
+    await waitFor(() => expect(document.getElementById("concept-q72")).not.toBeNull());
+    fireEvent.change(document.getElementById("concept-q72")!, {
+      target: { value: "Título alterado durante geração do kit" },
+    });
+
+    await act(async () => {
+      release!();
+      await gate;
+    });
+
+    await screen.findByText(/rascunho foi alterado durante a geração do kit/i);
+    expect(downloadBlob).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Kit baixado\. Seu rascunho continua salvo/i)).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: /salvar e continuar/i }));
+    await screen.findByRole("heading", { name: "Revisão e download" });
+    await user.click(screen.getByRole("button", { name: /baixar kit completo/i }));
+
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+    const [zipBytes] = vi.mocked(downloadBlob).mock.calls[0];
+    const zip = new PizZip(zipBytes);
+    const ideaJson = JSON.parse(zip.file("ideia.json")!.asText()) as IdeaDraftV1;
+    expect(ideaJson.concept.q72).toBe("Título alterado durante geração do kit");
+    expect(await screen.findByText(/Kit baixado\. Seu rascunho continua salvo/i)).toBeInTheDocument();
+  }, 30_000);
 
   it("oferece link público ao mapa e não coleta contato nem protocolo", () => {
     mockKitAssets();

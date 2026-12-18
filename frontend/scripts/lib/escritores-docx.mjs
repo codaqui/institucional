@@ -416,6 +416,108 @@ export function buildAnexoIModel(source) {
   };
 }
 
+const MAP_GUIDANCE_INTRO_CONSULTE_OLD =
+  "Antes de responder, consulte o mapa georreferenciado de todos os imóveis do Município registrados em cartório, com a matrícula, o uso atual e quem ocupa cada um, atualizado antes de cada ciclo: ";
+const MAP_GUIDANCE_INTRO_REGRAS_OLD =
+  "Mapa georreferenciado de todos os imóveis do Município registrados em cartório, com a matrícula, o uso atual e quem ocupa cada um, atualizado antes de cada ciclo: ";
+const MAP_GUIDANCE_POST_ANEXO_I_OLD =
+  "Use-o para escolher onde a sua ideia pode acontecer e para informar, na proposta, a matrícula do imóvel.";
+const MAP_GUIDANCE_POST_ANEXO_II_OLD =
+  ". Ele ajuda a escolher onde a sua ideia pode acontecer e a informar, na proposta, a matrícula do imóvel.";
+const MAP_GUIDANCE_POST_REGRAS_OLD =
+  ". Use-o para conferir a matrícula e a situação de qualquer imóvel público citado na proposta.";
+
+export const MAP_GUIDANCE_INTRO_CONSULTE_NEW =
+  "Antes de responder, consulte o mapa público no OpenStreetMap (mapa-base aberto) e, apenas quando publicados oficialmente nesta página, os dados cadastrais municipais de imóveis: ";
+export const MAP_GUIDANCE_POST_ANEXO_I_NEW =
+  "Use o mapa-base do OpenStreetMap para explorar o território e escolher onde a sua ideia pode acontecer. Dados municipais de matrícula, uso e ocupação só aparecem quando a base oficial estiver publicada; caso ainda não estejam, preencha manualmente endereço, bairro, ponto de referência ou coordenadas do local sem inventar matrícula.";
+export const MAP_GUIDANCE_POST_ANEXO_II_NEW =
+  ". Use o mapa para apoiar a escolha do local da ideia e, quando a base municipal oficial estiver publicada, para consultar dados cadastrais publicados. Enquanto a base municipal não estiver publicada, informe manualmente endereço, bairro, ponto de referência ou coordenadas; não preencha matrícula sem fonte oficial.";
+export const MAP_GUIDANCE_INTRO_REGRAS_NEW =
+  "Mapa público no OpenStreetMap (mapa-base aberto) e, apenas quando publicados oficialmente nesta página, dados cadastrais municipais de imóveis: ";
+export const MAP_GUIDANCE_POST_REGRAS_NEW =
+  ". Use-o para consultar contexto geográfico do OpenStreetMap e, somente quando a base municipal oficial estiver publicada, dados cadastrais de imóveis. Se a base ainda não estiver publicada, oriente preenchimento manual de endereço, bairro, referência ou coordenadas, sem presumir matrícula nem situação de cartório.";
+
+const MAP_GUIDANCE_PROFILES = [
+  {
+    introOld: MAP_GUIDANCE_INTRO_CONSULTE_OLD,
+    introNew: MAP_GUIDANCE_INTRO_CONSULTE_NEW,
+    postOld: MAP_GUIDANCE_POST_ANEXO_I_OLD,
+    postNew: MAP_GUIDANCE_POST_ANEXO_I_NEW,
+  },
+  {
+    introOld: MAP_GUIDANCE_INTRO_CONSULTE_OLD,
+    introNew: MAP_GUIDANCE_INTRO_CONSULTE_NEW,
+    postOld: MAP_GUIDANCE_POST_ANEXO_II_OLD,
+    postNew: MAP_GUIDANCE_POST_ANEXO_II_NEW,
+  },
+  {
+    introOld: MAP_GUIDANCE_INTRO_REGRAS_OLD,
+    introNew: MAP_GUIDANCE_INTRO_REGRAS_NEW,
+    postOld: MAP_GUIDANCE_POST_REGRAS_OLD,
+    postNew: MAP_GUIDANCE_POST_REGRAS_NEW,
+  },
+];
+
+function escapeXmlText(value) {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function countOccurrences(haystack, needle) {
+  return haystack.split(needle).length - 1;
+}
+
+function replaceSingleTextRun(xml, oldInner, newInner, label) {
+  const escapedOld = escapeXmlText(oldInner);
+  const pattern = new RegExp(`(<w:t\\b[^>]*>)${escapeRegExp(escapedOld)}(</w:t>)`, "g");
+  const matches = xml.match(pattern) || [];
+  if (matches.length !== 1) {
+    throw new Error(
+      `Patch de orientação de mapa inválido em ${label}: trecho literal esperado aparece ${matches.length} vezes`,
+    );
+  }
+  return xml.replace(pattern, (_match, openTag, closeTag) =>
+    `${openTag}${escapeXmlText(newInner)}${closeTag}`,
+  );
+}
+
+function patchMapGuidanceText(docXml, label) {
+  const matchingProfiles = MAP_GUIDANCE_PROFILES.filter(
+    (profile) =>
+      countOccurrences(docXml, profile.postOld) === 1 &&
+      countOccurrences(docXml, profile.introOld) === 1 &&
+      MAP_GUIDANCE_PROFILES.filter((other) => countOccurrences(docXml, other.postOld) > 0).length === 1,
+  );
+  if (matchingProfiles.length !== 1) {
+    throw new Error(
+      `Patch de orientação de mapa não encontrado ou ambíguo em ${label}: texto de orientação esperado ausente`,
+    );
+  }
+  const profile = matchingProfiles[0];
+  let next = replaceSingleTextRun(docXml, profile.introOld, profile.introNew, label);
+  next = replaceSingleTextRun(next, profile.postOld, profile.postNew, label);
+
+  const hyperlinkTextPattern = new RegExp(
+    `(<w:t\\b[^>]*>)${escapeRegExp(MY_MAPS_URL_XML)}(</w:t>)`,
+    "g",
+  );
+  const hyperlinkTextMatches = next.match(hyperlinkTextPattern) || [];
+  if (hyperlinkTextMatches.length !== 1) {
+    throw new Error(
+      `Patch de mapa inválido em ${label}: texto do hyperlink do My Maps ausente ou duplicado`,
+    );
+  }
+  next = next.replace(
+    hyperlinkTextPattern,
+    (_match, openTag, closeTag) => `${openTag}${OSM_MAP_URL}${closeTag}`,
+  );
+  return next;
+}
+
 export function createWebEdition(source, label = "documento") {
   const { zip, docEntry } = loadDocx(source, label);
   const relsEntry = zip.file("word/_rels/document.xml.rels");
@@ -435,11 +537,19 @@ export function createWebEdition(source, label = "documento") {
     );
   }
 
+  docXml = patchMapGuidanceText(docXml, label);
   docXml = docXml.split(MY_MAPS_URL_XML).join(OSM_MAP_URL).split(MY_MAPS_URL_RAW).join(OSM_MAP_URL);
   relsXml = relsXml.split(MY_MAPS_URL_XML).join(OSM_MAP_URL).split(MY_MAPS_URL_RAW).join(OSM_MAP_URL);
 
   if (/google\.com\/maps|mymaps/i.test(docXml) || /google\.com\/maps|mymaps/i.test(relsXml)) {
     throw new Error(`Patch de mapa incompleto em ${label}: restou URL de My Maps`);
+  }
+  if (
+    docXml.includes("registrados em cartório, com a matrícula") ||
+    docXml.includes("matrícula do imóvel") ||
+    docXml.includes("Use-o para conferir a matrícula")
+  ) {
+    throw new Error(`Patch de mapa incompleto em ${label}: restou orientação antiga de mapa`);
   }
 
   assertValidXml(docXml, label);

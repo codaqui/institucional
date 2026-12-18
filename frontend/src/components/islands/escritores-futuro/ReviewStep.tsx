@@ -13,6 +13,7 @@ import Typography from "@mui/material/Typography";
 import model from "../../../data/escritores-futuro/anexo-i.generated.json";
 import { getInstrumentDefinition, instrumentCatalog } from "../../../lib/escritores-futuro/catalog";
 import { serializeDraft } from "../../../lib/escritores-futuro/draft";
+import { sanitizeLocationForStatus } from "../../../lib/escritores-futuro/location";
 import {
   actionTagLabels,
   participantTagLabels,
@@ -97,8 +98,8 @@ export interface KnownAnnexSize {
 }
 
 export const KNOWN_ANNEX_BYTES: Readonly<Record<string, KnownAnnexSize>> = {
-  "20204adc94f04126b41aa972d8f5c49cc54e797ff27b66779f9f7d097e2897e4": { name: "02_anexo_I_rascunho_da_ideia.docx", bytes: 99959 },
-  "3f13ca5b60345c43acf6f98cc1ecab1aefb1a87b575e29fb98b9d04560b0768b": { name: "03_anexo_II_procedimentos_e_exigencias_legais.docx", bytes: 183923 },
+  "e317898d4818cffeb49682f2e5c43524bb2e5dfcfed8911c7f636c87c5793f4f": { name: "02_anexo_I_rascunho_da_ideia.docx", bytes: 100083 },
+  "d9fe806891eebf7412145d6220dab89aa5c980d9c863b04392cb29d965426c14": { name: "03_anexo_II_procedimentos_e_exigencias_legais.docx", bytes: 184014 },
   "c4a8891a080ac4b89c9f331e223e664df803f8e4cc2385d95e3653564996296e": { name: "anexo_III_caderno_documento_06.docx", bytes: 122394 },
   "daf5ce818ba2179c1697816b32f0300ab120b45422e878a9cbe64043524f67ca": { name: "anexo_III_caderno_documento_10.docx", bytes: 78501 },
   "367c42dea49397fb9faef49482f2553930b6ed14bf0a3ae69ac1227d1897d9f1": { name: "anexo_III_caderno_documento_11.docx", bytes: 22439 },
@@ -128,7 +129,7 @@ export const KNOWN_ANNEX_BYTES: Readonly<Record<string, KnownAnnexSize>> = {
   "8c67e50ed0bb10b17f014fd08a381eabb5fcbfa90261601224515b0efe268bf9": { name: "anexo_III_caderno_documentos_34_e_35.docx", bytes: 33041 },
   "dc54df1b1d57d1137c0d01d8a5d7810948d818b19fc3553fec2eab7e9f1ee612": { name: "anexo_III_caderno_documentos_38_a_41.docx", bytes: 191993 },
   "c769ed5e94eabbefab71f5b8189c0920e5a3f2284f52e40af8164dc63e3b6b29": { name: "anexo_III_caderno_documentos_42_a_45.docx", bytes: 86136 },
-  "140721f059a28be1eefddd6f375a993054fe4bff2098f5fba97d8302c84f6983": { name: "anexo_III_regras_comuns.docx", bytes: 629490 },
+  "988034b8a5df699691ca44d56709932b5d93e5c1deb0f4d8db15b051e99c5abb": { name: "anexo_III_regras_comuns.docx", bytes: 629576 },
 };
 
 const CATALOG_DOCUMENT_BY_SHA256 = new Map(model.documents.map((doc) => [doc.sha256, doc]));
@@ -349,7 +350,7 @@ export function ReviewStep({
   const zipFilename = suggestedZipName(draft);
   const selectedInstruments = draft.execution.selectedInstruments ?? [];
   const instrumentDefinitions = resolveInstrumentDefinitions(selectedInstruments);
-  const location = draft.location;
+  const location = sanitizeLocationForStatus(draft.location);
   const openQuestions = draft.openQuestions ?? [];
   const commonRuleAnswer = draft.execution.answers?.["71"];
   const commonRuleText = !isBlank(commonRuleAnswer)
@@ -454,7 +455,7 @@ export function ReviewStep({
             const value = draft.concept[item.field];
             const content = isBlank(value)
               ? item.questionNumber === 75 && location.status === "unknown"
-                ? "Local ainda não informado (não bloqueia o kit)"
+                ? "Ainda não sei o local"
                 : "Ainda não respondida"
               : value;
             return (

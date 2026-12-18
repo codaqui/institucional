@@ -17,9 +17,9 @@ import type {
   LocationData,
 } from "./types";
 import { selectKitDocuments } from "./catalog";
-import { getOpenQuestions } from "./readiness";
+import { getKitReadiness, getOpenQuestions } from "./readiness";
 import { createFilledAnexoI } from "./docx";
-import { buildContinuationGuide } from "./guide";
+import { buildConceptSummary, buildContinuationGuide } from "./guide";
 import {
   ANEXO_I_TEMPLATE_PUBLIC_PATH,
   buildKit,
@@ -771,7 +771,127 @@ describe("buildKit", () => {
 
     const anexoXml = readDocumentXml(getZipEntry(kit, "anexo_I_preenchido.docx"));
     const idx75 = paragraphTexts(anexoXml).findIndex((p) => p.startsWith("Pergunta 75."));
-    expect(paragraphTexts(anexoXml)[idx75 + 1]).toBe("");
+    expect(paragraphTexts(anexoXml)[idx75 + 1]).toContain("Ainda não sei o local");
+    expect(paragraphTexts(anexoXml)[idx75 + 1]).toContain("Ainda vou escolher entre duas praças");
+  });
+
+  it("unknown limpa geometry/point/matrícula/imóvel em local.geojson e review summary preservando notas no q75 (I2/C2)", () => {
+    const ring = [
+      [-51.94, -23.42],
+      [-51.93, -23.42],
+      [-51.93, -23.41],
+      [-51.94, -23.41],
+    ];
+    const draft = createKitReadyDraft({
+      location: {
+        ...createKitReadyDraft().location,
+        status: "unknown",
+        text: "Região perto da estação, a confirmar",
+        address: "Avenida XV de Novembro, trecho inicial",
+        neighborhood: "Centro",
+        reference: "Próximo ao terminal",
+        point: [-51.9386, -23.4205],
+        geometry: { type: "Polygon", coordinates: [ring] },
+        registration: "99887",
+        propertyId: "imovel-oficial-99",
+        source: "municipal",
+        sourceUpdatedAt: "2026-11-01",
+      },
+      concept: {
+        ...createKitReadyDraft().concept,
+        q75: "Ainda não sei o local. Região perto da estação, a confirmar",
+      },
+    });
+
+    const geo = buildLocationGeoJson(draft);
+    expect(geo.status).toBe("unknown");
+    expect(geo.features).toEqual([]);
+    expect(containsKeyDeep(geo, "matricula")).toBe(false);
+    expect(containsKeyDeep(geo, "registration")).toBe(false);
+    expect(containsKeyDeep(geo, "propertyId")).toBe(false);
+    expect(containsKeyDeep(geo, "geometry")).toBe(false);
+    expect(JSON.stringify(geo)).not.toContain("-51.9386");
+
+    const summary = buildConceptSummary(draft);
+    expect(summary).toContain("Ainda não sei o local");
+    expect(summary).toContain("Região perto da estação, a confirmar");
+    expect(summary).not.toContain("99887");
+    expect(summary).not.toContain("imovel-oficial-99");
+    expect(summary).not.toContain("-51.9386");
+  });
+
+  it("DOCX q75 em unknown com q75 já composto carrega incerteza e todas as notas parciais deduplicadas (C2)", async () => {
+    const location = {
+      ...createKitReadyDraft().location,
+      status: "unknown" as const,
+      text: "Entre o centro e a zona leste",
+      address: "Rua das Flores",
+      neighborhood: "Zona Leste",
+      reference: "Perto do mercado municipal",
+      point: null,
+      geometry: null,
+      registration: "",
+      propertyId: null,
+    };
+    const q75 = [
+      "Ainda não sei o local",
+      location.text,
+      location.address,
+      `bairro ${location.neighborhood}`,
+      `Referência: ${location.reference}`,
+    ].join(". ");
+    const draft = createKitReadyDraft({
+      location,
+      concept: { ...createKitReadyDraft().concept, q75 },
+    });
+    expect(getKitReadiness(draft).ready).toBe(true);
+    const kit = await buildKit(draft, createRealAssets());
+    const anexoXml = readDocumentXml(getZipEntry(kit, "anexo_I_preenchido.docx"));
+    const texts = paragraphTexts(anexoXml);
+    const idx75 = texts.findIndex((p) => p.startsWith("Pergunta 75."));
+    const answer75 = texts[idx75 + 1];
+    expect(answer75).toContain("Ainda não sei o local");
+    expect(answer75).toContain("Entre o centro e a zona leste");
+    expect(answer75).toContain("Rua das Flores");
+    expect(answer75).toContain("Zona Leste");
+    expect(answer75).toContain("Perto do mercado municipal");
+    expect(answer75.split("Ainda não sei o local")).toHaveLength(2);
+  });
+
+  it("loadKitAssets lança erro identificável de fetch de asset (name KitAssetLoadError) diferente de erro local (I4)", async () => {
+    const documents = selectKitDocuments(createKitReadyDraft().execution);
+    let networkError: unknown;
+    try {
+      await loadKitAssets(documents, async () => {
+        throw new TypeError("network down");
+      });
+    } catch (error) {
+      networkError = error;
+    }
+    expect(networkError).toBeInstanceOf(Error);
+    expect((networkError as Error).name).toBe("KitAssetLoadError");
+
+    let httpError: unknown;
+    try {
+      await loadKitAssets(documents, async () => ({
+        ok: false,
+        status: 503,
+        arrayBuffer: async () => new Uint8Array(0).buffer,
+      }));
+    } catch (error) {
+      httpError = error;
+    }
+    expect(httpError).toBeInstanceOf(Error);
+    expect((httpError as Error).name).toBe("KitAssetLoadError");
+
+    let localBuildError: unknown;
+    try {
+      await buildKit(createKitReadyDraft(), { template: new Uint8Array([1, 2, 3]), documents: {} });
+    } catch (error) {
+      localBuildError = error;
+    }
+    expect(localBuildError).toBeInstanceOf(Error);
+    expect((localBuildError as Error).name).not.toBe("KitAssetLoadError");
   });
 
   it("rejeita coordenadas fora do domínio WGS 84 sem vazar respostas no erro", async () => {

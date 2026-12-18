@@ -25,30 +25,86 @@ import LocationStep, {
 } from "./LocationStep";
 import type { StepProps } from "./OnboardingShell";
 
+type MockLayer = {
+  kind: string;
+  latlng?: [number, number];
+  options?: Record<string, unknown>;
+  removed: boolean;
+  styles: Record<string, unknown>[];
+  handlers: Record<string, Array<(event?: unknown) => void>>;
+  addTo(map: MockMap): MockLayer;
+  remove(): void;
+  setStyle(style: Record<string, unknown>): MockLayer;
+  bindPopup(): MockLayer;
+  on(event: string, handler: (event?: unknown) => void): MockLayer;
+  off(event: string, handler?: (event?: unknown) => void): MockLayer;
+};
+
+type MockMap = {
+  container: HTMLElement;
+  layers: Set<unknown>;
+  removed: boolean;
+  handlers: Record<string, Array<(event?: unknown) => void>>;
+  addLayer(item: unknown): void;
+  removeLayer(item: unknown): void;
+  on(event: string, handler: (event?: unknown) => void): MockMap;
+  off(event: string, handler?: (event?: unknown) => void): MockMap;
+  fitBounds: ReturnType<typeof vi.fn>;
+  remove: ReturnType<typeof vi.fn>;
+};
+
 const leafletMock = vi.hoisted(() => ({
-  maps: [] as Array<{ removed: boolean; remove: () => void; fitBounds: ReturnType<typeof vi.fn> }>,
+  maps: [] as Array<{
+    container: HTMLElement;
+    layers: Set<unknown>;
+    removed: boolean;
+    handlers: Record<string, Array<(event?: unknown) => void>>;
+    remove: ReturnType<typeof vi.fn>;
+    fitBounds: ReturnType<typeof vi.fn>;
+  }>,
+  circleMarkers: [] as Array<{
+    kind: string;
+    latlng?: [number, number];
+    options?: Record<string, unknown>;
+    removed: boolean;
+    remove: () => void;
+  }>,
 }));
 
 vi.mock("leaflet", () => {
-  function createLayer(kind: string) {
-    const layer = {
+  function createLayer(kind: string, latlng?: [number, number], options?: Record<string, unknown>) {
+    const layer: MockLayer = {
       kind,
+      ...(latlng ? { latlng } : {}),
+      ...(options ? { options: { ...options } } : {}),
+      removed: false,
       styles: [] as Record<string, unknown>[],
-      handlers: {} as Record<string, () => void>,
-      addTo(map: { addLayer: (item: unknown) => void }) {
+      handlers: {},
+      addTo(map: MockMap) {
         map.addLayer(layer);
         return layer;
       },
-      remove() {},
+      remove() {
+        layer.removed = true;
+        for (const m of leafletMock.maps) m.layers.delete(layer);
+      },
       setStyle(style: Record<string, unknown>) {
         layer.styles.push(style);
+        layer.options = { ...(layer.options ?? {}), ...style };
         return layer;
       },
       bindPopup() {
         return layer;
       },
-      on(event: string, handler: () => void) {
-        layer.handlers[event] = handler;
+      on(event: string, handler: (event?: unknown) => void) {
+        layer.handlers[event] = [...(layer.handlers[event] ?? []), handler];
+        return layer;
+      },
+      off(event: string, handler?: (event?: unknown) => void) {
+        if (!handler) delete layer.handlers[event];
+        else {
+          layer.handlers[event] = (layer.handlers[event] ?? []).filter((h) => h !== handler);
+        }
         return layer;
       },
     };
@@ -57,10 +113,22 @@ vi.mock("leaflet", () => {
 
   const impl = {
     map(container: HTMLElement) {
-      const map = {
+      const map: MockMap = {
         container,
         layers: new Set<unknown>(),
         removed: false,
+        handlers: {},
+        on(event, handler) {
+          map.handlers[event] = [...(map.handlers[event] ?? []), handler];
+          return map;
+        },
+        off(event, handler) {
+          if (!handler) delete map.handlers[event];
+          else {
+            map.handlers[event] = (map.handlers[event] ?? []).filter((h) => h !== handler);
+          }
+          return map;
+        },
         addLayer(item: unknown) {
           map.layers.add(item);
         },
@@ -79,8 +147,10 @@ vi.mock("leaflet", () => {
     tileLayer() {
       return createLayer("tileLayer");
     },
-    circleMarker() {
-      return createLayer("circleMarker");
+    circleMarker(latlng?: [number, number], options?: Record<string, unknown>) {
+      const layer = createLayer("circleMarker", latlng, options);
+      leafletMock.circleMarkers.push(layer);
+      return layer;
     },
     geoJSON(
       data: { features: MunicipalFeature[] },
@@ -89,7 +159,7 @@ vi.mock("leaflet", () => {
         onEachFeature?: (feature: MunicipalFeature, layer: unknown) => void;
       } = {},
     ) {
-      const group = createLayer("geoJSON") as ReturnType<typeof createLayer> & {
+      const group = createLayer("geoJSON") as MockLayer & {
         getBounds: () => { isValid: () => boolean };
         children: unknown[];
       };
@@ -238,6 +308,7 @@ describe("LocationStep", () => {
   });
   beforeEach(() => {
     leafletMock.maps.length = 0;
+    leafletMock.circleMarkers.length = 0;
   });
 
   afterEach(() => {
@@ -583,7 +654,7 @@ describe("LocationStep", () => {
     ).toBe(false);
   });
 
-  it("valida location.text em local conhecido focando o campo e aceita ainda não sei sem exigir q75", async () => {
+  it("exige q75 composto (não só text) focando location.text quando tudo vazio e aceita address sozinho (I3)", async () => {
     const user = userEvent.setup();
     const base = createEmptyIdea(DEFAULT_NOW, DEFAULT_ID);
     const initialDraft: IdeaDraftV1 = {
@@ -596,7 +667,6 @@ describe("LocationStep", () => {
       onContinueSpy,
     });
 
-    await user.type(screen.getByLabelText(/^endereço$/i), "Rua já preenchida, 50");
     await user.click(screen.getByRole("button", { name: /salvar e continuar/i }));
 
     expect(onContinueSpy).toHaveBeenCalledTimes(1);
@@ -607,29 +677,63 @@ describe("LocationStep", () => {
     expect(textField).toHaveAttribute("aria-invalid", "true");
     expect(textField).toHaveFocus();
     expect(textField.getAttribute("aria-describedby")).toContain("location-text-error");
-    expect(document.getElementById("location-text-error")).toHaveTextContent(
-      /descreva onde a ideia acontece|ainda não sabe/i,
-    );
-    expect(screen.getByLabelText(/^endereço$/i)).toHaveValue("Rua já preenchida, 50");
+    expect(document.getElementById("location-text-error")).toBeTruthy();
 
-    await user.type(textField, "Local descrito depois do erro");
+    const addressField = screen.getByLabelText(/^endereço$/i);
+    await user.type(addressField, "Rua já preenchida, 50");
     expect(textField).not.toHaveAttribute("aria-invalid", "true");
     expect(document.getElementById("location-text-error")).toBeNull();
 
-    await user.clear(textField);
     await user.click(screen.getByRole("button", { name: /salvar e continuar/i }));
-    expect(textField).toHaveAttribute("aria-invalid", "true");
+    expect(getState().currentStep).toBe("execution");
+    expect(getDraft().concept.q75).toContain("Rua já preenchida, 50");
+    expect(getDraft().concept.q75).not.toContain("q75 antigo");
+  });
 
-    await user.click(screen.getByLabelText(/ainda não sei o local/i));
-    expect(screen.getByLabelText(/ainda não sei o local/i)).toBeChecked();
+  it("marca ainda não sei com q75 de incerteza composto, sem flip silencioso para known e limpeza de vínculos (C2/I2)", async () => {
+    const user = userEvent.setup();
+    const base = createEmptyIdea(DEFAULT_NOW, DEFAULT_ID);
+    const draft: IdeaDraftV1 = {
+      ...base,
+      location: {
+        ...base.location,
+        text: "Praça da Matriz",
+        reference: "Fonte antiga",
+        point: [-51.93, -23.42],
+        geometry: { type: "Point", coordinates: [-51.93, -23.42] },
+        registration: "777",
+        propertyId: "imovel-7",
+        source: "municipal",
+      },
+      concept: { ...base.concept, q75: "rascunho anterior" },
+    };
+    const { getDraft, getState } = renderStatefulLocation({ draft });
+
+    const checkbox = screen.getByLabelText(/ainda não sei o local/i);
+    await user.click(checkbox);
     expect(getDraft().location.status).toBe("unknown");
-    expect(textField).not.toHaveAttribute("aria-invalid", "true");
+    expect(getDraft().location.text).toBe("Praça da Matriz");
+    expect(getDraft().location.point).toBeNull();
+    expect(getDraft().location.geometry).toBeNull();
+    expect(getDraft().location.registration).toBe("");
+    expect(getDraft().location.propertyId).toBeNull();
+    expect(screen.getByLabelText(/longitude/i)).toHaveValue("");
+    expect(screen.getByLabelText(/latitude/i)).toHaveValue("");
+    expect(getDraft().concept.q75).toContain("Ainda não sei o local");
+    expect(getDraft().concept.q75).toContain("Praça da Matriz");
+    expect(getDraft().concept.q75).toContain("Fonte antiga");
+
+    await user.type(screen.getByLabelText(/^endereço$/i), "Avenida Central, região");
+    expect(getDraft().location.status).toBe("unknown");
+    expect(checkbox).toBeChecked();
+    expect(getDraft().concept.q75).toContain("Avenida Central, região");
+    expect(getDraft().concept.q75).toBe(composeLocationQ75(getDraft().location));
 
     await user.click(screen.getByRole("button", { name: /salvar e continuar/i }));
     expect(getState().currentStep).toBe("execution");
     const finalDraft = getDraft();
     expect(finalDraft.location.status).toBe("unknown");
-    expect(finalDraft.concept.q75).toBe("");
+    expect(finalDraft.concept.q75).toContain("Ainda não sei o local");
     expect(
       getKitReadiness(finalDraft).missing.some(
         (item) => item.kind === "question" && item.questionNumber === 75,
@@ -637,27 +741,22 @@ describe("LocationStep", () => {
     ).toBe(false);
   });
 
-  it("limpa q75 ao marcar ainda não sei e recompõe a partir do texto preservado ao desmarcar", async () => {
+  it("desmarcar ainda não sei volta para known e recompõe q75 a partir das notas preservadas", async () => {
     const user = userEvent.setup();
     const base = createEmptyIdea(DEFAULT_NOW, DEFAULT_ID);
     const draft: IdeaDraftV1 = {
       ...base,
-      location: { ...base.location, text: "Praça da Matriz", reference: "Fonte antiga" },
-      concept: { ...base.concept, q75: "rascunho anterior" },
+      location: { ...base.location, status: "unknown", text: "Praça da Matriz", reference: "Fonte antiga" },
     };
     const { getDraft } = renderStatefulLocation({ draft });
-
     const checkbox = screen.getByLabelText(/ainda não sei o local/i);
-    await user.click(checkbox);
-    expect(getDraft().location.status).toBe("unknown");
-    expect(getDraft().location.text).toBe("Praça da Matriz");
-    expect(getDraft().concept.q75).toBe("");
 
     await user.click(checkbox);
     expect(getDraft().location.status).toBe("known");
     expect(getDraft().concept.q75).toBe(composeLocationQ75(getDraft().location));
     expect(getDraft().concept.q75).toContain("Praça da Matriz");
     expect(getDraft().concept.q75).toContain("Fonte antiga");
+    expect(getDraft().concept.q75).not.toContain("Ainda não sei o local");
   });
 
   it("reutiliza MunicipalMap para selecionar imóvel oficial com matrícula real e data de atualização", async () => {
@@ -725,7 +824,7 @@ describe("LocationStep", () => {
     expect(screen.queryByLabelText(/matrícula do imóvel/i)).toBeNull();
   });
 
-  it("mantém coordenadas em [longitude, latitude], valida limites e limpa vínculo ao editar manualmente", async () => {
+  it("mantém coordenadas em [lng, lat], mostra erro só em blur/submit e bloqueia submit malformado com foco (I3)", async () => {
     const user = userEvent.setup();
     const base = createEmptyIdea(DEFAULT_NOW, DEFAULT_ID);
     const selectedMunicipalDraft: IdeaDraftV1 = {
@@ -737,7 +836,11 @@ describe("LocationStep", () => {
         source: "municipal",
       },
     };
-    const { getDraft } = renderStatefulLocation({ draft: selectedMunicipalDraft });
+    const onContinueSpy = vi.fn();
+    const { getDraft, getState } = renderStatefulLocation({
+      draft: selectedMunicipalDraft,
+      onContinueSpy,
+    });
 
     await user.type(screen.getByLabelText(/longitude/i), "-51.5");
     await user.type(screen.getByLabelText(/latitude/i), "-23.25");
@@ -749,13 +852,104 @@ describe("LocationStep", () => {
     const latitudeInput = screen.getByLabelText(/latitude/i);
     await user.clear(latitudeInput);
     await user.type(latitudeInput, "-95");
-    expect(latitudeInput).toHaveAttribute("aria-invalid", "true");
+    expect(latitudeInput).not.toHaveAttribute("aria-invalid", "true");
+    expect(document.getElementById("location-latitude-error")).toBeNull();
     expect(getDraft().location.point).toBeNull();
 
-    await user.type(screen.getByLabelText(/descreva o local/i), "Local com descrição manual");
     await user.click(screen.getByRole("button", { name: /salvar e continuar/i }));
-    expect(screen.getByRole("heading", { name: "Capítulo seguinte" })).toBeTruthy();
-    expect(getDraft().location.point).toBeNull();
+    expect(getState().currentStep).toBe("location");
+    expect(latitudeInput).toHaveAttribute("aria-invalid", "true");
+    expect(latitudeInput).toHaveFocus();
+    expect(document.getElementById("location-latitude-error")).toBeTruthy();
+
+    await user.clear(latitudeInput);
+    await user.type(latitudeInput, "-23.25");
+    await user.click(screen.getByRole("button", { name: /salvar e continuar/i }));
+    expect(getState().currentStep).toBe("execution");
+    expect(getDraft().location.point).toEqual([-51.5, -23.25]);
+  });
+
+  it("clique no basemap define point conhecido sem matrícula/imóvel, exibe marcador e compõe q75 sem reverse geocoding (C3)", async () => {
+    const user = userEvent.setup();
+    const fetcher = vi.fn(async () => okResponse([])) as unknown as typeof fetch;
+    const { getDraft, getState } = renderStatefulLocation({
+      features: [],
+      status: "unpublished",
+      fetcher,
+    });
+    const map = await waitFor(() => {
+      expect(leafletMock.maps.length).toBe(1);
+      return leafletMock.maps[0];
+    });
+    await waitFor(() => expect((map.handlers.click ?? []).length).toBe(1));
+
+    act(() => {
+      for (const handler of map.handlers.click ?? []) {
+        handler({ latlng: { lat: -23.435, lng: -51.955 } });
+      }
+    });
+
+    const location = getDraft().location;
+    expect(location.point).toEqual([-51.955, -23.435]);
+    expect(location.status).toBe("known");
+    expect(location.source).toBe("osm");
+    expect(location.propertyId).toBeNull();
+    expect(location.registration).toBe("");
+    expect(location.geometry).toBeNull();
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(/longitude/i)).toHaveValue("-51.955");
+    expect(screen.getByLabelText(/latitude/i)).toHaveValue("-23.435");
+    expect(getDraft().concept.q75).toContain("-51.955");
+    expect(getDraft().concept.q75).toContain("-23.435");
+
+    await waitFor(() => {
+      const marker = leafletMock.circleMarkers.find(
+        (m) => !m.removed && m.latlng?.[0] === -23.435 && m.latlng?.[1] === -51.955,
+      );
+      expect(marker).toBeDefined();
+      expect(map.layers.has(marker)).toBe(true);
+    });
+
+    await user.type(screen.getByLabelText(/referência/i), "Próximo à quadra");
+    expect(getDraft().concept.q75).toContain("Próximo à quadra");
+    await user.click(screen.getByRole("button", { name: /salvar e continuar/i }));
+    expect(getState().currentStep).toBe("execution");
+    expect(getDraft().location.point).toEqual([-51.955, -23.435]);
+  });
+
+  it("edição manual de endereço após seleção OSM limpa point e displayName automático sem misturar locais (I3)", async () => {
+    const user = userEvent.setup();
+    const fetcher = vi.fn(async () =>
+      okResponse([
+        {
+          place_id: 99,
+          lat: "-23.4188",
+          lon: "-51.9362",
+          display_name: "Avenida XV de Novembro, Centro, Maringá - PR, Brasil",
+          address: { road: "Avenida XV de Novembro", house_number: "2500", suburb: "Centro" },
+        },
+      ]),
+    ) as unknown as typeof fetch;
+    const { getDraft } = renderStatefulLocation({ fetcher });
+
+    await user.type(screen.getByLabelText(/buscar endereço/i), "Avenida XV de Novembro");
+    await user.click(screen.getByRole("button", { name: /^buscar$/i }));
+    await user.click(await screen.findByRole("button", { name: /usar este endereço/i }));
+
+    expect(getDraft().location.point).toEqual([-51.9362, -23.4188]);
+    expect(getDraft().location.text).toContain("Avenida XV de Novembro");
+
+    const addressInput = screen.getByLabelText(/^endereço$/i);
+    await user.clear(addressInput);
+    await user.type(addressInput, "Rua Nova, 100");
+    const loc = getDraft().location;
+    expect(loc.point).toBeNull();
+    expect(loc.address).toContain("Rua Nova, 100");
+    expect(loc.text).not.toContain("Avenida XV de Novembro");
+    expect(screen.getByLabelText(/longitude/i)).toHaveValue("");
+    expect(screen.getByLabelText(/latitude/i)).toHaveValue("");
+    expect(getDraft().concept.q75).not.toContain("Avenida XV de Novembro");
+    expect(getDraft().concept.q75).toContain("Rua Nova, 100");
   });
 
   it("suporta Enter no campo de busca sem enviar o capítulo e botões Voltar/Salvar com alvo de 48px", async () => {

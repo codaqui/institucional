@@ -1,6 +1,8 @@
 import { createEmptyIdea, selectKitDocuments } from "./catalog";
 import type { DraftWarning } from "./draft";
 import { getKitReadiness, getOpenQuestions } from "./readiness";
+import { composeLocationQ75, sanitizeLocationForStatus } from "./location";
+import { instrumentRules } from "./instrument-rules";
 import type {
   CommunicationData,
   ConceptData,
@@ -97,6 +99,14 @@ export function createInitialOnboardingState(
   };
 }
 
+function selectedQuestionNumbersForInstruments(selectedIds: ReadonlySet<string>): ReadonlySet<number> {
+  const numbers = new Set<number>();
+  for (const rule of instrumentRules) {
+    if (selectedIds.has(rule.instrumentId)) numbers.add(rule.questionNumber);
+  }
+  return numbers;
+}
+
 function definedPatch<T extends object>(patch: Partial<T>): Partial<T> {
   const result: Partial<T> = {};
   for (const [key, value] of Object.entries(patch)) {
@@ -153,12 +163,13 @@ function toInstrumentFieldError(item: MissingField): FieldError {
 }
 
 function validateLocationStep(location: LocationData): FieldError[] {
-  if (location.status === "unknown" || location.text.trim().length > 0) return [];
+  if (location.status === "unknown" || composeLocationQ75(location).trim().length > 0) return [];
   return [
     {
       field: LOCATION_TEXT_FIELD,
       code: "required",
-      message: "Descreva onde a ideia acontece ou marque que ainda não sabe o local.",
+      message:
+        "Descreva o local, informe endereço, bairro, referência ou um ponto no mapa, ou marque que ainda não sabe o local.",
     },
   ];
 }
@@ -279,13 +290,22 @@ export function onboardingReducer(
 
     case "setLocation": {
       const patch = definedPatch(action.value);
-      const location: LocationData = { ...state.draft.location, ...patch };
+      const location: LocationData = sanitizeLocationForStatus({
+        ...state.draft.location,
+        ...patch,
+      });
       const draft: IdeaDraftV1 = {
         ...state.draft,
         location,
         updatedAt: new Date().toISOString(),
       };
-      const clearLocationErrors = patch.status !== undefined || patch.text !== undefined;
+      const clearLocationErrors =
+        patch.status !== undefined ||
+        patch.text !== undefined ||
+        patch.address !== undefined ||
+        patch.neighborhood !== undefined ||
+        patch.reference !== undefined ||
+        patch.point !== undefined;
       return {
         ...state,
         draft,
@@ -324,8 +344,19 @@ export function onboardingReducer(
 
       const answerKeys = new Set(patch.answers ? Object.keys(patch.answers) : []);
       const selectionChanged = patch.selectedInstruments !== undefined;
+      const selectedIdSet = new Set(patch.selectedInstruments ?? []);
       const errors = state.errors.filter((error) => {
         if (selectionChanged && error.code === "instrument-selection") return false;
+        if (
+          selectionChanged &&
+          error.code === "instrument-answer" &&
+          ((error.instrumentId !== undefined && !selectedIdSet.has(error.instrumentId)) ||
+            (error.instrumentId === undefined &&
+              error.questionNumber !== undefined &&
+              !selectedQuestionNumbersForInstruments(selectedIdSet).has(error.questionNumber)))
+        ) {
+          return false;
+        }
         if (
           error.code === "instrument-answer" &&
           error.questionNumber !== undefined &&

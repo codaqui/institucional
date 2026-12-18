@@ -13596,7 +13596,7 @@
       "path": "/escritores-do-futuro/anexos/02_anexo_I_rascunho_da_ideia.docx",
       "publicPath": "/escritores-do-futuro/anexos/02_anexo_I_rascunho_da_ideia.docx",
       "sourceSha256": "4cb5a5edd096e8baeffd180a07dc5b4595ce0164a7e47e2ad1e6da1c51b96ba3",
-      "sha256": "20204adc94f04126b41aa972d8f5c49cc54e797ff27b66779f9f7d097e2897e4",
+      "sha256": "e317898d4818cffeb49682f2e5c43524bb2e5dfcfed8911c7f636c87c5793f4f",
       "kind": "anexo-i",
       "required": false
     },
@@ -13605,7 +13605,7 @@
       "path": "/escritores-do-futuro/anexos/03_anexo_II_procedimentos_e_exigencias_legais.docx",
       "publicPath": "/escritores-do-futuro/anexos/03_anexo_II_procedimentos_e_exigencias_legais.docx",
       "sourceSha256": "3745bfc49c61e1bbcc6418035e7acd2537a51ea14e519b1fabe96fba9cf0c005",
-      "sha256": "3f13ca5b60345c43acf6f98cc1ecab1aefb1a87b575e29fb98b9d04560b0768b",
+      "sha256": "d9fe806891eebf7412145d6220dab89aa5c980d9c863b04392cb29d965426c14",
       "kind": "anexo-ii",
       "required": false
     },
@@ -13875,7 +13875,7 @@
       "path": "/escritores-do-futuro/anexos/anexo_III_regras_comuns.docx",
       "publicPath": "/escritores-do-futuro/anexos/anexo_III_regras_comuns.docx",
       "sourceSha256": "6185c89fc8a975ea66ac480d88213c37b623907f4ebb07c479ad9750c2d359a2",
-      "sha256": "140721f059a28be1eefddd6f375a993054fe4bff2098f5fba97d8302c84f6983",
+      "sha256": "988034b8a5df699691ca44d56709932b5d93e5c1deb0f4d8db15b051e99c5abb",
       "kind": "regras-comuns",
       "required": true
     }

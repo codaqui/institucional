@@ -416,12 +416,29 @@ describe("buildAnexoIModel", () => {
 });
 
 describe("syncEscritoresFuturo", () => {
-  it("edições web substituem My Maps inclusive no relacionamento do hyperlink", () => {
+  it("edições web substituem My Maps inclusive no relacionamento do hyperlink e a orientação textual (I1)", () => {
     const beforeHashes = new Map(
       readdirSync(sourceDir).map((name) => [name, sha256(readFileSync(join(sourceDir, name)))]),
     );
     const tempFrontend = makeTempDir("escritores-public-");
     const result = syncEscritoresFuturo({ rootDir, frontendDir: tempFrontend });
+
+    const introConsulte =
+      "Antes de responder, consulte o mapa público no OpenStreetMap (mapa-base aberto) e, apenas quando publicados oficialmente nesta página, os dados cadastrais municipais de imóveis: ";
+    const postAnexoI =
+      "Use o mapa-base do OpenStreetMap para explorar o território e escolher onde a sua ideia pode acontecer. Dados municipais de matrícula, uso e ocupação só aparecem quando a base oficial estiver publicada; caso ainda não estejam, preencha manualmente endereço, bairro, ponto de referência ou coordenadas do local sem inventar matrícula.";
+    const postAnexoII =
+      ". Use o mapa para apoiar a escolha do local da ideia e, quando a base municipal oficial estiver publicada, para consultar dados cadastrais publicados. Enquanto a base municipal não estiver publicada, informe manualmente endereço, bairro, ponto de referência ou coordenadas; não preencha matrícula sem fonte oficial.";
+    const introRegras =
+      "Mapa público no OpenStreetMap (mapa-base aberto) e, apenas quando publicados oficialmente nesta página, dados cadastrais municipais de imóveis: ";
+    const postRegras =
+      ". Use-o para consultar contexto geográfico do OpenStreetMap e, somente quando a base municipal oficial estiver publicada, dados cadastrais de imóveis. Se a base ainda não estiver publicada, oriente preenchimento manual de endereço, bairro, referência ou coordenadas, sem presumir matrícula nem situação de cartório.";
+
+    const expectedGuidance = new Map([
+      [ANEXO_I, [introConsulte, postAnexoI]],
+      [ANEXO_II, [introConsulte, postAnexoII]],
+      [REGRAS_COMUNS, [introRegras, postRegras]],
+    ]);
 
     for (const name of [ANEXO_I, ANEXO_II, REGRAS_COMUNS]) {
       const output = publicDocumentPath(tempFrontend, name);
@@ -431,7 +448,28 @@ describe("syncEscritoresFuturo", () => {
       const rels = readZipEntryText(output, "word/_rels/document.xml.rels");
       expect(rels).toContain(`Target="${OSM_MAP_URL}"`);
       expect(rels).not.toMatch(/google\.com\/maps/i);
+
+      const xml = readZipEntryText(output, "word/document.xml");
+      expect(xml).toContain(`<w:t xml:space="preserve">${OSM_MAP_URL}</w:t>`);
+      const text = readAllDocumentText(output);
+      for (const expected of expectedGuidance.get(name) ?? []) {
+        expect(text, `${name} deve conter orientação literal`).toContain(expected);
+        expect(containsText(output, expected), `${name} run literal`).toBe(true);
+      }
+      expect(text).not.toContain("registrados em cartório, com a matrícula");
+      expect(text).not.toContain("matrícula do imóvel");
+      expect(text).not.toContain("Use-o para conferir a matrícula");
     }
+
+    const modeloPath = templatePublicPath(tempFrontend);
+    const modeloText = readAllDocumentText(modeloPath);
+    expect(modeloText).toContain(introConsulte);
+    expect(modeloText).toContain(postAnexoI);
+    expect(modeloText).not.toContain("registrados em cartório, com a matrícula");
+    expect(modeloText).not.toContain("matrícula do imóvel");
+    expect(readZipEntryText(modeloPath, "word/document.xml")).toContain(
+      `<w:t xml:space="preserve">${OSM_MAP_URL}</w:t>`,
+    );
 
     for (const [name, hash] of beforeHashes) {
       expect(sha256(readFileSync(join(sourceDir, name)))).toBe(hash);
@@ -565,6 +603,45 @@ describe("syncEscritoresFuturo", () => {
         /patch|mapa|resposta/i,
         `deve falhar quando o patch de mapa falta no rels de ${name}`,
       );
+    }
+
+    const guidanceDriftByFile = {
+      [ANEXO_I]: [
+        ["registrados em cartório, com a matrícula", "registrados no cartório, com a matrícula"],
+        ["Use-o para escolher onde a sua ideia", "Use-o para localizar onde a sua ideia"],
+      ],
+      [ANEXO_II]: [
+        ["registrados em cartório, com a matrícula", "registrados no cartório, com a matrícula"],
+        ["Ele ajuda a escolher onde a sua ideia", "Ele serve para escolher onde a sua ideia"],
+      ],
+      [REGRAS_COMUNS]: [
+        ["Mapa georreferenciado de todos os imóveis", "Mapa completo de todos os imóveis"],
+        ["Use-o para conferir a matrícula", "Use-o para ver a matrícula"],
+      ],
+    };
+    for (const name of WEB_EDITION_NAMES) {
+      for (const [from, to] of guidanceDriftByFile[name] ?? []) {
+        const driftFixture = makeSourceFixture((dir) => {
+          const file = join(dir, name);
+          writeFileSync(
+            file,
+            replaceDocxEntry(readFileSync(file), "word/document.xml", (xml) => {
+              assert.ok(xml.includes(from), `fixture contém trecho de origem ${from}`);
+              return xml.replace(from, to);
+            }),
+          );
+        });
+        assert.throws(
+          () => syncEscritoresFuturo(driftFixture),
+          /patch|mapa|orienta/i,
+          `deve falhar em source drift de orientação (${from}) em ${name}`,
+        );
+        assert.equal(
+          existsSync(join(driftFixture.frontendDir, "public", "escritores-do-futuro", "anexos")),
+          false,
+          "não gera anexos parciais quando texto de orientação mudou",
+        );
+      }
     }
   });
 

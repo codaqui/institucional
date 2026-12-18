@@ -14,12 +14,17 @@ import type {
   MunicipalGeometry,
 } from "../../../lib/escritores-futuro/geojson";
 import type { LocationData } from "../../../lib/escritores-futuro/types";
+import {
+  composeLocationQ75,
+  isValidWgs84Point,
+} from "../../../lib/escritores-futuro/location";
 import AddressSearch from "./AddressSearch";
 import MunicipalMap from "./MunicipalMap";
 import type { StepProps } from "./OnboardingShell";
 
 export type { StepProps } from "./OnboardingShell";
 export { OSM_SEARCH_TIMEOUT_MS } from "./AddressSearch";
+export { composeLocationQ75 };
 export type MunicipalPropertyFeature = MunicipalFeature;
 
 export interface LocationStepProps extends StepProps {
@@ -106,26 +111,6 @@ function formatRegistration(value: string | number | undefined): string {
   return "";
 }
 
-export function composeLocationQ75(location: LocationData): string {
-  if (location.status === "unknown") return "";
-
-  const text = location.text.trim();
-  const address = location.address.trim();
-  const neighborhood = location.neighborhood.trim();
-  const reference = location.reference.trim();
-
-  const parts: string[] = [];
-  if (text) parts.push(text);
-
-  const details: string[] = [];
-  if (address && !text.includes(address)) details.push(address);
-  if (neighborhood && !text.includes(neighborhood)) details.push(`bairro ${neighborhood}`);
-  if (details.length > 0) parts.push(details.join(", "));
-
-  if (reference && !text.includes(reference)) parts.push(`Referência: ${reference}`);
-  return parts.join(". ");
-}
-
 export function LocationStep({
   draft,
   dispatch,
@@ -142,6 +127,7 @@ export function LocationStep({
   const [formState, setFormState] = useState(() => ({
     location: draft.location,
     ...pointToCoordinates(draft.location.point),
+    autoText: null as string | null,
   }));
   const [lastDraftLocation, setLastDraftLocation] = useState<LocationData>(draft.location);
 
@@ -155,11 +141,19 @@ export function LocationStep({
           : stringsPoint === null && draft.location.point === null
             ? { longitude: current.longitude, latitude: current.latitude }
             : pointToCoordinates(draft.location.point);
-      return { location: draft.location, ...coordinates };
+      return {
+        location: draft.location,
+        ...coordinates,
+        autoText: current.location.text === draft.location.text ? current.autoText : null,
+      };
     });
   }
 
   const [submitAttempt, setSubmitAttempt] = useState(0);
+  const [coordTouched, setCoordTouched] = useState({ longitude: false, latitude: false });
+  const [coordSubmitAttempt, setCoordSubmitAttempt] = useState(0);
+  const [coordFocusRequest, setCoordFocusRequest] = useState(0);
+  const coordFocusWhichRef = useRef<"longitude" | "latitude" | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
   const focusFirstErrorPendingRef = useRef(false);
 
@@ -186,13 +180,46 @@ export function LocationStep({
     }
   }, [submitAttempt, errors, textError]);
 
-  function updateLocation(patch: Partial<LocationData>, clearFocusFlag = true) {
+  useEffect(() => {
+    if (coordFocusRequest === 0 || coordFocusWhichRef.current === null) return;
+    const targetId =
+      coordFocusWhichRef.current === "longitude" ? "#location-longitude" : "#location-latitude";
+    const target = formRef.current?.querySelector<HTMLElement>(targetId);
+    if (target) {
+      target.focus();
+      coordFocusWhichRef.current = null;
+    }
+  }, [coordFocusRequest]);
+
+  function updateLocation(
+    patch: Partial<LocationData>,
+    clearFocusFlag = true,
+    autoText?: string | null,
+  ) {
     if (clearFocusFlag) focusFirstErrorPendingRef.current = false;
     setFormState((current) => ({
       ...current,
+      ...(patch.point !== undefined ? pointToCoordinates(patch.point) : {}),
+      ...(autoText !== undefined ? { autoText } : {}),
       location: { ...current.location, ...patch },
     }));
     dispatch({ type: "setLocation", value: patch });
+  }
+
+  function handleUnknownToggle(checked: boolean) {
+    if (checked) {
+      updateLocation({
+        status: "unknown",
+        point: null,
+        geometry: null,
+        registration: "",
+        propertyId: null,
+        source: null,
+        sourceUpdatedAt: null,
+      });
+      return;
+    }
+    updateLocation({ status: "known" });
   }
 
   function handleCoordinateChange(which: "longitude" | "latitude", raw: string) {
@@ -203,39 +230,22 @@ export function LocationStep({
     const previousPoint = formState.location.point;
 
     if (parsed) {
+      const nextPatch: Partial<LocationData> = {
+        point: parsed,
+        status: "known",
+        source: "manual",
+        propertyId: null,
+        geometry: null,
+        registration: "",
+        sourceUpdatedAt: null,
+      };
       setFormState((current) => ({
         ...current,
         longitude: nextLongitude,
         latitude: nextLatitude,
-        location: {
-          ...current.location,
-          point: parsed,
-          status: "known",
-          source: "manual",
-          propertyId: null,
-          geometry: null,
-          registration: "",
-        },
+        location: { ...current.location, ...nextPatch },
       }));
-      if (
-        !previousPoint ||
-        previousPoint[0] !== parsed[0] ||
-        previousPoint[1] !== parsed[1] ||
-        formState.location.source !== "manual" ||
-        formState.location.propertyId !== null
-      ) {
-        dispatch({
-          type: "setLocation",
-          value: {
-            point: parsed,
-            status: "known",
-            source: "manual",
-            propertyId: null,
-            geometry: null,
-            registration: "",
-          },
-        });
-      }
+      dispatch({ type: "setLocation", value: nextPatch });
       return;
     }
 
@@ -272,7 +282,20 @@ export function LocationStep({
       sourceUpdatedAt: null,
       ...(!localLocation.text.trim() ? { text: result.displayName } : {}),
     };
-    updateLocation(patch);
+    updateLocation(patch, true, !localLocation.text.trim() ? result.displayName : undefined);
+  }
+
+  function handleMapPointSelect(point: [number, number]) {
+    if (!isValidWgs84Point(point)) return;
+    updateLocation({
+      status: "known",
+      point: [point[0], point[1]],
+      source: "osm",
+      sourceUpdatedAt: null,
+      propertyId: null,
+      geometry: null,
+      registration: "",
+    });
   }
 
   function handleSelectProperty(featureId: string) {
@@ -290,24 +313,40 @@ export function LocationStep({
         ? feature.properties.atualizadoEm
         : null;
 
-    updateLocation({
-      status: "known",
-      address: endereco || localLocation.address,
-      point,
-      registration,
-      propertyId: feature.id,
-      geometry: feature.geometry,
-      source: "municipal",
-      sourceUpdatedAt: updatedAt ?? featureUpdatedAt,
-      ...(!localLocation.text.trim() && endereco ? { text: endereco } : {}),
-    });
+    const fillsText = !localLocation.text.trim() && endereco.length > 0;
+    updateLocation(
+      {
+        status: "known",
+        address: endereco || localLocation.address,
+        point,
+        registration,
+        propertyId: feature.id,
+        geometry: feature.geometry,
+        source: "municipal",
+        sourceUpdatedAt: updatedAt ?? featureUpdatedAt,
+        ...(fillsText ? { text: endereco } : {}),
+      },
+      true,
+      fillsText ? endereco : undefined,
+    );
   }
 
   function handleSubmit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
+    focusFirstErrorPendingRef.current = false;
+
+    const longitudeRaw = formState.longitude.trim();
+    const latitudeRaw = formState.latitude.trim();
+    const hasAnyCoordinateText = longitudeRaw.length > 0 || latitudeRaw.length > 0;
     const stringsPoint = parseCoordinatePair(formState.longitude, formState.latitude);
-    if (!stringsPoint && localLocation.point !== null) {
-      dispatch({ type: "setLocation", value: { point: null } });
+    if (hasAnyCoordinateText && !stringsPoint) {
+      const longitudeBad =
+        parseAxisValue(formState.longitude, -180, 180) === null ||
+        (longitudeRaw.length === 0 && latitudeRaw.length > 0);
+      coordFocusWhichRef.current = longitudeBad ? "longitude" : "latitude";
+      setCoordSubmitAttempt((count) => count + 1);
+      setCoordFocusRequest((count) => count + 1);
+      return;
     }
 
     const composto = composeLocationQ75(localLocation);
@@ -320,12 +359,20 @@ export function LocationStep({
     onContinue();
   }
 
-  const longitudeInvalid =
+  const longitudeFormatInvalid =
     formState.longitude.trim().length > 0 &&
     parseAxisValue(formState.longitude, -180, 180) === null;
-  const latitudeInvalid =
+  const latitudeFormatInvalid =
     formState.latitude.trim().length > 0 &&
     parseAxisValue(formState.latitude, -90, 90) === null;
+  const coordinatePairIncomplete =
+    (formState.longitude.trim() === "") !== (formState.latitude.trim() === "");
+  const showLongitudeError =
+    (longitudeFormatInvalid && (coordTouched.longitude || coordSubmitAttempt > 0)) ||
+    (coordinatePairIncomplete && coordSubmitAttempt > 0);
+  const showLatitudeError =
+    (latitudeFormatInvalid && (coordTouched.latitude || coordSubmitAttempt > 0)) ||
+    (coordinatePairIncomplete && coordSubmitAttempt > 0);
 
   const textHintId = "location-text-hint";
   const textPrivacyId = "location-text-privacy";
@@ -378,11 +425,7 @@ export function LocationStep({
             <Checkbox
               id="location-unknown-checkbox"
               checked={localLocation.status === "unknown"}
-              onChange={(event) =>
-                updateLocation({
-                  status: event.target.checked ? "unknown" : "known",
-                })
-              }
+              onChange={(event) => handleUnknownToggle(event.target.checked)}
               sx={{ p: 1.5 }}
             />
           }
@@ -395,8 +438,9 @@ export function LocationStep({
         />
         {localLocation.status === "unknown" ? (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1, ml: 6 }}>
-            A localização ficará registrada como incerta (“ainda não sei”), sem exigir endereço
-            agora. Os campos abaixo continuam livres caso queira preencher algo parcial.
+            A pergunta 75 registrará “Ainda não sei o local”. Você pode preencher notas parciais abaixo
+            (descrição, endereço, bairro ou referência), que entram nessa resposta sem desmarcar esta
+            opção; ponto exato, geometria e matrícula ficam desvinculados enquanto ela estiver marcada.
           </Typography>
         ) : null}
       </Box>
@@ -412,9 +456,10 @@ export function LocationStep({
           Mapa-base e imóveis municipais
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
-          Navegue pelo mapa-base do OpenStreetMap e, quando houver camada oficial disponível,
-          escolha um imóvel para revisar matrícula, endereço e data de atualização. Dados do mapa
-          aberto e dados oficiais municipais são fontes diferentes e aparecem identificados.
+          Navegue pelo mapa-base do OpenStreetMap e clique para marcar um ponto, ou escolha um imóvel
+          da camada oficial quando publicada para revisar matrícula, endereço e data de atualização.
+          Dados do mapa aberto e dados oficiais municipais são fontes diferentes e aparecem
+          identificados; nenhuma consulta automática de endereço é feita ao clicar no mapa.
         </Typography>
         <MunicipalMap
           features={features}
@@ -423,6 +468,8 @@ export function LocationStep({
           notice={notice}
           selectedId={localLocation.propertyId}
           onSelect={handleSelectProperty}
+          point={localLocation.point}
+          onPointSelect={handleMapPointSelect}
         />
       </Box>
 
@@ -440,13 +487,12 @@ export function LocationStep({
             id="location-text"
             name="location.text"
             label="Descreva o local"
-            required={localLocation.status === "known"}
             fullWidth
             multiline
             minRows={3}
             value={localLocation.text}
             onChange={(event) =>
-              updateLocation({ text: event.target.value, status: "known" })
+              updateLocation({ text: event.target.value }, true, null)
             }
             error={Boolean(textError)}
             slotProps={{
@@ -495,15 +541,24 @@ export function LocationStep({
             label="Endereço"
             fullWidth
             value={localLocation.address}
-            onChange={(event) =>
-              updateLocation({
-                address: event.target.value,
-                source: "manual",
-                propertyId: null,
-                geometry: null,
-                registration: "",
-              })
-            }
+            onChange={(event) => {
+              const clearAutoText =
+                formState.autoText !== null && localLocation.text === formState.autoText;
+              updateLocation(
+                {
+                  address: event.target.value,
+                  source: "manual",
+                  point: null,
+                  propertyId: null,
+                  geometry: null,
+                  registration: "",
+                  sourceUpdatedAt: null,
+                  ...(clearAutoText ? { text: "" } : {}),
+                },
+                true,
+                clearAutoText ? null : undefined,
+              );
+            }}
             slotProps={{
               htmlInput: { "aria-describedby": "location-address-hint" },
               input: { sx: INPUT_FONT_SX },
@@ -562,12 +617,15 @@ export function LocationStep({
               fullWidth
               value={formState.longitude}
               onChange={(event) => handleCoordinateChange("longitude", event.target.value)}
-              error={longitudeInvalid}
+              error={showLongitudeError}
               slotProps={{
                 htmlInput: {
                   inputMode: "decimal",
+                  onBlur: () => setCoordTouched((current) => ({ ...current, longitude: true })),
                   "aria-describedby": "location-coordinates-hint",
-                  ...(longitudeInvalid ? { "aria-errormessage": "location-longitude-error" } : {}),
+                  ...(showLongitudeError
+                    ? { "aria-errormessage": "location-longitude-error" }
+                    : {}),
                 },
                 input: { sx: INPUT_FONT_SX },
               }}
@@ -579,35 +637,42 @@ export function LocationStep({
               fullWidth
               value={formState.latitude}
               onChange={(event) => handleCoordinateChange("latitude", event.target.value)}
-              error={latitudeInvalid}
+              error={showLatitudeError}
               slotProps={{
                 htmlInput: {
                   inputMode: "decimal",
+                  onBlur: () => setCoordTouched((current) => ({ ...current, latitude: true })),
                   "aria-describedby": "location-coordinates-hint",
-                  ...(latitudeInvalid ? { "aria-errormessage": "location-latitude-error" } : {}),
+                  ...(showLatitudeError
+                    ? { "aria-errormessage": "location-latitude-error" }
+                    : {}),
                 },
                 input: { sx: INPUT_FONT_SX },
               }}
             />
           </Box>
-          {longitudeInvalid ? (
+          {showLongitudeError ? (
             <Typography
               id="location-longitude-error"
               component="p"
               color="error"
               sx={{ mt: 1, mb: 0, fontSize: "var(--cq-font-size-sm)" }}
             >
-              Informe uma longitude entre -180 e 180.
+              {longitudeFormatInvalid
+                ? "Informe uma longitude entre -180 e 180."
+                : "Informe também a latitude (ou deixe as duas em branco)."}
             </Typography>
           ) : null}
-          {latitudeInvalid ? (
+          {showLatitudeError ? (
             <Typography
               id="location-latitude-error"
               component="p"
               color="error"
               sx={{ mt: 1, mb: 0, fontSize: "var(--cq-font-size-sm)" }}
             >
-              Informe uma latitude entre -90 e 90.
+              {latitudeFormatInvalid
+                ? "Informe uma latitude entre -90 e 90."
+                : "Informe também a longitude (ou deixe as duas em branco)."}
             </Typography>
           ) : null}
           <Typography id="location-coordinates-hint" variant="body2" color="text.secondary" sx={{ mt: 1 }}>
@@ -659,9 +724,7 @@ export function LocationStep({
           </Typography>
           <Typography variant="body2" sx={{ m: 0, overflowWrap: "anywhere" }}>
             {composedQ75 ||
-              (localLocation.status === "unknown"
-                ? "Local ainda não informado (“ainda não sei”). A pergunta 75 não bloqueia a continuação."
-                : "Sua descrição e o ponto de referência aparecerão aqui combinados.")}
+              "Sua descrição, endereço, bairro, ponto de referência ou ponto marcado no mapa aparecerão aqui combinados."}
           </Typography>
         </Paper>
       </Box>

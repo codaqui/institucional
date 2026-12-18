@@ -29,6 +29,8 @@ export interface MunicipalMapProps {
   updatedAt?: string | null;
   selectedId?: string | null;
   onSelect?: (featureId: string) => void;
+  point?: [number, number] | null;
+  onPointSelect?: (point: [number, number]) => void;
   status?: MunicipalDatasetStatus;
   notice?: string | null;
 }
@@ -178,6 +180,8 @@ function MunicipalMapContent({
   updatedAt,
   selectedId,
   onSelect,
+  point,
+  onPointSelect,
   status,
   notice,
 }: MunicipalMapProps) {
@@ -189,11 +193,15 @@ function MunicipalMapContent({
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<LeafletMap | null>(null);
   const layerGroupRef = useRef<LeafletGeoJSON | null>(null);
+  const pointMarkerRef = useRef<{ remove: () => void } | null>(null);
+  const suppressMapClickRef = useRef(false);
   const featureLayersRef = useRef<
     Map<string, { setStyle: (style: Record<string, unknown>) => unknown }>
   >(new Map());
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const onPointSelectRef = useRef(onPointSelect);
+  onPointSelectRef.current = onPointSelect;
   const themeRef = useRef(theme);
   themeRef.current = theme;
   const lastAutoFitFeaturesRef = useRef<MunicipalFeature[] | null>(null);
@@ -276,6 +284,7 @@ function MunicipalMapContent({
         createdMap.remove();
       }
       layerGroupRef.current = null;
+      pointMarkerRef.current = null;
     };
   }, []);
 
@@ -350,6 +359,10 @@ function MunicipalMapContent({
           );
         }
         layer.on("click", () => {
+          suppressMapClickRef.current = true;
+          queueMicrotask(() => {
+            suppressMapClickRef.current = false;
+          });
           const current = byId.get(featureId);
           if (current) handleSelectRef.current(current.id);
         });
@@ -378,6 +391,62 @@ function MunicipalMapContent({
     }
   }, [mapLeaflet, mapInstance, filteredFeatures, effectiveSelectedId, theme]);
 
+  useEffect(() => {
+    if (!mapInstance) return;
+    const handleMapClick = (event: unknown) => {
+      if (suppressMapClickRef.current) return;
+      const latlng = (event as { latlng?: { lat?: unknown; lng?: unknown } } | undefined)
+        ?.latlng;
+      if (!latlng) return;
+      const lng = latlng.lng;
+      const lat = latlng.lat;
+      if (
+        typeof lng !== "number" ||
+        typeof lat !== "number" ||
+        !Number.isFinite(lng) ||
+        !Number.isFinite(lat) ||
+        lng < -180 ||
+        lng > 180 ||
+        lat < -90 ||
+        lat > 90
+      ) {
+        return;
+      }
+      onPointSelectRef.current?.([lng, lat]);
+    };
+    mapInstance.on("click", handleMapClick);
+    return () => {
+      mapInstance.off("click", handleMapClick);
+    };
+  }, [mapInstance]);
+
+  useEffect(() => {
+    if (!mapLeaflet || !mapInstance) return;
+    if (pointMarkerRef.current) {
+      pointMarkerRef.current.remove();
+      pointMarkerRef.current = null;
+    }
+    if (!point || point.length < 2) return;
+    const [lng, lat] = point;
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
+    if (lng < -180 || lng > 180 || lat < -90 || lat > 90) return;
+
+    const marker = mapLeaflet.circleMarker([lat, lng], {
+      radius: 11,
+      color: theme.palette.primary.main,
+      weight: 3,
+      fillColor: theme.palette.info.main,
+      fillOpacity: 0.85,
+      opacity: 1,
+    });
+    marker.addTo(mapInstance);
+    pointMarkerRef.current = marker;
+    return () => {
+      marker.remove();
+      if (pointMarkerRef.current === marker) pointMarkerRef.current = null;
+    };
+  }, [mapLeaflet, mapInstance, point, theme]);
+
   const handleFitVisibleFeatures = () => {
     if (!mapInstance || !layerGroupRef.current) return;
     const bounds = layerGroupRef.current.getBounds();
@@ -403,6 +472,18 @@ function MunicipalMapContent({
             className="h-[420px] w-full rounded-md border border-border bg-sunken"
           />
 
+          {onPointSelect ? (
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              Clique em um ponto do mapa-base para marcar ou ajustar o local da ideia. O marcador
+              circular destacado acompanha o ponto escolhido; por teclado, use os campos de
+              longitude e latitude na entrada manual abaixo.
+            </Typography>
+          ) : point ? (
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              O marcador circular destacado indica o ponto selecionado no mapa-base.
+            </Typography>
+          ) : null}
+
           {mapInstance && !mapUnavailable && filteredFeatures.length > 0 && (
             <Box>
               <Button
@@ -410,6 +491,11 @@ function MunicipalMapContent({
                 variant="outlined"
                 size="small"
                 onClick={handleFitVisibleFeatures}
+                sx={{
+                  minHeight: "48px",
+                  color: "var(--cq-link)",
+                  "&:hover": { color: "var(--cq-link-hover)" },
+                }}
               >
                 Enquadrar imóveis no mapa
               </Button>
@@ -454,6 +540,7 @@ function MunicipalMapContent({
               variant="outlined"
               size="small"
               sx={{
+                minHeight: "48px",
                 color: "var(--cq-link)",
                 "&:hover": { color: "var(--cq-link-hover)" },
               }}
@@ -579,6 +666,15 @@ function MunicipalMapContent({
                               variant={isSelected ? "contained" : "outlined"}
                               aria-pressed={isSelected}
                               onClick={() => handleSelect(feature.id)}
+                              sx={{
+                                minHeight: "48px",
+                                ...(isSelected
+                                  ? {}
+                                  : {
+                                      color: "var(--cq-link)",
+                                      "&:hover": { color: "var(--cq-link-hover)" },
+                                    }),
+                              }}
                             >
                               {`Selecionar imóvel matrícula ${matriculaLabel(feature)}`}
                             </Button>

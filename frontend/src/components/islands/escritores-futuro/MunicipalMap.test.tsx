@@ -23,6 +23,7 @@ type FakeLayer = {
   styles: Record<string, unknown>[];
   addTo: (map: FakeMap) => FakeLayer;
   on: (event: string, handler: (event?: unknown) => void) => FakeLayer;
+  off: (event: string, handler?: (event?: unknown) => void) => FakeLayer;
   bindPopup: (content: HTMLElement | string) => FakeLayer;
   setStyle: (style: Record<string, unknown>) => FakeLayer;
   remove: () => void;
@@ -34,8 +35,11 @@ type FakeMap = {
   layers: Set<unknown>;
   openPopupLayer: FakeLayer | null;
   removed: boolean;
+  handlers: Record<string, Array<(event?: unknown) => void>>;
   addLayer: (layer: unknown) => void;
   removeLayer: (layer: unknown) => void;
+  on: (event: string, handler: (event?: unknown) => void) => FakeMap;
+  off: (event: string, handler?: (event?: unknown) => void) => FakeMap;
   setView: ReturnType<typeof vi.fn>;
   fitBounds: ReturnType<typeof vi.fn>;
   remove: ReturnType<typeof vi.fn>;
@@ -86,6 +90,10 @@ function createFakeLayer(kind: string): FakeLayer {
       layer.handlers[event] = handler;
       return layer;
     },
+    off(event, handler) {
+      if (!handler || layer.handlers[event] === handler) delete layer.handlers[event];
+      return layer;
+    },
     bindPopup(content) {
       const el =
         content instanceof HTMLElement ? content : document.createElement("div");
@@ -120,6 +128,19 @@ function createFakeLeaflet() {
         layers: new Set(),
         openPopupLayer: null,
         removed: false,
+        handlers: {},
+        on(event, handler) {
+          map.handlers[event] = [...(map.handlers[event] ?? []), handler];
+          return map;
+        },
+        off(event, handler) {
+          if (!handler) {
+            delete map.handlers[event];
+          } else {
+            map.handlers[event] = (map.handlers[event] ?? []).filter((h) => h !== handler);
+          }
+          return map;
+        },
         addLayer(layer) {
           map.layers.add(layer);
         },
@@ -717,5 +738,95 @@ describe("MunicipalMap", () => {
       expect(colors.some((c) => c === "#c9bfd1" || c === "rgb(201, 191, 209)")).toBe(true);
       expect(colors.some((c) => c === "#696169" || c === "rgb(105, 97, 105)")).toBe(false);
     });
+  });
+
+  it("emite [lng, lat] em clique no basemap e remove o listener no unmount (C3)", async () => {
+    const onPointSelect = vi.fn();
+    const { unmount } = renderWithMui(
+      <MunicipalMap features={[]} onPointSelect={onPointSelect} />,
+    );
+    const map = await waitFor(() => {
+      expect(leafletCalls.maps).toHaveLength(1);
+      return leafletCalls.maps[0];
+    });
+    await waitFor(() => expect((map.handlers.click ?? []).length).toBe(1));
+
+    act(() => {
+      for (const handler of [...(map.handlers.click ?? [])]) {
+        handler({ latlng: { lat: -23.4312, lng: -51.9456 } });
+      }
+    });
+    expect(onPointSelect).toHaveBeenCalledTimes(1);
+    expect(onPointSelect).toHaveBeenCalledWith([-51.9456, -23.4312]);
+
+    unmount();
+    expect((map.handlers.click ?? []).length).toBe(0);
+  });
+
+  it("renderiza circleMarker destacado para point e o atualiza/remove conforme prop e tema (C3)", async () => {
+    const { rerender, unmount } = renderWithMui(
+      <MunicipalMap features={[]} point={[-51.95, -23.43]} />,
+    );
+    const map = await waitFor(() => {
+      expect(leafletCalls.maps).toHaveLength(1);
+      return leafletCalls.maps[0];
+    });
+
+    const firstMarker = await waitFor(() => {
+      const found = leafletCalls.circleMarkers.find(
+        (layer) => layer.latlng?.[0] === -23.43 && layer.latlng?.[1] === -51.95,
+      );
+      expect(found).toBeDefined();
+      expect(map.layers.has(found)).toBe(true);
+      return found!;
+    });
+    expect(Number(firstMarker.options?.fillOpacity)).toBeGreaterThan(0.5);
+
+    rerender(<MunicipalMap features={[]} point={[-51.91, -23.41]} />);
+    await waitFor(() => {
+      expect(firstMarker.removed).toBe(true);
+      expect(
+        leafletCalls.circleMarkers.some(
+          (layer) => !layer.removed && layer.latlng?.[0] === -23.41 && layer.latlng?.[1] === -51.91,
+        ),
+      ).toBe(true);
+    });
+
+    rerender(<MunicipalMap features={[]} point={null} />);
+    await waitFor(() => {
+      expect(leafletCalls.circleMarkers.every((layer) => layer.removed)).toBe(true);
+    });
+    expect(map.layers.size).toBeGreaterThanOrEqual(0);
+    unmount();
+  });
+
+  it("mantém botões outlined/seleção com minHeight 48px e cor --cq-link em outlined mesmo com features (I7)", async () => {
+    renderWithMui(<MunicipalMap features={[imovel, segundoImovel]} status="published" />);
+    await waitFor(() => expect(leafletCalls.maps.length).toBe(1));
+
+    const download = screen.getByRole("link", { name: /baixar geojson dos imóveis/i });
+    expect(Number.parseFloat(window.getComputedStyle(download).minHeight)).toBeGreaterThanOrEqual(48);
+
+    await waitFor(() => {
+      const fitButton = screen.queryByRole("button", { name: /enquadrar imóveis no mapa/i });
+      if (fitButton) {
+        expect(Number.parseFloat(window.getComputedStyle(fitButton).minHeight)).toBeGreaterThanOrEqual(48);
+        expect(window.getComputedStyle(fitButton).color).toContain("var(--cq-link)");
+      }
+    });
+    const fitButton = await screen.findByRole("button", { name: /enquadrar imóveis no mapa/i });
+    expect(Number.parseFloat(window.getComputedStyle(fitButton).minHeight)).toBeGreaterThanOrEqual(48);
+    expect(window.getComputedStyle(fitButton).color).toContain("var(--cq-link)");
+
+    for (const button of screen.getAllByRole("button", { name: /selecionar imóvel matrícula/i })) {
+      expect(Number.parseFloat(window.getComputedStyle(button).minHeight)).toBeGreaterThanOrEqual(48);
+      expect(window.getComputedStyle(button).color).toContain("var(--cq-link)");
+    }
+
+    await userEvent.setup().click(
+      screen.getAllByRole("button", { name: /selecionar imóvel matrícula/i })[0],
+    );
+    const selectedButton = screen.getByRole("button", { name: /selecionar imóvel matrícula 12345/i });
+    expect(Number.parseFloat(window.getComputedStyle(selectedButton).minHeight)).toBeGreaterThanOrEqual(48);
   });
 });

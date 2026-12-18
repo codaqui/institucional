@@ -128,6 +128,70 @@ describe("serializeDraft e parseDraft", () => {
     expect(parseDraft(serializeDraft(empty))).toStrictEqual(empty);
   });
 
+  it("rejeita points finitos fora do domínio WGS 84 e geometrias com anéis vazios ou não numéricos (I4)", () => {
+    const valid = createKitReadyDraft();
+    const validRing = [
+      [-51.94, -23.42],
+      [-51.93, -23.42],
+      [-51.93, -23.41],
+      [-51.94, -23.41],
+    ];
+    const validGeometries = [
+      { type: "Point" as const, coordinates: [-51.9386, -23.4205] },
+      { type: "Polygon" as const, coordinates: [validRing] },
+      { type: "MultiPolygon" as const, coordinates: [[validRing]] },
+      null,
+    ];
+    for (const geometry of validGeometries) {
+      const draft = createKitReadyDraft({ location: { ...valid.location, geometry, point: [-51.9386, -23.4205] } });
+      expect(parseDraft(serializeDraft(draft)).location.geometry).toEqual(geometry);
+    }
+
+    const badPoints: unknown[] = [
+      [999, 999],
+      [500, 120],
+      [-51.93, 95],
+      [181, -23],
+      ["-51.9", "-23.4"],
+    ];
+    for (const point of badPoints) {
+      const raw = JSON.stringify({
+        ...valid,
+        location: { ...valid.location, point },
+      });
+      expect(() => parseDraft(raw)).toThrow(DraftValidationError);
+      expect(() => parseDraft(raw)).toThrow(/inválid|estrutura/i);
+    }
+
+    const badGeometries: unknown[] = [
+      { type: "Polygon", coordinates: [] },
+      { type: "Polygon", coordinates: [[]] },
+      { type: "Polygon", coordinates: [[["x", "y"], ["a", "b"], ["c", "d"]]] },
+      {
+        type: "Polygon",
+        coordinates: [
+          [
+            [-51.9, -23.4],
+            [-51.91, -23.41],
+          ],
+        ],
+      },
+      { type: "MultiPolygon", coordinates: [] },
+      { type: "Point", coordinates: [500, 10] },
+    ];
+    for (const geometry of badGeometries) {
+      const raw = JSON.stringify({
+        ...valid,
+        location: { ...valid.location, geometry, point: null },
+      });
+      expect(() => parseDraft(raw)).toThrow(DraftValidationError);
+      const storage = new FakeStorage();
+      storage.seed(DRAFT_KEY, raw);
+      expect(loadDraft(storage)).toEqual({ draft: null, warning: "invalid" });
+      expectSourceUntouched(storage, raw);
+    }
+  });
+
   it("rejeita JSON inválido ou versão desconhecida sem apagar o rascunho", () => {
     const storageComVersaoFutura = new FakeStorage();
     storageComVersaoFutura.seed(

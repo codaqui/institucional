@@ -5,10 +5,14 @@ import { selectKitDocuments } from "./catalog";
 import { serializeDraft } from "./draft";
 import { createFilledAnexoI } from "./docx";
 import { buildConceptSummary, buildContinuationGuide } from "./guide";
+import {
+  normalizeWgs84Geometry,
+  normalizeWgs84Position,
+  sanitizeLocationForStatus,
+} from "./location";
 import type {
   IdeaDraftV1,
   KitDocumentRef,
-  LocationGeometry,
   LocationSource,
 } from "./types";
 
@@ -97,6 +101,13 @@ export interface KitManifest {
   files: KitManifestFileEntry[];
 }
 
+export class KitAssetLoadError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "KitAssetLoadError";
+  }
+}
+
 const defaultFetcher: KitAssetFetcher = (url, init) => globalThis.fetch(url, init);
 
 async function fetchStaticBytes(
@@ -108,22 +119,22 @@ async function fetchStaticBytes(
   try {
     response = await fetcher(url, { method: "GET" });
   } catch {
-    throw new Error(errorMessage);
+    throw new KitAssetLoadError(errorMessage);
   }
   if (!response || response.ok === false) {
-    throw new Error(errorMessage);
+    throw new KitAssetLoadError(errorMessage);
   }
 
   let buffer: ArrayBuffer | Uint8Array;
   try {
     buffer = await response.arrayBuffer();
   } catch {
-    throw new Error(errorMessage);
+    throw new KitAssetLoadError(errorMessage);
   }
   const bytes =
     buffer instanceof Uint8Array ? new Uint8Array(buffer) : new Uint8Array(buffer);
   if (bytes.byteLength === 0) {
-    throw new Error(errorMessage);
+    throw new KitAssetLoadError(errorMessage);
   }
   return bytes;
 }
@@ -214,73 +225,6 @@ function lookupDocumentBytes(
   return undefined;
 }
 
-function normalizePosition(value: unknown): Position2D {
-  if (!Array.isArray(value) || value.length < 2) {
-    throw new Error("Coordenada inválida para GeoJSON WGS 84 (RFC 7946).");
-  }
-  const longitude = value[0];
-  const latitude = value[1];
-  if (
-    typeof longitude !== "number" ||
-    typeof latitude !== "number" ||
-    !Number.isFinite(longitude) ||
-    !Number.isFinite(latitude) ||
-    longitude < -180 ||
-    longitude > 180 ||
-    latitude < -90 ||
-    latitude > 90
-  ) {
-    throw new Error("Coordenada fora do domínio WGS 84 (RFC 7946).");
-  }
-  return [longitude, latitude];
-}
-
-function normalizeRing(value: unknown): Position2D[] {
-  if (!Array.isArray(value) || value.length === 0) {
-    throw new Error("Anel de polígono inválido para GeoJSON WGS 84.");
-  }
-  const positions = value.map(normalizePosition);
-  const first = positions[0];
-  const last = positions[positions.length - 1];
-  if (first[0] !== last[0] || first[1] !== last[1]) {
-    positions.push([first[0], first[1]]);
-  }
-  const distinct = new Set(positions.slice(0, -1).map(([x, y]) => `${x},${y}`));
-  if (positions.length < 4 || distinct.size < 3) {
-    throw new Error("Anel de polígono inválido para GeoJSON WGS 84: vértices insuficientes.");
-  }
-  return positions;
-}
-
-function normalizeLinearRings(value: unknown): Position2D[][] {
-  if (!Array.isArray(value) || value.length === 0) {
-    throw new Error("Polígono inválido para GeoJSON WGS 84.");
-  }
-  return value.map(normalizeRing);
-}
-
-function normalizeGeometry(geometry: LocationGeometry): LocationGeoJsonGeometry {
-  if (geometry.type === "Point") {
-    return { type: "Point", coordinates: normalizePosition(geometry.coordinates) };
-  }
-  if (geometry.type === "Polygon") {
-    return {
-      type: "Polygon",
-      coordinates: normalizeLinearRings(geometry.coordinates),
-    };
-  }
-  if (geometry.type === "MultiPolygon") {
-    if (!Array.isArray(geometry.coordinates) || geometry.coordinates.length === 0) {
-      throw new Error("MultiPolygon inválido para GeoJSON WGS 84.");
-    }
-    return {
-      type: "MultiPolygon",
-      coordinates: geometry.coordinates.map(normalizeLinearRings),
-    };
-  }
-  throw new Error("Geometria inválida para GeoJSON WGS 84 (RFC 7946).");
-}
-
 function nonBlank(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
@@ -288,15 +232,15 @@ function nonBlank(value: unknown): value is string {
 export function buildLocationGeoJson(
   draft: IdeaDraftV1,
 ): LocationGeoJsonFeatureCollection {
-  const location = draft.location;
+  const location = sanitizeLocationForStatus(draft.location);
   let geometry: LocationGeoJsonGeometry | null = null;
 
   if (location.geometry) {
-    geometry = normalizeGeometry(location.geometry);
+    geometry = normalizeWgs84Geometry(location.geometry) as LocationGeoJsonGeometry;
   } else if (location.point !== null && location.point !== undefined) {
     geometry = {
       type: "Point",
-      coordinates: normalizePosition(location.point),
+      coordinates: normalizeWgs84Position(location.point),
     };
   }
 
