@@ -10,6 +10,7 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 
+import model from "../../../data/escritores-futuro/anexo-i.generated.json";
 import { getInstrumentDefinition, instrumentCatalog } from "../../../lib/escritores-futuro/catalog";
 import { serializeDraft } from "../../../lib/escritores-futuro/draft";
 import {
@@ -90,40 +91,51 @@ const KIND_LABEL: Record<KitDocumentKind, string> = {
   caderno: "Anexo III — caderno",
 };
 
-const KNOWN_ANNEX_BYTES: Readonly<Record<string, number>> = {
-  "02_anexo_I_rascunho_da_ideia.docx": 99959,
-  "03_anexo_II_procedimentos_e_exigencias_legais.docx": 183923,
-  "anexo_III_caderno_documento_06.docx": 122394,
-  "anexo_III_caderno_documento_10.docx": 78501,
-  "anexo_III_caderno_documento_11.docx": 22439,
-  "anexo_III_caderno_documento_12.docx": 20099,
-  "anexo_III_caderno_documento_13.docx": 32539,
-  "anexo_III_caderno_documento_18.docx": 87117,
-  "anexo_III_caderno_documento_21.docx": 29527,
-  "anexo_III_caderno_documento_24.docx": 110901,
-  "anexo_III_caderno_documento_31.docx": 94023,
-  "anexo_III_caderno_documento_32.docx": 31463,
-  "anexo_III_caderno_documento_36.docx": 83141,
-  "anexo_III_caderno_documento_37.docx": 92694,
-  "anexo_III_caderno_documento_48.docx": 119264,
-  "anexo_III_caderno_documento_49.docx": 130927,
-  "anexo_III_caderno_documento_50.docx": 104919,
-  "anexo_III_caderno_documento_51.docx": 116362,
-  "anexo_III_caderno_documento_52.docx": 23648,
-  "anexo_III_caderno_documento_53.docx": 23266,
-  "anexo_III_caderno_documentos_01_a_05_e_07.docx": 136388,
-  "anexo_III_caderno_documentos_08_e_09.docx": 53227,
-  "anexo_III_caderno_documentos_14_a_17.docx": 47562,
-  "anexo_III_caderno_documentos_19_e_20.docx": 83833,
-  "anexo_III_caderno_documentos_22_e_23.docx": 146887,
-  "anexo_III_caderno_documentos_25_e_26.docx": 107125,
-  "anexo_III_caderno_documentos_27_a_29.docx": 44432,
-  "anexo_III_caderno_documentos_30_33_46_e_47.docx": 82269,
-  "anexo_III_caderno_documentos_34_e_35.docx": 33041,
-  "anexo_III_caderno_documentos_38_a_41.docx": 191993,
-  "anexo_III_caderno_documentos_42_a_45.docx": 86136,
-  "anexo_III_regras_comuns.docx": 629490,
+export interface KnownAnnexSize {
+  name: string;
+  bytes: number;
+}
+
+export const KNOWN_ANNEX_BYTES: Readonly<Record<string, KnownAnnexSize>> = {
+  "20204adc94f04126b41aa972d8f5c49cc54e797ff27b66779f9f7d097e2897e4": { name: "02_anexo_I_rascunho_da_ideia.docx", bytes: 99959 },
+  "3f13ca5b60345c43acf6f98cc1ecab1aefb1a87b575e29fb98b9d04560b0768b": { name: "03_anexo_II_procedimentos_e_exigencias_legais.docx", bytes: 183923 },
+  "c4a8891a080ac4b89c9f331e223e664df803f8e4cc2385d95e3653564996296e": { name: "anexo_III_caderno_documento_06.docx", bytes: 122394 },
+  "daf5ce818ba2179c1697816b32f0300ab120b45422e878a9cbe64043524f67ca": { name: "anexo_III_caderno_documento_10.docx", bytes: 78501 },
+  "367c42dea49397fb9faef49482f2553930b6ed14bf0a3ae69ac1227d1897d9f1": { name: "anexo_III_caderno_documento_11.docx", bytes: 22439 },
+  "2561219d351ca16fd6b3f9e85ce2e9132c5a95eb3297bdffed3a86aa2c6fdc38": { name: "anexo_III_caderno_documento_12.docx", bytes: 20099 },
+  "9f4cc1c8e2da9095b809eee26caf02773d273a4b8e5870c5af4e026c0c655292": { name: "anexo_III_caderno_documento_13.docx", bytes: 32539 },
+  "ef820d803814d2a3d68a96e3046ac8b6d89dd1115516d6e0c485ac92d74145e1": { name: "anexo_III_caderno_documento_18.docx", bytes: 87117 },
+  "87468410bb46eb3d1088d6da6752c1502f35d10d27660d2539dd769a3af6d580": { name: "anexo_III_caderno_documento_21.docx", bytes: 29527 },
+  "b84688784566da8fe230b56ab9c7f3538780ba5f18fb7a783e26aa601f8362fb": { name: "anexo_III_caderno_documento_24.docx", bytes: 110901 },
+  "6139a82762a42e69af1138a3c28727b7faa535cef394a00c84c4dbd441a965f6": { name: "anexo_III_caderno_documento_31.docx", bytes: 94023 },
+  "9a518efe8ec44912a6748be07a95b43ec177fe3e5ef15ee26871a30033ada8f3": { name: "anexo_III_caderno_documento_32.docx", bytes: 31463 },
+  "3138b279549623da8d68977f9550ae21e763eb940c2a52416db7dca4132ac8c4": { name: "anexo_III_caderno_documento_36.docx", bytes: 83141 },
+  "b9251784deded326aadaa47b698a45fe7abed91cb1443dbb36b6a25bea1eb2ec": { name: "anexo_III_caderno_documento_37.docx", bytes: 92694 },
+  "7442ce339119b68b5a6bee130d47b0c7b33c33c6e0c299a4cb5b111a389b6ec4": { name: "anexo_III_caderno_documento_48.docx", bytes: 119264 },
+  "d4be86545f472f4a3bfcacf2caad62f572862292fedc9d6e625e458641da86f8": { name: "anexo_III_caderno_documento_49.docx", bytes: 130927 },
+  "d2c42d82666d1435649b81c8b27f1dc9370986684320ea16cb86460f4b394ae4": { name: "anexo_III_caderno_documento_50.docx", bytes: 104919 },
+  "dfe4f8f67217776c442df1560e9453d9a07bc52f7d70a7adc13602731615bce3": { name: "anexo_III_caderno_documento_51.docx", bytes: 116362 },
+  "86b3d14c373fcd5656655a510ded83eaf6d076c13d5b1753d4fe0e31dfef8db8": { name: "anexo_III_caderno_documento_52.docx", bytes: 23648 },
+  "cc1e9241368fe59227b67e253e5289a83c849c51216fab4b5779e43eb4f62e1b": { name: "anexo_III_caderno_documento_53.docx", bytes: 23266 },
+  "af4f178600100504e17dcdc6f5af0cc0667917953763d6b4945b55c514d793c2": { name: "anexo_III_caderno_documentos_01_a_05_e_07.docx", bytes: 136388 },
+  "a834bc2f5b7dd82bee845ab42b54628b0af9cc058d9e0499b9cc23f0c7fcf1c2": { name: "anexo_III_caderno_documentos_08_e_09.docx", bytes: 53227 },
+  "f01c4cd2fd9121bbe9268b53a11c6801c4f1ed6ec6a9487ace8f32c61cc701ac": { name: "anexo_III_caderno_documentos_14_a_17.docx", bytes: 47562 },
+  "1ba78bd2376a579320cb4675d5517b41ab5ce2c28a82df3bcca913690d7edad6": { name: "anexo_III_caderno_documentos_19_e_20.docx", bytes: 83833 },
+  "ba9e084b885f2370010c58b33367dc65834dc29b2a4ac2d049526b20c9ecf2db": { name: "anexo_III_caderno_documentos_22_e_23.docx", bytes: 146887 },
+  "b8705c67c6b78af5ab3377236a289679a5c9238d1534a59aca0c2475b053ea12": { name: "anexo_III_caderno_documentos_25_e_26.docx", bytes: 107125 },
+  "17b3d05bf75a99bc2d9072dd05e7440f705cb8130142159e4a15b5e7992b64a7": { name: "anexo_III_caderno_documentos_27_a_29.docx", bytes: 44432 },
+  "c77082091ad808530f6838220807a5b2e7c5b2c92d1fa5952aa828140d77a323": { name: "anexo_III_caderno_documentos_30_33_46_e_47.docx", bytes: 82269 },
+  "8c67e50ed0bb10b17f014fd08a381eabb5fcbfa90261601224515b0efe268bf9": { name: "anexo_III_caderno_documentos_34_e_35.docx", bytes: 33041 },
+  "dc54df1b1d57d1137c0d01d8a5d7810948d818b19fc3553fec2eab7e9f1ee612": { name: "anexo_III_caderno_documentos_38_a_41.docx", bytes: 191993 },
+  "c769ed5e94eabbefab71f5b8189c0920e5a3f2284f52e40af8164dc63e3b6b29": { name: "anexo_III_caderno_documentos_42_a_45.docx", bytes: 86136 },
+  "140721f059a28be1eefddd6f375a993054fe4bff2098f5fba97d8302c84f6983": { name: "anexo_III_regras_comuns.docx", bytes: 629490 },
 };
+
+const CATALOG_DOCUMENT_BY_SHA256 = new Map(model.documents.map((doc) => [doc.sha256, doc]));
+
+const ESTIMATED_SIZE_BY_NAME: ReadonlyMap<string, number> = new Map(
+  Object.values(KNOWN_ANNEX_BYTES).map((entry) => [entry.name, entry.bytes]),
+);
 
 const TEMPLATE_ANEXO_I_BYTES = 100_139;
 const ESTIMATED_UNMAPPED_DOCX_BYTES = 60_000;
@@ -171,11 +183,19 @@ export function estimateKitSizes(
   let estimatedExtraAnnexBytes = 0;
 
   for (const document of uniqueByName(documents)) {
-    const knownSize = KNOWN_ANNEX_BYTES[document.name];
-    if (knownSize !== undefined) {
-      knownAnnexBytes += knownSize;
+    const knownEntry = KNOWN_ANNEX_BYTES[document.sha256];
+    const catalogEntry = CATALOG_DOCUMENT_BY_SHA256.get(document.sha256);
+    const isMeasured =
+      knownEntry !== undefined &&
+      knownEntry.name === document.name &&
+      catalogEntry !== undefined &&
+      catalogEntry.name === document.name;
+
+    if (isMeasured && knownEntry) {
+      knownAnnexBytes += knownEntry.bytes;
     } else {
-      estimatedExtraAnnexBytes += ESTIMATED_UNMAPPED_DOCX_BYTES;
+      estimatedExtraAnnexBytes +=
+        ESTIMATED_SIZE_BY_NAME.get(document.name) ?? ESTIMATED_UNMAPPED_DOCX_BYTES;
     }
   }
 
@@ -331,6 +351,12 @@ export function ReviewStep({
   const instrumentDefinitions = resolveInstrumentDefinitions(selectedInstruments);
   const location = draft.location;
   const openQuestions = draft.openQuestions ?? [];
+  const commonRuleAnswer = draft.execution.answers?.["71"];
+  const commonRuleText = !isBlank(commonRuleAnswer)
+    ? commonRuleAnswer
+    : !isBlank(draft.execution.justification)
+      ? draft.execution.justification
+      : null;
 
   const communicationByGroup = COMMUNICATION_GROUPS.map((group) => ({
     group,
@@ -570,10 +596,10 @@ export function ReviewStep({
           </Box>
         )}
 
-        {!isBlank(draft.execution.justification) ? (
+        {commonRuleText !== null ? (
           <Box component="dl" sx={{ m: 0, mt: 2 }}>
             <DefinitionRow label="Regra comum para todos os editais (pergunta 71, opcional)">
-              {draft.execution.justification}
+              {commonRuleText}
             </DefinitionRow>
           </Box>
         ) : null}
@@ -583,18 +609,20 @@ export function ReviewStep({
             <Typography component="p" sx={{ m: 0, mb: 1, fontWeight: 700 }}>
               Detalhamento de obra respondido
             </Typography>
-            {Object.entries(draft.execution.answers ?? {})
-              .filter(([key, value]) => {
-                const number = Number(key);
-                return Number.isInteger(number) && number >= 30 && number <= 53 && !isBlank(value);
-              })
-              .sort(([a], [b]) => Number(a) - Number(b))
-              .map(([key, value]) => (
-                <DefinitionRow key={key} label={`Pergunta ${key} (obra)`}>
-                  {value}
-                </DefinitionRow>
-              ))}
-            <Typography component="p" variant="body2" color="text.secondary" sx={{ m: 0 }}>
+            <Box component="dl" sx={{ m: 0 }}>
+              {Object.entries(draft.execution.answers ?? {})
+                .filter(([key, value]) => {
+                  const number = Number(key);
+                  return Number.isInteger(number) && number >= 30 && number <= 53 && !isBlank(value);
+                })
+                .sort(([a], [b]) => Number(a) - Number(b))
+                .map(([key, value]) => (
+                  <DefinitionRow key={key} label={`Pergunta ${key} (obra)`}>
+                    {value}
+                  </DefinitionRow>
+                ))}
+            </Box>
+            <Typography component="p" variant="body2" color="text.secondary" sx={{ mt: 1.5, mb: 0 }}>
               {`Atividades das perguntas de 30 a 53 ainda sem resposta aparecem nos pontos em aberto e não bloqueiam o pacote.`}
             </Typography>
           </Box>
@@ -740,7 +768,7 @@ export function ReviewStep({
             data-known-bytes={String(sizes.knownBytes)}
             sx={{ m: 0, mb: 0.75, fontWeight: 700 }}
           >
-            {`Tamanho conhecido (JSON do rascunho e anexos medidos): ${formatBytes(sizes.knownBytes)}`}
+            {`Tamanho conhecido antes da compressão do ZIP (JSON e anexos com SHA-256 conferido): ${formatBytes(sizes.knownBytes)}`}
           </Typography>
           <Typography
             component="p"
@@ -750,7 +778,7 @@ export function ReviewStep({
             {`Tamanho estimado do ZIP completo: aproximadamente ${formatBytes(sizes.estimatedZipBytes)}`}
           </Typography>
           <Typography component="p" variant="body2" color="text.secondary" sx={{ m: 0 }}>
-            A parcela medida soma os bytes exatos do JSON do rascunho e dos anexos oficiais conhecidos. A estimativa do pacote inclui ainda o documento preenchido, o guia, o GeoJSON e o manifesto antes de fechar o ZIP; o total final pode variar um pouco.
+            Os bytes com medida exata são de arquivos de origem antes de montar o pacote, contados somente quando o SHA-256 confere com a edição atual do catálogo. A estimativa única projeta o tamanho do arquivo ZIP final, já com o documento preenchido, o guia, o GeoJSON e o manifesto, e só pode ser confirmada depois de gerar o pacote.
           </Typography>
         </Box>
       </Box>

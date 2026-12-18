@@ -1,9 +1,14 @@
+import { createHash } from "node:crypto";
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { useReducer } from "react";
 import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import model from "../../../data/escritores-futuro/anexo-i.generated.json";
 import { createEmptyIdea, selectKitDocuments } from "../../../lib/escritores-futuro/catalog";
+import { serializeDraft } from "../../../lib/escritores-futuro/draft";
 import {
   createInitialOnboardingState,
   onboardingReducer,
@@ -16,7 +21,11 @@ import type { IdeaDraftV1 } from "../../../lib/escritores-futuro/types";
 import { createKitReadyDraft } from "../../../test/fixtures/escritores-futuro";
 import { renderWithMui } from "../../../test/render-mui";
 import CommunicationStep from "./CommunicationStep";
-import ReviewStep, { estimateKitSizes, type ReviewStepProps } from "./ReviewStep";
+import ReviewStep, {
+  KNOWN_ANNEX_BYTES,
+  estimateKitSizes,
+  type ReviewStepProps,
+} from "./ReviewStep";
 
 let user: ReturnType<typeof userEvent.setup>;
 let onEdit: ReturnType<typeof vi.fn>;
@@ -449,5 +458,132 @@ describe("ReviewStep", () => {
     expect(screen.getByRole("button", { name: /baixar kit completo/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /baixar rascunho/i })).toBeEnabled();
     expect(screen.getByText(/nenhum instrumento confirmado/i)).toBeTruthy();
+  });
+
+  it("mostra pergunta 71 de execution.answers['71'] e só usa justification legado como fallback", () => {
+    const base = createKitReadyDraft();
+    const modernDraft: IdeaDraftV1 = {
+      ...base,
+      execution: {
+        ...base.execution,
+        answers: {
+          ...base.execution.answers,
+          "71": "Regra comum: nenhum edital pode cobrar taxa de participação.",
+        },
+        justification: "Texto legado que não pode sobrepor a resposta atual.",
+      },
+    };
+    const { unmount } = renderReviewStep(modernDraft);
+    expect(screen.getByText("Regra comum: nenhum edital pode cobrar taxa de participação.")).toBeTruthy();
+    expect(screen.queryByText("Texto legado que não pode sobrepor a resposta atual.")).toBeNull();
+    unmount();
+
+    const legacyWithoutKey: IdeaDraftV1 = {
+      ...base,
+      execution: {
+        ...base.execution,
+        answers: Object.fromEntries(
+          Object.entries(base.execution.answers).filter(([key]) => key !== "71"),
+        ),
+        justification: "Justificativa importada de rascunho antigo.",
+      },
+    };
+    const legacyRender = renderReviewStep(legacyWithoutKey);
+    expect(screen.getByText("Justificativa importada de rascunho antigo.")).toBeTruthy();
+    legacyRender.unmount();
+
+    const blankModernDraft: IdeaDraftV1 = {
+      ...base,
+      execution: {
+        ...base.execution,
+        answers: { ...base.execution.answers, "71": "   " },
+        justification: "Fallback quando answers 71 está só com espaços.",
+      },
+    };
+    renderReviewStep(blankModernDraft);
+    expect(screen.getByText("Fallback quando answers 71 está só com espaços.")).toBeTruthy();
+  });
+
+  it("confere tamanhos da tabela com statSync de public/publicPath e sha256 do catálogo atual", () => {
+    expect(new Set(model.documents.map((doc) => doc.sha256)).size).toBe(model.documents.length);
+    expect(Object.keys(KNOWN_ANNEX_BYTES)).toHaveLength(model.documents.length);
+
+    for (const catalogDoc of model.documents) {
+      const entry = KNOWN_ANNEX_BYTES[catalogDoc.sha256];
+      expect(entry, `entrada ausente para ${catalogDoc.name}`).toBeDefined();
+      expect(entry.name).toBe(catalogDoc.name);
+
+      const diskPath = join(process.cwd(), "public", catalogDoc.publicPath);
+      expect(statSync(diskPath).size).toBe(entry.bytes);
+      expect(createHash("sha256").update(readFileSync(diskPath)).digest("hex")).toBe(catalogDoc.sha256);
+    }
+  });
+
+  it("só conta bytes conhecidos com sha256 conferido e rotula bytes antes da compressão", () => {
+    const draft = createKitReadyDraft();
+    const documents = draft.files;
+    const draftJsonBytes = new TextEncoder().encode(serializeDraft(draft)).byteLength;
+    const baseSizes = estimateKitSizes(draft, documents);
+
+    expect(baseSizes.knownBytes).toBe(draftJsonBytes + documents.reduce(
+      (sum, doc) => sum + KNOWN_ANNEX_BYTES[doc.sha256].bytes,
+      0,
+    ));
+
+    const lastIndex = documents.length - 1;
+    const staleDoc = documents[lastIndex];
+    const oneMismatch = documents.map((doc, index) =>
+      index === lastIndex ? { ...doc, sha256: "0".repeat(64) } : doc,
+    );
+    const mismatchSizes = estimateKitSizes(draft, oneMismatch);
+    expect(mismatchSizes.knownBytes).toBe(baseSizes.knownBytes - KNOWN_ANNEX_BYTES[staleDoc.sha256].bytes);
+    expect(mismatchSizes.estimatedZipBytes).toBeGreaterThanOrEqual(mismatchSizes.knownBytes);
+
+    const allStaleHashes = documents.map((doc) => ({ ...doc, sha256: "f".repeat(64) }));
+    const allStaleSizes = estimateKitSizes(draft, allStaleHashes);
+    expect(allStaleSizes.knownBytes).toBe(draftJsonBytes);
+    expect(allStaleSizes.estimatedZipBytes).toBeGreaterThan(allStaleSizes.knownBytes);
+
+    const wrongName = documents.map((doc, index) =>
+      index === 0 ? { ...doc, name: "nome_divergente.docx" } : doc,
+    );
+    expect(estimateKitSizes(draft, wrongName).knownBytes).toBe(
+      baseSizes.knownBytes - KNOWN_ANNEX_BYTES[documents[0].sha256].bytes,
+    );
+
+    renderReviewStep(draft, { documents });
+    expect(screen.getByText(/tamanho conhecido/i)).toHaveTextContent(/antes da compressão do zip/i);
+    expect(screen.getAllByText(/tamanho estimado do zip/i)).toHaveLength(1);
+  });
+
+  it("mantém dt/dd de obra dentro de dl e textos explicativos fora da lista", () => {
+    const base = createKitReadyDraft();
+    const draft: IdeaDraftV1 = {
+      ...base,
+      execution: {
+        ...base.execution,
+        hasWorks: true,
+        answers: {
+          ...base.execution.answers,
+          "30": "Duas quadras poliesportivas",
+          "31": "Quadra existente precisa de reforma",
+        },
+      },
+    };
+    const { container } = renderReviewStep(draft);
+
+    const termsAndDefs = container.querySelectorAll("dt, dd");
+    expect(termsAndDefs.length).toBeGreaterThan(0);
+    for (const element of termsAndDefs) {
+      expect(element.parentElement?.tagName).toBe("DL");
+    }
+
+    const workTerm = screen.getByText("Pergunta 30 (obra)");
+    expect(workTerm.tagName).toBe("DT");
+    expect(workTerm.parentElement?.tagName).toBe("DL");
+    expect(workTerm.nextElementSibling).toHaveTextContent("Duas quadras poliesportivas");
+
+    const explanation = screen.getByText(/atividades das perguntas de 30 a 53 ainda sem resposta/i);
+    expect(explanation.closest("dl")).toBeNull();
   });
 });
