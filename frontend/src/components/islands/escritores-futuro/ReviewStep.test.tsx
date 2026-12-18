@@ -1,0 +1,453 @@
+import { useReducer } from "react";
+import { fireEvent, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createEmptyIdea, selectKitDocuments } from "../../../lib/escritores-futuro/catalog";
+import {
+  createInitialOnboardingState,
+  onboardingReducer,
+  STEP_ORDER,
+  type OnboardingState,
+  type StepId,
+} from "../../../lib/escritores-futuro/onboarding-state";
+import { getKitReadiness, getOpenQuestions } from "../../../lib/escritores-futuro/readiness";
+import type { IdeaDraftV1 } from "../../../lib/escritores-futuro/types";
+import { createKitReadyDraft } from "../../../test/fixtures/escritores-futuro";
+import { renderWithMui } from "../../../test/render-mui";
+import CommunicationStep from "./CommunicationStep";
+import ReviewStep, { estimateKitSizes, type ReviewStepProps } from "./ReviewStep";
+
+let user: ReturnType<typeof userEvent.setup>;
+let onEdit: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  user = userEvent.setup();
+  onEdit = vi.fn();
+});
+
+function renderReviewStep(
+  draft: IdeaDraftV1 = createKitReadyDraft(),
+  overrides: Partial<ReviewStepProps> = {},
+) {
+  const mocks = {
+    onEdit: vi.fn(),
+    onDownloadDraft: vi.fn(),
+    onDownloadKit: vi.fn(),
+    onClear: vi.fn(),
+  };
+  onEdit = mocks.onEdit;
+
+  const props: ReviewStepProps = {
+    draft,
+    readiness: getKitReadiness(draft),
+    documents: draft.files,
+    ...mocks,
+    ...overrides,
+  };
+  onEdit = props.onEdit as ReturnType<typeof vi.fn>;
+  const result = renderWithMui(<ReviewStep {...props} />);
+  return {
+    ...result,
+    props,
+    onEdit: props.onEdit as ReturnType<typeof vi.fn>,
+    onDownloadDraft: props.onDownloadDraft as ReturnType<typeof vi.fn>,
+    onDownloadKit: props.onDownloadKit as ReturnType<typeof vi.fn>,
+    onClear: props.onClear as ReturnType<typeof vi.fn>,
+  };
+}
+
+function ReviewCommunicationRoundTrip({ initialDraft }: { initialDraft: IdeaDraftV1 }) {
+  const [state, dispatch] = useReducer(
+    onboardingReducer,
+    {
+      ...createInitialOnboardingState(initialDraft),
+      currentStep: "review" as StepId,
+      visitedSteps: [...STEP_ORDER],
+      editingFromReview: false,
+    } satisfies OnboardingState,
+  );
+
+  if (state.currentStep === "communication") {
+    return (
+      <CommunicationStep
+        draft={state.draft}
+        dispatch={dispatch}
+        errors={state.errors}
+        onContinue={() => dispatch({ type: "completeStep" })}
+        onBack={() => dispatch({ type: "goToStep", step: "review" })}
+      />
+    );
+  }
+
+  if (state.currentStep !== "review") {
+    return <h2 data-testid="other-chapter">Capítulo aberto</h2>;
+  }
+
+  return (
+    <ReviewStep
+      draft={state.draft}
+      readiness={getKitReadiness(state.draft)}
+      documents={selectKitDocuments(state.draft.execution)}
+      onEdit={(step) => dispatch({ type: "goToStep", step, fromReview: true })}
+      onDownloadDraft={vi.fn()}
+      onDownloadKit={vi.fn()}
+      onClear={vi.fn()}
+    />
+  );
+}
+
+describe("ReviewStep", () => {
+  it("revisão lista arquivos e pendências e permite editar sem perder dados", async () => {
+    renderReviewStep(createKitReadyDraft());
+    expect(screen.getByText(/anexo_III_regras_comuns\.docx/i)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /editar conceituação/i }));
+    expect(onEdit).toHaveBeenCalledWith("concept");
+  });
+
+  it("apresenta conceituação, local, instrumentos e divulgação com respostas preservadas", () => {
+    const draft = createKitReadyDraft({
+      communication: {
+        ...createKitReadyDraft().communication,
+        q100: "A pessoa entra na página, preenche nome da atividade e recebe protocolo.",
+      },
+    });
+    renderReviewStep(draft);
+
+    expect(screen.getByText(draft.concept.q72)).toBeTruthy();
+    expect(screen.getByText(draft.concept.q73)).toBeTruthy();
+    expect(screen.getByText(draft.concept.q76)).toBeTruthy();
+
+    expect(screen.getByText(draft.location.address)).toBeTruthy();
+    expect(screen.getByText(draft.location.reference)).toBeTruthy();
+    expect(screen.getByText(/-23\.4205|-23,4205/)).toBeTruthy();
+
+    expect(screen.getByText(/termo de colaboração com organizações/i)).toBeTruthy();
+    expect(screen.getByText(draft.execution.answers["24"])).toBeTruthy();
+
+    expect(screen.getByText(draft.communication.q80)).toBeTruthy();
+    expect(screen.getByText(draft.communication.q99)).toBeTruthy();
+    expect(screen.getByText(draft.communication.q100)).toBeTruthy();
+    expect(screen.getAllByText(/não preenchida \(opcional\)/i)).toHaveLength(5);
+
+    expect(screen.getByText(/nenhuma pergunta em aberto|nenhum ponto em aberto/i)).toBeTruthy();
+  });
+
+  it("mostra campos obrigatórios em branco como não respondidos sem confundi-los com opcionais", () => {
+    const draft = createKitReadyDraft({
+      communication: { ...createKitReadyDraft().communication, q99: "  " },
+      concept: { ...createKitReadyDraft().concept, q72: "" },
+    });
+    renderReviewStep(draft);
+
+    expect(screen.getAllByText("Ainda não respondida").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByRole("button", { name: /baixar kit completo/i })).toBeDisabled();
+  });
+
+  it("mostra local marcado como ainda não sei sem bloquear o ZIP", () => {
+    const draft = createKitReadyDraft({
+      concept: { ...createKitReadyDraft().concept, q75: "" },
+      location: {
+        ...createKitReadyDraft().location,
+        status: "unknown",
+        text: "",
+        address: "",
+        neighborhood: "",
+        reference: "",
+        point: null,
+        registration: "",
+      },
+    });
+    const readiness = getKitReadiness(draft);
+    expect(readiness.ready).toBe(true);
+
+    renderReviewStep(draft, { readiness });
+
+    expect(screen.getByText(/ainda não sei o local/i)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /baixar kit completo/i })).toBeEnabled();
+  });
+
+  it("exibe openQuestions sem bloquear o kit quando só há pontos de obra em aberto", () => {
+    const base = createKitReadyDraft();
+    const withWorks: IdeaDraftV1 = {
+      ...base,
+      execution: { ...base.execution, hasWorks: true, answers: { ...base.execution.answers, "30": "Reforma da quadra" } },
+    };
+    const openQuestions = getOpenQuestions(withWorks);
+    expect(openQuestions.length).toBeGreaterThan(0);
+
+    const draft: IdeaDraftV1 = { ...withWorks, openQuestions };
+    renderReviewStep(draft);
+
+    for (const item of openQuestions.slice(0, 5)) {
+      expect(screen.getByText(item.message)).toBeTruthy();
+    }
+    expect(screen.getByRole("button", { name: /baixar kit completo/i })).toBeEnabled();
+  });
+
+  it("lista todas as pendências de readiness.missing e mantém botões de edição disponíveis", async () => {
+    const draft = createKitReadyDraft({
+      concept: { ...createKitReadyDraft().concept, q73: "" },
+      communication: { ...createKitReadyDraft().communication, q90: "" },
+      execution: { ...createKitReadyDraft().execution, selectedInstruments: [], answers: {} },
+    });
+    const readiness = getKitReadiness(draft);
+    expect(readiness.ready).toBe(false);
+
+    renderReviewStep(draft, { readiness });
+
+    for (const item of readiness.missing) {
+      expect(screen.getByText(item.message)).toBeTruthy();
+    }
+
+    const editLocation = screen.getByRole("button", { name: /editar local/i });
+    expect(editLocation).toBeEnabled();
+    await user.click(editLocation);
+    expect(onEdit).toHaveBeenCalledWith("location");
+  });
+
+  it("permite editar todos os capítulos de conteúdo a partir da revisão", async () => {
+    renderReviewStep(createKitReadyDraft());
+
+    await user.click(screen.getByRole("button", { name: /editar conceituação/i }));
+    await user.click(screen.getByRole("button", { name: /editar local/i }));
+    await user.click(screen.getByRole("button", { name: /editar instrumentos/i }));
+    await user.click(screen.getByRole("button", { name: /editar divulgação/i }));
+
+    expect(onEdit.mock.calls.map(([step]) => step)).toEqual([
+      "concept",
+      "location",
+      "execution",
+      "communication",
+    ]);
+  });
+
+  it("reducer preserva dados ao editar qualquer capítulo da revisão e voltar", () => {
+    const base = createKitReadyDraft({
+      openQuestions: [{ questionNumber: 30, message: "Confirmar tamanho da quadra." }],
+    });
+
+    const scenarios: Array<{ step: StepId; run(state: OnboardingState): OnboardingState }> = [
+      {
+        step: "concept",
+        run: (state) => onboardingReducer(state, { type: "setConcept", field: "q72", value: "Nome revisado da ideia" }),
+      },
+      {
+        step: "location",
+        run: (state) => onboardingReducer(state, { type: "setLocation", value: { reference: "Portão lateral azul" } }),
+      },
+      {
+        step: "execution",
+        run: (state) =>
+          onboardingReducer(state, {
+            type: "setExecution",
+            value: { answers: { "24": "Oficinas literárias semanais com mediadores locais revisados." } },
+          }),
+      },
+      {
+        step: "communication",
+        run: (state) => onboardingReducer(state, { type: "setCommunication", field: "q85", value: "Leitura aberta para todas as famílias." }),
+      },
+    ];
+
+    for (const scenario of scenarios) {
+      let state: OnboardingState = {
+        ...createInitialOnboardingState(base),
+        currentStep: "review",
+        visitedSteps: [...STEP_ORDER],
+      };
+      state = onboardingReducer(state, { type: "goToStep", step: scenario.step });
+      expect(state.currentStep).toBe(scenario.step);
+      expect(state.editingFromReview).toBe(true);
+
+      state = scenario.run(state);
+      state = onboardingReducer(state, { type: "completeStep" });
+
+      expect(state.currentStep).toBe("review");
+      expect(state.editingFromReview).toBe(false);
+      expect(state.errors).toEqual([]);
+      expect(state.draft.openQuestions).toEqual(
+        scenario.step === "execution" ? getOpenQuestions(state.draft) : base.openQuestions,
+      );
+      if (scenario.step !== "concept") expect(state.draft.concept).toEqual(base.concept);
+      if (scenario.step !== "location") expect(state.draft.location).toEqual(base.location);
+      if (scenario.step !== "communication") {
+        expect(state.draft.communication).toEqual(base.communication);
+      }
+    }
+  });
+
+  it("edita divulgação pela interface da revisão e retorna com os dados atualizados", async () => {
+    const draft = createKitReadyDraft();
+    renderWithMui(<ReviewCommunicationRoundTrip initialDraft={draft} />);
+
+    await user.click(screen.getByRole("button", { name: /editar divulgação/i }));
+
+    const q85 = document.getElementById("communication-q85") as HTMLTextAreaElement;
+    expect(q85).not.toBeNull();
+    expect(q85).toHaveValue(draft.communication.q85);
+
+    await user.clear(q85);
+    await user.type(q85, "Ler muda o bairro.");
+    await user.click(screen.getByRole("button", { name: /salvar e continuar/i }));
+
+    expect(screen.getByRole("heading", { level: 2, name: /revisão e download/i })).toBeTruthy();
+    expect(screen.getByText("Ler muda o bairro.")).toBeTruthy();
+    expect(screen.getByText(draft.concept.q73)).toBeTruthy();
+    expect(screen.getByText(draft.communication.q86)).toBeTruthy();
+  });
+
+  it("mostra lista exata de arquivos do pacote e tamanhos conhecido e estimado", () => {
+    const draft = createKitReadyDraft();
+    const documents = draft.files;
+    renderReviewStep(draft, { documents });
+
+    const filesRegion = screen.getByRole("region", { name: /arquivos do kit/i });
+    for (const generated of [
+      "LEIA-PRIMEIRO.md",
+      "conceituacao.md",
+      "ideia.json",
+      "anexo_I_preenchido.docx",
+      "local.geojson",
+      "manifest.json",
+    ]) {
+      expect(within(filesRegion).getByText(generated)).toBeTruthy();
+    }
+
+    const uniqueNames = new Set<string>();
+    for (const doc of documents) {
+      if (uniqueNames.has(doc.name)) continue;
+      uniqueNames.add(doc.name);
+      expect(within(filesRegion).getByText(`anexos/${doc.name}`)).toBeTruthy();
+    }
+
+    expect(within(filesRegion).getAllByRole("listitem")).toHaveLength(6 + uniqueNames.size);
+    expect(within(filesRegion).queryByText(/caderno_documento_24\.docx/)).toBeNull();
+    expect(within(filesRegion).getByText(/anexos\/anexo_III_caderno_documento_31\.docx/)).toBeTruthy();
+
+    const sizes = estimateKitSizes(draft, documents);
+    expect(sizes.knownBytes).toBeGreaterThanOrEqual(new TextEncoder().encode(JSON.stringify(draft)).byteLength);
+    expect(sizes.estimatedZipBytes).toBeGreaterThanOrEqual(sizes.knownBytes);
+
+    expect(screen.getByText(/tamanho conhecido/i)).toHaveAttribute("data-known-bytes", String(sizes.knownBytes));
+    expect(screen.getByText(/tamanho estimado/i)).toHaveAttribute("data-estimated-bytes", String(sizes.estimatedZipBytes));
+
+    const longerDraft = createKitReadyDraft({
+      communication: { ...draft.communication, q88: `${draft.communication.q88} ${"história longa ".repeat(200)}` },
+    });
+    expect(estimateKitSizes(longerDraft, documents).estimatedZipBytes).toBeGreaterThan(sizes.estimatedZipBytes);
+    expect(estimateKitSizes(longerDraft, documents).knownBytes).toBeGreaterThan(sizes.knownBytes);
+  });
+
+  it("bloqueia ZIP quando ready=false, não oferece ZIP parcial e permite baixar JSON", async () => {
+    const draft = createKitReadyDraft({
+      communication: { ...createKitReadyDraft().communication, q99: "" },
+    });
+    const readiness = getKitReadiness(draft);
+    const { onDownloadKit, onDownloadDraft, onClear } = renderReviewStep(draft, { readiness });
+
+    const zipButton = screen.getByRole("button", { name: /baixar kit completo/i });
+    expect(zipButton).toBeDisabled();
+    fireEvent.click(zipButton);
+    expect(onDownloadKit).not.toHaveBeenCalled();
+
+    expect(screen.queryByRole("button", { name: /parcial/i })).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByText(/não oferecemos.*zip parcial|zip parcial.*não/i)).toBeTruthy();
+
+    const jsonButton = screen.getByRole("button", { name: /baixar rascunho.*json/i });
+    expect(jsonButton).toBeEnabled();
+    await user.click(jsonButton);
+    expect(onDownloadDraft).toHaveBeenCalledTimes(1);
+    expect(onDownloadKit).not.toHaveBeenCalled();
+    expect(onClear).not.toHaveBeenCalled();
+  });
+
+  it("quando pronto baixa o kit e o rascunho por ações separadas sem apagar dados", async () => {
+    const { onDownloadKit, onDownloadDraft, onClear } = renderReviewStep(createKitReadyDraft());
+
+    await user.click(screen.getByRole("button", { name: /baixar kit completo/i }));
+    expect(onDownloadKit).toHaveBeenCalledTimes(1);
+    expect(onDownloadDraft).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: /baixar rascunho/i }));
+    expect(onDownloadDraft).toHaveBeenCalledTimes(1);
+    expect(onDownloadKit).toHaveBeenCalledTimes(1);
+    expect(onClear).not.toHaveBeenCalled();
+  });
+
+  it("exige confirmação explícita acessível antes de apagar o rascunho e suporta cancelar", async () => {
+    const { onClear } = renderReviewStep(createKitReadyDraft());
+
+    const trigger = screen.getByRole("button", { name: "Apagar rascunho deste navegador" });
+    expect(screen.queryByRole("button", { name: /^confirmar/i })).toBeNull();
+
+    await user.click(trigger);
+    expect(onClear).not.toHaveBeenCalled();
+
+    const confirmGroup = screen.getByRole("group", { name: /apagar|exclusão/i });
+    expect(confirmGroup).toHaveTextContent(/permanente|não pode ser desfeita|não pode ser recuperado/i);
+    expect(confirmGroup.contains(document.activeElement)).toBe(true);
+    expect(screen.getAllByRole("button", { name: "Apagar rascunho deste navegador" })).toHaveLength(1);
+
+    const cancelButton = within(confirmGroup).getByRole("button", { name: /cancelar/i });
+    await user.click(cancelButton);
+    expect(onClear).not.toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: /apagar|exclusão/i })).toBeNull();
+    expect(screen.getByRole("button", { name: "Apagar rascunho deste navegador" })).toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "Apagar rascunho deste navegador" }));
+    const groupAgain = screen.getByRole("group", { name: /apagar|exclusão/i });
+    await user.keyboard("{Escape}");
+    expect(onClear).not.toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: /apagar|exclusão/i })).toBeNull();
+    expect(groupAgain.isConnected).toBe(false);
+
+    await user.click(screen.getByRole("button", { name: "Apagar rascunho deste navegador" }));
+    const lastGroup = screen.getByRole("group", { name: /apagar|exclusão/i });
+    await user.click(within(lastGroup).getByRole("button", { name: /^confirmar/i }));
+    expect(onClear).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("group", { name: /apagar|exclusão/i })).toBeNull();
+  });
+
+  it("explica a sequência inicial na IA com revisão humana do Anexo II, sem fornecedor exclusivo", () => {
+    renderReviewStep(createKitReadyDraft());
+
+    expect(screen.getAllByText(/anexo ii/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/revisão humana obrigatória: confira e revise/i)).toBeTruthy();
+    expect(screen.getByText(/iniciar/i)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /gemini|openai|chatgpt|claude/i })).toBeNull();
+  });
+
+  it("renderiza respostas como texto e usa headings e alvos acessíveis sem hex solto", () => {
+    const payload = "<img src=x onerror=alert(1)><b>injeção</b>";
+    const draft = createKitReadyDraft({
+      concept: { ...createKitReadyDraft().concept, q73: payload },
+    });
+    const { container } = renderReviewStep(draft);
+
+    expect(screen.getByText(payload)).toBeTruthy();
+    expect(container.querySelector("img, script, b")).toBeNull();
+
+    expect(screen.getByRole("heading", { level: 2 })).toHaveAttribute("tabindex", "-1");
+    expect(screen.getAllByRole("heading", { level: 3 }).length).toBeGreaterThanOrEqual(6);
+
+    for (const button of screen.getAllByRole("button")) {
+      expect(Number.parseFloat(window.getComputedStyle(button).minHeight)).toBeGreaterThanOrEqual(48);
+    }
+    expect(container.innerHTML).not.toMatch(/#[0-9a-fA-F]{6}\b/);
+  });
+
+  it("cria rascunho vazio sem arquivos selecionados sem quebrar a revisão", () => {
+    const empty = createEmptyIdea("2026-12-18T12:00:00.000Z", "3f6b2a90-4c7d-4e1a-9b2c-8d5e0f1a2b3c");
+    const draft = { ...empty, files: selectKitDocuments(empty.execution) };
+    const readiness = getKitReadiness(draft);
+    expect(readiness.ready).toBe(false);
+
+    renderReviewStep(draft, { readiness });
+
+    expect(screen.getByRole("button", { name: /baixar kit completo/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /baixar rascunho/i })).toBeEnabled();
+    expect(screen.getByText(/nenhum instrumento confirmado/i)).toBeTruthy();
+  });
+});
