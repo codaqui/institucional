@@ -21,6 +21,7 @@ const parser = new XMLParser({
   ignoreAttributes: false,
   preserveOrder: true,
   trimValues: false,
+  parseTagValue: false,
 });
 
 const builder = new XMLBuilder({

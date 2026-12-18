@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import Docxtemplater from "docxtemplater";
+import { XMLParser } from "fast-xml-parser";
 import PizZip from "pizzip";
 import { afterEach, describe, expect, it, test } from "vitest";
 
@@ -250,6 +251,113 @@ describe("compileAnexoITemplate", () => {
     expect(text).not.toContain("[[q");
   });
 
+  test("preserva verbatim o texto decodificado de todos os parágrafos fora dos espaços de resposta", () => {
+    const faithfulParser = new XMLParser({
+      ignoreAttributes: false,
+      preserveOrder: true,
+      trimValues: false,
+      parseTagValue: false,
+    });
+
+    function inlineText(nodes) {
+      if (!Array.isArray(nodes)) return "";
+      let out = "";
+      for (const item of nodes) {
+        if (!item || typeof item !== "object") continue;
+        if ("#text" in item) {
+          out += String(item["#text"] ?? "");
+          continue;
+        }
+        if (item["w:tab"]) {
+          out += "\t";
+          continue;
+        }
+        if (item["w:br"] || item["w:cr"]) {
+          out += "\n";
+          continue;
+        }
+        if (item["w:t"]) {
+          out += inlineText(item["w:t"]);
+          continue;
+        }
+        for (const [key, value] of Object.entries(item)) {
+          if (key === ":@" || key.endsWith("Pr")) continue;
+          out += inlineText(value);
+        }
+      }
+      return out;
+    }
+
+    function paragraphTexts(docxBuffer) {
+      const xml = readZipEntryText(docxBuffer, "word/document.xml");
+      const parsed = faithfulParser.parse(xml);
+      const texts = [];
+      function visit(node) {
+        if (!node || typeof node !== "object") return;
+        if (Array.isArray(node)) {
+          node.forEach(visit);
+          return;
+        }
+        for (const [key, value] of Object.entries(node)) {
+          if (key === ":@") continue;
+          if (key === "w:p") {
+            const list = Array.isArray(value) ? value : [value];
+            texts.push(inlineText(list));
+          }
+          visit(value);
+        }
+      }
+      visit(parsed);
+      return texts;
+    }
+
+    const source = readFileSync(ANEXO_I_PATH);
+    const sourceTexts = paragraphTexts(source);
+    const replacedByNumber = new Map();
+    sourceTexts.forEach((text, index) => {
+      const match = text.trim().match(/^Pergunta\s+(\d+)\.\s*\S/);
+      if (!match) return;
+      const n = Number(match[1]);
+      if (n < 1 || n > 105) return;
+      const nextText = (sourceTexts[index + 1] ?? "").trim();
+      if (/^_{5,}$/.test(nextText)) replacedByNumber.set(index + 1, n);
+    });
+    expect(replacedByNumber.size).toBe(105);
+
+    const expectedCompiled = sourceTexts.map((text, index) =>
+      replacedByNumber.has(index) ? `[[q${replacedByNumber.get(index)}]]` : text,
+    );
+    const sourceNonResponse = sourceTexts.filter((_, index) => !replacedByNumber.has(index));
+
+    const template = compileAnexoITemplate(source);
+    const compiledTexts = paragraphTexts(template);
+    expect(compiledTexts).toHaveLength(sourceTexts.length);
+    expect(compiledTexts.filter((_, index) => !replacedByNumber.has(index))).toEqual(sourceNonResponse);
+    expect(compiledTexts).toEqual(expectedCompiled);
+
+    const zip = new PizZip(template);
+    const doc = new Docxtemplater(zip, {
+      delimiters: { start: "[[", end: "]]" },
+      linebreaks: true,
+    });
+    const data = {};
+    for (let n = 1; n <= 105; n++) data[`q${n}`] = `Resposta única ${n} & <bairro> 😀`;
+    doc.render(data);
+    const rendered = doc.getZip().generate({ type: "nodebuffer", compression: "DEFLATE" });
+    const renderedTexts = paragraphTexts(rendered);
+    expect(renderedTexts).toHaveLength(sourceTexts.length);
+    expect(renderedTexts.filter((_, index) => !replacedByNumber.has(index))).toEqual(sourceNonResponse);
+
+    const text9 = "9. Siga o passo a passo logo antes da pergunta 998 para assinar sua resposta.";
+    expect(sourceNonResponse).toContain(text9);
+    expect(compiledTexts).toContain(text9);
+    expect(renderedTexts).toContain(text9);
+    const prefix2 = "2. Arquivo do Anexo III recebido junto";
+    expect(sourceNonResponse.some((t) => t.startsWith(prefix2))).toBe(true);
+    expect(compiledTexts.some((t) => t.startsWith(prefix2))).toBe(true);
+    expect(renderedTexts.some((t) => t.startsWith(prefix2))).toBe(true);
+  });
+
   test("falha em DOCX inválido ou pergunta sem espaço de resposta", () => {
     expect(() => compileAnexoITemplate(Buffer.from("não é zip"))).toThrow(/DOCX/i);
     const withoutSpace = replaceDocxEntry(
@@ -379,6 +487,10 @@ describe("syncEscritoresFuturo", () => {
     expect(hasPlaceholder(modelo, 993)).toBe(false);
     expect(containsGoogleMaps(modelo)).toBe(false);
     expect(containsText(modelo, OSM_MAP_URL)).toBe(true);
+    expect(readAllDocumentText(modelo)).toContain(
+      "9. Siga o passo a passo logo antes da pergunta 998 para assinar sua resposta.",
+    );
+    expect(readAllDocumentText(modelo)).toContain("2. Arquivo do Anexo III recebido junto");
   });
 
   it("é idempotente e calcula sourceVersion agregada das fontes", () => {
