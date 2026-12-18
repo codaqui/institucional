@@ -34,3 +34,8 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 - Alvo primário confirmado: `frontend/src/pages/escritores-do-futuro/index.astro` (rota `/escritores-do-futuro/`, `PublicLayout` e ilha `client:only="react"` com fallback estático em HTML). Alvo relacionado: `frontend/src/pages/escritores-do-futuro/mapa.astro` (`/escritores-do-futuro/mapa/`).
 - Capturas Impeccable em `.impeccable/review/` (`desktop.png` e `mobile.png` via `impeccable first-viewport`, mais estados do fluxo em desktop e mobile).
 - Revisão visual independente fica com o controlador da execução (o implementador da Task 10 não despacha reviewer de agente, por instrução explícita do controlador). Este mundo estende tokens existentes do portal e não cria `DESIGN.md` próprio.
+
+## Resultado final
+
+- Revisão visual independente concluída no commit `ba9d82e45a8b`: disposition `ship` para a composição, contraste, estados móveis, mapa OSM, revisão de local desconhecido e persistência das colunas.
+- Revisão técnica de todo o trabalho: todos os achados C1–C3/I1–I7 resolvidos; pronto para merge no código. Homologação externa em duas LLMs e passada com VoiceOver permanecem pendentes.

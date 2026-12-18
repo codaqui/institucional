@@ -1,7 +1,7 @@
 <!-- AGENT-INDEX
 purpose: Desenhar o onboarding local e o kit jurídico portátil do programa Escritores do Futuro.
 audience: AI agents, maintainers, designers, revisores jurídicos
-status: desenho aprovado e plano concluído; aguardando execução
+status: implementado e revisado em develop; homologação externa em duas LLMs pendente
 sections:
   - Intenção
   - Objetivos e limites
