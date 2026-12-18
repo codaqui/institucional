@@ -246,151 +246,144 @@ export function ChapterNav({
       aria-label="Capítulos da proposta"
       data-layout={isCompact ? "compact" : "full"}
       sx={{
-        alignSelf: "stretch",
+        alignSelf: { xs: "stretch", lg: "start" },
+        position: { lg: "sticky" },
+        top: { lg: RAIL_STICKY_TOP },
+        maxHeight: { lg: RAIL_STICKY_MAX_HEIGHT },
+        overflowY: { lg: "auto" },
         bgcolor: "var(--cq-color-neutral-800)",
         color: "var(--cq-color-neutral-50)",
-        p: { xs: 2.5, lg: 0 },
+        p: { xs: 2.5, lg: "36px 26px" },
+        scrollbarWidth: { lg: "thin" },
       }}
     >
-      <Box
+      <Typography
+        component="h2"
         sx={{
-          position: { lg: "sticky" },
-          top: { lg: RAIL_STICKY_TOP },
-          maxHeight: { lg: RAIL_STICKY_MAX_HEIGHT },
-          overflowY: { lg: "auto" },
-          bgcolor: "inherit",
-          p: { xs: 0, lg: "36px 26px" },
-          scrollbarWidth: { lg: "thin" },
+          m: 0,
+          mb: isCompact ? 1.5 : 2.5,
+          fontSize: "1.0625rem",
+          fontWeight: 700,
+          lineHeight: 1.3,
+          color: "var(--cq-color-neutral-50)",
         }}
       >
-        <Typography
-          component="h2"
+        Sua proposta
+      </Typography>
+
+      <Typography
+        component="p"
+        sx={{
+          m: 0,
+          mb: 1,
+          fontSize: "var(--cq-font-size-sm)",
+          fontWeight: 700,
+          color: "var(--cq-color-primary-200)",
+        }}
+      >
+        {`Etapa ${currentIndex + 1} de ${STEP_ORDER.length}`}
+      </Typography>
+      <Box sx={{ mb: isCompact ? 1.5 : 3.5 }}>
+        <LinearProgress
+          variant="determinate"
+          value={progressValue}
+          aria-label="Progresso dos capítulos"
+          aria-valuetext={`Etapa ${currentIndex + 1} de ${STEP_ORDER.length}`}
           sx={{
-            m: 0,
-            mb: isCompact ? 1.5 : 2.5,
-            fontSize: "1.0625rem",
-            fontWeight: 700,
-            lineHeight: 1.3,
-            color: "var(--cq-color-neutral-50)",
+            height: "8px",
+            borderRadius: "var(--cq-radius-pill)",
+            bgcolor: "var(--cq-color-neutral-600)",
+            "& .MuiLinearProgress-bar1, & .MuiLinearProgress-bar": {
+              bgcolor: "var(--cq-color-primary-300)",
+            },
           }}
-        >
-          Sua proposta
-        </Typography>
-
-        <Typography
-          component="p"
-          sx={{
-            m: 0,
-            mb: 1,
-            fontSize: "var(--cq-font-size-sm)",
-            fontWeight: 700,
-            color: "var(--cq-color-primary-200)",
-          }}
-        >
-          {`Etapa ${currentIndex + 1} de ${STEP_ORDER.length}`}
-        </Typography>
-        <Box sx={{ mb: isCompact ? 1.5 : 3.5 }}>
-          <LinearProgress
-            variant="determinate"
-            value={progressValue}
-            aria-label="Progresso dos capítulos"
-            aria-valuetext={`Etapa ${currentIndex + 1} de ${STEP_ORDER.length}`}
-            sx={{
-              height: "8px",
-              borderRadius: "var(--cq-radius-pill)",
-              bgcolor: "var(--cq-color-neutral-600)",
-              "& .MuiLinearProgress-bar1, & .MuiLinearProgress-bar": {
-                bgcolor: "var(--cq-color-primary-300)",
-              },
-            }}
-          />
-        </Box>
-
-        {isCompact ? (
-          <Box>
-            <Typography
-              component="p"
-              aria-current="step"
-              sx={{
-                m: 0,
-                fontSize: "var(--cq-font-size-sm)",
-                fontWeight: 700,
-                lineHeight: 1.45,
-                color: "var(--cq-color-neutral-50)",
-              }}
-            >
-              {`Capítulo atual: ${currentInfo.title} — ${currentInfo.subtitle}`}
-            </Typography>
-
-            {navigableSteps.length > 0 ? (
-              <Box component="details" sx={{ mt: 1.5 }}>
-                <Box
-                  component="summary"
-                  sx={{
-                    minHeight: "48px",
-                    display: "flex",
-                    alignItems: "center",
-                    cursor: "pointer",
-                    fontWeight: 700,
-                    fontSize: "var(--cq-font-size-sm)",
-                    color: "var(--cq-color-primary-200)",
-                    "&:focus-visible": {
-                      outline: "3px solid var(--cq-color-primary-300)",
-                      outlineOffset: "2px",
-                    },
-                  }}
-                >
-                  Escolher outro capítulo aberto
-                </Box>
-                <Box
-                  component="ol"
-                  role="list"
-                  sx={{ listStyle: "none", p: 0, m: 0, pt: 1 }}
-                >
-                  {navigableSteps.map((step) => (
-                    <Box
-                      component="li"
-                      role="listitem"
-                      key={step}
-                      sx={{ listStyle: "none", pb: 0.5 }}
-                    >
-                      <Button
-                        type="button"
-                        color="inherit"
-                        fullWidth
-                        onClick={() => onNavigate(step)}
-                        sx={navButtonSx}
-                      >
-                        {CHAPTER_INFO[step].title}
-                      </Button>
-                    </Box>
-                  ))}
-                </Box>
-              </Box>
-            ) : null}
-          </Box>
-        ) : (
-          <Box
-            component="ol"
-            role="list"
-            aria-label="Lista de capítulos"
-            sx={{ listStyle: "none", p: 0, m: 0 }}
-          >
-            {STEP_ORDER.map((step, index) => (
-              <ChapterRow
-                key={step}
-                step={step}
-                index={index}
-                currentStep={currentStep}
-                currentIndex={currentIndex}
-                visitedSteps={visitedSteps}
-                allowAnyStep={allowAnyStep}
-                onNavigate={onNavigate}
-              />
-            ))}
-          </Box>
-        )}
+        />
       </Box>
+
+      {isCompact ? (
+        <Box>
+          <Typography
+            component="p"
+            aria-current="step"
+            sx={{
+              m: 0,
+              fontSize: "var(--cq-font-size-sm)",
+              fontWeight: 700,
+              lineHeight: 1.45,
+              color: "var(--cq-color-neutral-50)",
+            }}
+          >
+            {`Capítulo atual: ${currentInfo.title} — ${currentInfo.subtitle}`}
+          </Typography>
+
+          {navigableSteps.length > 0 ? (
+            <Box component="details" sx={{ mt: 1.5 }}>
+              <Box
+                component="summary"
+                sx={{
+                  minHeight: "48px",
+                  display: "flex",
+                  alignItems: "center",
+                  cursor: "pointer",
+                  fontWeight: 700,
+                  fontSize: "var(--cq-font-size-sm)",
+                  color: "var(--cq-color-primary-200)",
+                  "&:focus-visible": {
+                    outline: "3px solid var(--cq-color-primary-300)",
+                    outlineOffset: "2px",
+                  },
+                }}
+              >
+                Escolher outro capítulo aberto
+              </Box>
+              <Box
+                component="ol"
+                role="list"
+                sx={{ listStyle: "none", p: 0, m: 0, pt: 1 }}
+              >
+                {navigableSteps.map((step) => (
+                  <Box
+                    component="li"
+                    role="listitem"
+                    key={step}
+                    sx={{ listStyle: "none", pb: 0.5 }}
+                  >
+                    <Button
+                      type="button"
+                      color="inherit"
+                      fullWidth
+                      onClick={() => onNavigate(step)}
+                      sx={navButtonSx}
+                    >
+                      {CHAPTER_INFO[step].title}
+                    </Button>
+                  </Box>
+                ))}
+              </Box>
+            </Box>
+          ) : null}
+        </Box>
+      ) : (
+        <Box
+          component="ol"
+          role="list"
+          aria-label="Lista de capítulos"
+          sx={{ listStyle: "none", p: 0, m: 0 }}
+        >
+          {STEP_ORDER.map((step, index) => (
+            <ChapterRow
+              key={step}
+              step={step}
+              index={index}
+              currentStep={currentStep}
+              currentIndex={currentIndex}
+              visitedSteps={visitedSteps}
+              allowAnyStep={allowAnyStep}
+              onNavigate={onNavigate}
+            />
+          ))}
+        </Box>
+      )}
     </Box>
   );
 }

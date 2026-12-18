@@ -107,20 +107,19 @@ function mediaStylesFor(element: HTMLElement, insideMinWidthMedia: boolean): CSS
   return matches;
 }
 
-function expectInnerStickyLg(inner: HTMLElement, outer: HTMLElement) {
-  const mediaStyles = mediaStylesFor(inner, true);
-  const nonMediaStyles = mediaStylesFor(inner, false);
+function expectOuterStickyStartLg(element: HTMLElement) {
+  const mediaStyles = mediaStylesFor(element, true);
+  const nonMediaStyles = mediaStylesFor(element, false);
 
   expect(mediaStyles.some((s) => s.getPropertyValue("position") === "sticky")).toBe(true);
   expect(mediaStyles.some((s) => s.getPropertyValue("top") !== "")).toBe(true);
   expect(mediaStyles.some((s) => s.getPropertyValue("max-height") !== "")).toBe(true);
-  expect(mediaStyles.some((s) => s.getPropertyValue("overflow-y") === "auto")).toBe(true);
+  expect(mediaStyles.some((s) => s.getPropertyValue("align-self") === "start")).toBe(true);
   expect(nonMediaStyles.some((s) => s.getPropertyValue("position") === "sticky")).toBe(false);
-  expect(mediaStylesFor(outer, true).some((s) => s.getPropertyValue("position") === "sticky")).toBe(false);
 }
 
 describe("OnboardingShell", () => {
-  it("envolve rail e kit em conteúdo interno sticky em lg, mantendo containers externos esticados e mobile sem sticky base", () => {
+  it("usa position sticky e align-self start nos grid items externos nav/aside em lg, sem wrappers sticky aninhados", () => {
     mockCompactViewport(false);
     renderWithMui(
       <OnboardingShell {...makeProps()}>
@@ -129,20 +128,43 @@ describe("OnboardingShell", () => {
     );
 
     const nav = screen.getByRole("navigation", { name: /capítulos/i });
-    const navInner = nav.firstElementChild as HTMLElement;
-    expect(navInner).not.toBeNull();
-    expect(navInner.querySelector("h2")).not.toBeNull();
-    expect(navInner.querySelector('[role="progressbar"]')).not.toBeNull();
-
-    expectInnerStickyLg(navInner, nav);
+    expect(nav.firstElementChild?.tagName).toBe("H2");
+    expectOuterStickyStartLg(nav);
+    const navMedia = mediaStylesFor(nav, true);
+    expect(navMedia.some((s) => s.getPropertyValue("overflow-y") === "auto")).toBe(true);
 
     const kitAside = screen.getByRole("complementary", { name: /seu kit/i });
-    const kitInner = kitAside.firstElementChild as HTMLElement;
-    expect(kitInner).not.toBeNull();
-    expect(kitInner.querySelector("h2#onboarding-kit-heading")).not.toBeNull();
-    expect(kitInner.querySelector("ul")).not.toBeNull();
+    expect(kitAside.firstElementChild?.tagName).toBe("H2");
+    expectOuterStickyStartLg(kitAside);
+    const kitMedia = mediaStylesFor(kitAside, true);
+    expect(kitMedia.every((s) => s.getPropertyValue("overflow-y") !== "auto")).toBe(true);
+    expect(kitMedia.some((s) => s.getPropertyValue("display") === "flex" && s.getPropertyValue("flex-direction") === "column")).toBe(true);
+  });
 
-    expectInnerStickyLg(kitInner, kitAside);
+  it("mantém formatos, títulos/nomes de anexos e badge de status fora do contêiner rolável das listas", () => {
+    mockCompactViewport(false);
+    const props = makeProps();
+    renderWithMui(<OnboardingShell {...props}><h2>Capítulo longo</h2></OnboardingShell>);
+
+    const kitAside = screen.getByRole("complementary", { name: /seu kit/i });
+    const badge = screen.getByText("Rascunho salvo neste navegador");
+    const lists = within(kitAside).getAllByRole("list");
+    expect(lists.length).toBeGreaterThan(0);
+
+    for (const list of lists) {
+      expect(list.contains(badge)).toBe(false);
+    }
+    const scrollContainer = lists[0].parentElement;
+    expect(scrollContainer).not.toBeNull();
+    expect(scrollContainer!.contains(badge)).toBe(false);
+
+    for (const file of props.kitDocuments) {
+      expect(screen.getByText(file.name)).toBeInTheDocument();
+    }
+    expect(screen.getByRole("heading", { name: /Anexos selecionados/i })).toBeInTheDocument();
+    for (const label of ["Conceituação da ideia", "Anexo I preenchido", "Local da proposta", "Guia para a IA"]) {
+      expect(within(kitAside).getByText(label)).toBeInTheDocument();
+    }
   });
 
   it("mostra capítulos, progresso e kit sem depender só de cor", () => {

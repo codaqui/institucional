@@ -46,47 +46,57 @@ export function KitSummary({ kitDocuments, storageWarning = null }: KitSummaryPr
       component="aside"
       aria-labelledby={KIT_SUMMARY_HEADING_ID}
       sx={{
-        alignSelf: "stretch",
+        alignSelf: { xs: "stretch", lg: "start" },
+        position: { lg: "sticky" },
+        top: { lg: RAIL_STICKY_TOP },
+        maxHeight: { lg: RAIL_STICKY_MAX_HEIGHT },
+        display: { lg: "flex" },
+        flexDirection: { lg: "column" },
+        overflow: "visible",
         bgcolor: "var(--cq-bg-surface)",
         color: "text.primary",
-        p: { xs: 3, lg: 0 },
+        p: { xs: 3, lg: "20px 24px 18px" },
         borderLeft: { xs: 0, lg: "1px solid var(--cq-border-default)" },
         borderTop: { xs: "1px solid var(--cq-border-default)", lg: 0 },
       }}
     >
+      <Typography
+        component="h2"
+        id={KIT_SUMMARY_HEADING_ID}
+        sx={{
+          m: 0,
+          mb: { xs: 1, lg: 0.75 },
+          flexShrink: { lg: 0 },
+          fontSize: { xs: "1.375rem", lg: "1.3125rem" },
+          fontWeight: 700,
+          lineHeight: 1.25,
+        }}
+      >
+        Seu kit de continuação
+      </Typography>
+      <Typography
+        component="p"
+        variant="body2"
+        color="text.secondary"
+        sx={{
+          m: 0,
+          mb: { xs: 2.5, lg: 1 },
+          flexShrink: { lg: 0 },
+          fontSize: { lg: "0.8125rem" },
+        }}
+      >
+        Ao final, você baixa estes arquivos para levar à IA de sua escolha. Nada é enviado ao nosso servidor.
+      </Typography>
+
       <Box
         sx={{
-          position: { lg: "sticky" },
-          top: { lg: RAIL_STICKY_TOP },
-          maxHeight: { lg: RAIL_STICKY_MAX_HEIGHT },
+          flex: { lg: "0 1 auto" },
+          minHeight: { lg: 0 },
           overflowY: { lg: "auto" },
-          bgcolor: "inherit",
-          p: { xs: 0, lg: "38px 28px" },
+          scrollSnapType: { lg: "y proximity" },
           scrollbarWidth: { lg: "thin" },
         }}
       >
-        <Typography
-          component="h2"
-          id={KIT_SUMMARY_HEADING_ID}
-          sx={{
-            m: 0,
-            mb: 1,
-            fontSize: "1.375rem",
-            fontWeight: 700,
-            lineHeight: 1.25,
-          }}
-        >
-          Seu kit de continuação
-        </Typography>
-        <Typography
-          component="p"
-          variant="body2"
-          color="text.secondary"
-          sx={{ m: 0, mb: 2.5 }}
-        >
-          Ao final, você baixa estes arquivos para levar à IA de sua escolha. Nada é enviado ao nosso servidor.
-        </Typography>
-
         <Box component="ul" role="list" sx={{ listStyle: "none", p: 0, m: 0 }}>
           {FIXED_KIT_FORMATS.map((item) => (
             <Box
@@ -95,8 +105,9 @@ export function KitSummary({ kitDocuments, storageWarning = null }: KitSummaryPr
               key={item.title}
               sx={{
                 listStyle: "none",
-                py: 1.5,
+                py: { xs: 1.5, lg: 0.75 },
                 borderTop: "1px solid var(--cq-border-default)",
+                scrollSnapAlign: { lg: "start" },
               }}
             >
               <Typography
@@ -105,6 +116,7 @@ export function KitSummary({ kitDocuments, storageWarning = null }: KitSummaryPr
                   display: "block",
                   fontSize: "var(--cq-font-size-sm)",
                   fontWeight: 700,
+                  lineHeight: { lg: 1.3 },
                 }}
               >
                 {item.title}
@@ -114,6 +126,7 @@ export function KitSummary({ kitDocuments, storageWarning = null }: KitSummaryPr
                 sx={{
                   m: 0,
                   fontSize: "0.8125rem",
+                  lineHeight: { lg: 1.3 },
                   color: "text.secondary",
                 }}
               >
@@ -126,7 +139,7 @@ export function KitSummary({ kitDocuments, storageWarning = null }: KitSummaryPr
         <Typography
           component="h3"
           variant="h6"
-          sx={{ mt: 3, mb: 1.5, fontSize: "var(--cq-font-size-base)" }}
+          sx={{ mt: { xs: 3, lg: 1.5 }, mb: { xs: 1.5, lg: 0.75 }, fontSize: "var(--cq-font-size-base)" }}
         >
           {`Anexos selecionados (${documents.length})`}
         </Typography>
@@ -140,8 +153,9 @@ export function KitSummary({ kitDocuments, storageWarning = null }: KitSummaryPr
                 key={document.name}
                 sx={{
                   listStyle: "none",
-                  py: 1.25,
+                  py: { xs: 1.25, lg: 0.5 },
                   borderTop: "1px solid var(--cq-border-default)",
+                  scrollSnapAlign: { lg: "start" },
                 }}
               >
                 <Typography
@@ -150,27 +164,20 @@ export function KitSummary({ kitDocuments, storageWarning = null }: KitSummaryPr
                     display: "block",
                     fontSize: "var(--cq-font-size-xs)",
                     fontWeight: 700,
+                    lineHeight: 1.3,
                   }}
                 >
                   {KIND_LABEL[document.kind] ?? "Documento do Anexo III"}
+                  {document.required ? " · Obrigatório" : ""}
                 </Typography>
                 <Typography
                   component="p"
                   sx={{
                     m: 0,
-                    fontSize: "var(--cq-font-size-xs)",
-                    color: "text.secondary",
-                  }}
-                >
-                  {`DOCX · ${document.required ? "Obrigatório" : "Conforme os instrumentos"}`}
-                </Typography>
-                <Typography
-                  component="p"
-                  sx={{
-                    m: 0,
-                    mt: 0.5,
+                    mt: 0.25,
                     fontSize: "0.75rem",
                     fontFamily: "var(--cq-font-family-mono)",
+                    lineHeight: 1.3,
                     overflowWrap: "anywhere",
                     color: "text.secondary",
                   }}
@@ -185,11 +192,19 @@ export function KitSummary({ kitDocuments, storageWarning = null }: KitSummaryPr
             Os cadernos aplicáveis entram aqui conforme os instrumentos confirmados.
           </Typography>
         )}
+      </Box>
 
+      <Box
+        sx={{
+          flexShrink: { lg: 0 },
+          mt: { xs: 0, lg: "auto" },
+          pt: { xs: 0, lg: "10px" },
+        }}
+      >
         {storageWarning ? (
           <Box
             sx={{
-              mt: 3,
+              mt: { xs: 3, lg: 0 },
               display: "inline-block",
               px: 1.5,
               py: 1,
@@ -205,7 +220,7 @@ export function KitSummary({ kitDocuments, storageWarning = null }: KitSummaryPr
         ) : (
           <Box
             sx={{
-              mt: 3,
+              mt: { xs: 3, lg: 0 },
               display: "inline-block",
               px: 1.5,
               py: 1,
