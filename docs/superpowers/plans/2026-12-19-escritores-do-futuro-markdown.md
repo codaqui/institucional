@@ -53,9 +53,10 @@
 - [ ] **Step 1: Escrever testes reais de preservação**
 
 ```js
-test("preserva 999 perguntas, 46 instrumentos e textos numerados", () => {
+test("preserva 112 perguntas explícitas, referências até 999 e 46 instrumentos", () => {
   const result = convertFixture("02_anexo_I_rascunho_da_ideia.docx");
-  assert.equal(countQuestions(result.markdown), 999);
+  assert.equal(countExplicitQuestions(result.markdown), 112);
+  assert.deepEqual(explicitQuestionRanges(result.markdown), [[1, 105], [993, 999]]);
   assert.equal(countInstruments(result.markdown), 46);
   assert.match(result.markdown, /9\. Siga o passo a passo/);
 });
