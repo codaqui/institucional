@@ -339,6 +339,55 @@ describe("migração completa e manifesto", () => {
     }
   });
 
+  test("manifesto declara cobertura parcial das adaptações normativas pendentes", () => {
+    const { base, markdownDir, assetsDir } = makeWorkspace();
+    const manifestPath = join(base, "migracao", "document-manifest.json");
+    runMigration({
+      sourceDir,
+      markdownDir,
+      assetsDir,
+      manifestPath,
+      qrDir: sourceDir,
+    });
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    assert.equal(manifest.humanReviewStatus, "pending");
+    const disclosure = manifest.normativeAdaptationDisclosure;
+    assert.ok(disclosure, "manifesto deve declarar as adaptações normativas pendentes");
+    assert.match(disclosure.statement, /cobertura PARCIAL/i);
+    assert.match(disclosure.statement, /revisão humana/i);
+    assert.match(disclosure.statement, /antes da remoção dos DOCX originais/i);
+    assert.equal(manifest.humanReviewStatus, "pending");
+    assert.equal(Array.isArray(disclosure.pendingPhysicalPresentationRules), true);
+    assert.ok(
+      disclosure.pendingPhysicalPresentationRules.length > 0,
+      "lista de regras pendentes não pode ser vazia",
+    );
+    // IDs individuais inequívocos de apresentação física retida.
+    for (const id of ["[1.5.2]", "[1.5.4]", "[1.5.13]", "[1.6.2]", "[1.6.11]"]) {
+      assert.ok(
+        disclosure.pendingPhysicalPresentationRules.includes(id),
+        `${id} deve constar como pendente`,
+      );
+    }
+    // Cobertura verificada: toda regra [1.5.x]/[1.6.x] que ainda tem marcador
+    // físico no Markdown gerado aparece na lista de pendentes.
+    const regrasMarkdown = readFileSync(join(markdownDir, "anexo_III_regras_comuns.md"), "utf8");
+    const PHYSICAL =
+      /A4|margem|fonte|Arial|corpo|negrito|centraliz|cabeçalho|rodap[eé]|p[aá]gina|recuo|espa[çc]amento|paisagem|retrato|\bpg\./i;
+    for (const block of regrasMarkdown.split(/\n\n+/)) {
+      const match = block.match(/^\*{0,3}\[(1\.[56]\.\d+)\]\*{0,3}/);
+      if (match && PHYSICAL.test(block)) {
+        assert.ok(
+          disclosure.pendingPhysicalPresentationRules.includes(`[${match[1]}]`),
+          `[${match[1]}] tem marcador físico e deve estar no disclosure`,
+        );
+      }
+    }
+    // Regras já adaptadas pela tabela literal não podem ser listadas como pendentes.
+    assert.ok(!disclosure.pendingPhysicalPresentationRules.includes("[1.5.12]"));
+    assert.ok(!disclosure.pendingPhysicalPresentationRules.includes("[1.3.6]"));
+  });
+
   test("runner gera 33 markdowns, assets e manifesto congelado com revisão pending", () => {
     const { base, markdownDir, assetsDir } = makeWorkspace();
     const manifestPath = join(base, "migracao", "document-manifest.json");

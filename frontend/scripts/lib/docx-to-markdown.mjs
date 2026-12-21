@@ -115,6 +115,24 @@ export const ADAPTATION_TABLE = [
   },
 ];
 
+// Detector de cobertura parcial: regras normativas [1.5.x]/[1.6.x] do Anexo III
+// (regras comuns) que ainda retêm marcadores de apresentação física. A tabela
+// literal de adaptações não as cobre; a revisão humana precisa autorizar e
+// completar a adaptação antes da remoção dos DOCX originais.
+export const PHYSICAL_PRESENTATION_RULE_RE =
+  /A4|margem|fonte|Arial|corpo|negrito|centraliz|cabeçalho|rodap[eé]|p[aá]gina|recuo|espa[çc]amento|paisagem|retrato|\bpg\./i;
+
+export function detectPendingPhysicalPresentationRules(markdown) {
+  const pending = new Set();
+  for (const block of markdown.split(/\n\n+/)) {
+    const match = block.match(/^\*{0,3}\[(1\.[56]\.\d+)\]\*{0,3}/);
+    if (match && PHYSICAL_PRESENTATION_RULE_RE.test(block)) {
+      pending.add(`[${match[1]}]`);
+    }
+  }
+  return [...pending].sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
+}
+
 const parser = new XMLParser({
   ignoreAttributes: false,
   preserveOrder: true,

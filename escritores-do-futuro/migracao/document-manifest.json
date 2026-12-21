@@ -1,10 +1,46 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-21T14:25:22.258Z",
+  "generatedAt": "2026-12-21T14:47:30.242Z",
   "sourceDir": "escritores-do-futuro",
   "markdownDir": "escritores-do-futuro/migracao/markdown",
   "assetsDir": "escritores-do-futuro/migracao/assets",
   "humanReviewStatus": "pending",
+  "normativeAdaptationDisclosure": {
+    "statement": "A tabela de adaptações normativas (adaptationTable) tem cobertura PARCIAL das instruções de apresentação física. As regras listadas em pendingPhysicalPresentationRules, do grupo [1.5.x]/[1.6.x] das regras comuns, ainda exigem página A4, fonte, corpo, margens, recuos, centralização, cabeçalho, rodapé ou numeração de páginas. A revisão humana deve autorizar e completar essas adaptações antes da remoção dos DOCX originais; este manifesto não registra nenhuma aprovação (humanReviewStatus: pending).",
+    "scope": "anexo_III_regras_comuns.md — grupos [1.5.x] e [1.6.x] das regras comuns do Anexo III",
+    "detection": "regras cujo texto convertido ainda contém marcadores de apresentação física (PHYSICAL_PRESENTATION_RULE_RE)",
+    "pendingPhysicalPresentationRules": [
+      "[1.5.2]",
+      "[1.5.3]",
+      "[1.5.4]",
+      "[1.5.5]",
+      "[1.5.6]",
+      "[1.5.7]",
+      "[1.5.8]",
+      "[1.5.9]",
+      "[1.5.10]",
+      "[1.5.11]",
+      "[1.5.13]",
+      "[1.5.14]",
+      "[1.6.2]",
+      "[1.6.3]",
+      "[1.6.4]",
+      "[1.6.5]",
+      "[1.6.6]",
+      "[1.6.7]",
+      "[1.6.8]",
+      "[1.6.9]",
+      "[1.6.10]",
+      "[1.6.11]",
+      "[1.6.13]"
+    ],
+    "coveredByLiteralTable": [
+      "[1.3.6]",
+      "[1.5.12]",
+      "[2.9.1]",
+      "Anexo I — item 3. Formatação"
+    ]
+  },
   "review": {
     "requiredCoverage": [
       "01_decreto_programa_escritores_do_futuro",

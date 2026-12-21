@@ -13,7 +13,9 @@ import {
   ADAPTATION_TABLE,
   convertDocxBuffer,
   DECRETO_FILENAME,
+  detectPendingPhysicalPresentationRules,
 } from "./lib/docx-to-markdown.mjs";
+import { REGRAS_COMUNS_FILENAME } from "./lib/escritores-docx.mjs";
 
 function sha256Hex(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
@@ -91,6 +93,13 @@ export function runMigration(options) {
     review: { status: "pending" },
   }));
 
+  const regrasResult = results.find(
+    ({ result }) => result.documentName === REGRAS_COMUNS_FILENAME,
+  )?.result;
+  const pendingPhysicalPresentationRules = regrasResult
+    ? detectPendingPhysicalPresentationRules(regrasResult.markdown)
+    : [];
+
   const manifest = {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
@@ -98,6 +107,19 @@ export function runMigration(options) {
     markdownDir: "escritores-do-futuro/migracao/markdown",
     assetsDir: "escritores-do-futuro/migracao/assets",
     humanReviewStatus: "pending",
+    normativeAdaptationDisclosure: {
+      statement:
+        "A tabela de adaptações normativas (adaptationTable) tem cobertura PARCIAL das instruções " +
+        "de apresentação física. As regras listadas em pendingPhysicalPresentationRules, do grupo " +
+        "[1.5.x]/[1.6.x] das regras comuns, ainda exigem página A4, fonte, corpo, margens, recuos, " +
+        "centralização, cabeçalho, rodapé ou numeração de páginas. A revisão humana deve autorizar e " +
+        "completar essas adaptações antes da remoção dos DOCX originais; este manifesto não registra " +
+        "nenhuma aprovação (humanReviewStatus: pending).",
+      scope: "anexo_III_regras_comuns.md — grupos [1.5.x] e [1.6.x] das regras comuns do Anexo III",
+      detection: "regras cujo texto convertido ainda contém marcadores de apresentação física (PHYSICAL_PRESENTATION_RULE_RE)",
+      pendingPhysicalPresentationRules,
+      coveredByLiteralTable: ["[1.3.6]", "[1.5.12]", "[2.9.1]", "Anexo I — item 3. Formatação"],
+    },
     review: {
       requiredCoverage: [
         "01_decreto_programa_escritores_do_futuro",
