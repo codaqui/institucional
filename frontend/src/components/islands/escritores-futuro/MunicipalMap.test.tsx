@@ -586,8 +586,8 @@ describe("MunicipalMap", () => {
     expect(firstLayer.removed).not.toBe(true);
     expect(firstLayer.popupOpen).toBe(true);
     expect(map.openPopupLayer).toBe(firstLayer);
-    expect(map.fitBounds.mock.calls.length).toBe(fitCallsAfterLoad);
-    expect(map.setView.mock.calls.length).toBe(setViewCallsAfterLoad);
+    expect(map.fitBounds.mock.calls).toHaveLength(fitCallsAfterLoad);
+    expect(map.setView.mock.calls).toHaveLength(setViewCallsAfterLoad);
 
     await user.click(
       screen.getByRole("button", { name: /selecionar.*matrícula.*67890/i }),
@@ -601,8 +601,8 @@ describe("MunicipalMap", () => {
     expect(firstLayer.removed).not.toBe(true);
     expect(firstLayer.popupOpen).toBe(true);
     expect(map.openPopupLayer).toBe(firstLayer);
-    expect(map.fitBounds.mock.calls.length).toBe(fitCallsAfterLoad);
-    expect(map.setView.mock.calls.length).toBe(setViewCallsAfterLoad);
+    expect(map.fitBounds.mock.calls).toHaveLength(fitCallsAfterLoad);
+    expect(map.setView.mock.calls).toHaveLength(setViewCallsAfterLoad);
     expect(firstLayer.styles.length).toBeGreaterThan(1);
   });
 
@@ -623,8 +623,8 @@ describe("MunicipalMap", () => {
     expect((lastGroup.children ?? []).map((child) => child.feature?.id)).toEqual([
       segundoImovel.id,
     ]);
-    expect(map.fitBounds.mock.calls.length).toBe(fitAfterLoad);
-    expect(map.setView.mock.calls.length).toBe(setViewAfterLoad);
+    expect(map.fitBounds.mock.calls).toHaveLength(fitAfterLoad);
+    expect(map.setView.mock.calls).toHaveLength(setViewAfterLoad);
 
     await user.click(screen.getByRole("button", { name: /enquadrar.*no mapa/i }));
     expect(map.fitBounds.mock.calls.length).toBeGreaterThan(fitAfterLoad);

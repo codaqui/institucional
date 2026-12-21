@@ -30,7 +30,7 @@ const ASSET_REF_PREFIX = "./";
 const ASSET_CANONICAL_PREFIX = "assets/";
 
 function compareByName(a, b) {
-  return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+  return a.name.localeCompare(b.name);
 }
 
 function countOccurrences(haystack, needle) {

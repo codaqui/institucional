@@ -81,7 +81,7 @@ function buildDraftOfExactLength(length: number): { draft: IdeaDraftV1; raw: str
     concept: { ...base.concept, q72: `${base.concept.q72}${"a".repeat(padding)}` },
   };
   const raw = serializeDraft(draft);
-  expect(raw.length).toBe(length);
+  expect(raw).toHaveLength(length);
   return { draft, raw };
 }
 
@@ -340,14 +340,14 @@ describe("serializeDraft e parseDraft", () => {
     const { draft, raw } = buildDraftOfExactLength(MAX_DRAFT_CHARACTERS);
     const parsed = parseDraft(raw);
     expect(parsed.proposalId).toBe(draft.proposalId);
-    expect(parsed.concept.q72.length).toBe(draft.concept.q72.length);
+    expect(parsed.concept.q72).toHaveLength(draft.concept.q72.length);
 
     const storageOk = new FakeStorage();
     storageOk.seed(DRAFT_KEY, raw);
     expect(loadDraft(storageOk)).toEqual({ draft, warning: null });
 
     const overLimit = `${raw} `;
-    expect(overLimit.length).toBe(2_000_001);
+    expect(overLimit).toHaveLength(2_000_001);
     try {
       parseDraft(overLimit);
       expect.unreachable("Deveria rejeitar acima de 2.000.000 caracteres");

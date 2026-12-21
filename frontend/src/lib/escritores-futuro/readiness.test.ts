@@ -185,7 +185,7 @@ describe("getKitReadiness", () => {
     const result = getKitReadiness(draft);
     expect(draft).toEqual(snapshot);
     expect(result.ready).toBe(result.missing.length === 0);
-    expect(result.missing.length).toBe(3);
+    expect(result.missing).toHaveLength(3);
 
     const q73Missing = result.missing.find((item) => item.questionNumber === 73);
     const q85Missing = result.missing.find((item) => item.questionNumber === 85);

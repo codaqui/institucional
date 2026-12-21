@@ -87,7 +87,7 @@ export interface PublicMunicipalGeoJson {
 export interface NormalizeMunicipalOptions {
   propertyMap?: MunicipalPropertyMap;
   updatedAt?: string | null;
-  sourceCrs?: SupportedMunicipalCrs | string;
+  sourceCrs?: string;
   sourceSha256?: string | null;
   status?: MunicipalDatasetStatus;
   notice?: string | null;
@@ -246,7 +246,7 @@ export function toPublicMunicipalGeoJson(
 
 function normalizePosition(value: unknown): Position2D {
   if (!Array.isArray(value) || value.length < 2) {
-    throw new Error("coordenada inválida: posição deve ter longitude e latitude");
+    throw new TypeError("coordenada inválida: posição deve ter longitude e latitude");
   }
   const lng = value[0];
   const lat = value[1];
@@ -256,7 +256,7 @@ function normalizePosition(value: unknown): Position2D {
     !Number.isFinite(lng) ||
     !Number.isFinite(lat)
   ) {
-    throw new Error("coordenada inválida: longitude e latitude devem ser números finitos");
+    throw new TypeError("coordenada inválida: longitude e latitude devem ser números finitos");
   }
   if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
     throw new Error(
@@ -272,7 +272,7 @@ function normalizeRing(value: unknown): Position2D[] {
   }
   const positions = value.map(normalizePosition);
   const first = positions[0];
-  const last = positions[positions.length - 1];
+  const last = positions.at(-1)!;
   if (first[0] !== last[0] || first[1] !== last[1]) {
     positions.push([first[0], first[1]]);
   }
@@ -373,6 +373,55 @@ function isSafeCertidaoUrl(value: unknown): string | undefined {
   }
 }
 
+const PROPERTY_VALUE_NOT_FOUND = Symbol("property-not-found");
+
+function readCustomProperty(
+  rawProps: Record<string, unknown>,
+  custom: string | readonly string[] | undefined,
+): unknown | typeof PROPERTY_VALUE_NOT_FOUND {
+  if (!custom) return PROPERTY_VALUE_NOT_FOUND;
+  const customKeys = typeof custom === "string" ? [custom] : custom;
+  for (const sourceKey of customKeys) {
+    if (!Object.hasOwn(rawProps, sourceKey)) continue;
+    const value = rawProps[sourceKey];
+    if (value !== undefined && value !== null) return value;
+  }
+  return PROPERTY_VALUE_NOT_FOUND;
+}
+
+function readCanonicalProperty(
+  rawProps: Record<string, unknown>,
+  rawKeys: string[],
+  canonicalKey: MunicipalPropertyKey,
+): unknown | typeof PROPERTY_VALUE_NOT_FOUND {
+  for (const rawKey of rawKeys) {
+    if (CANONICAL_LOOKUP.get(normalizeLookupKey(rawKey)) !== canonicalKey) continue;
+    const candidate = rawProps[rawKey];
+    if (candidate !== undefined && candidate !== null) return candidate;
+  }
+  return PROPERTY_VALUE_NOT_FOUND;
+}
+
+function cleanPropertyValue(
+  canonicalKey: MunicipalPropertyKey,
+  rawValue: unknown,
+): unknown {
+  switch (canonicalKey) {
+    case "matricula":
+    case "inscricaoImobiliaria":
+      return cleanRegistration(rawValue);
+    case "areaTerreno":
+    case "areaConstruida":
+      return cleanArea(rawValue);
+    case "restricoes":
+      return cleanRestrictions(rawValue);
+    case "certidaoUrl":
+      return isSafeCertidaoUrl(rawValue);
+    default:
+      return cleanString(rawValue);
+  }
+}
+
 function normalizeProperties(
   rawProps: Record<string, unknown>,
   geometry: MunicipalGeometry,
@@ -384,60 +433,13 @@ function normalizeProperties(
   for (const canonicalKey of MUNICIPAL_PROPERTY_ALLOWLIST) {
     if (canonicalKey === "localizacaoPorPonto") continue;
 
-    let found = false;
-    let rawValue: unknown;
+    const customValue = readCustomProperty(rawProps, propertyMap?.[canonicalKey]);
+    const rawValue = customValue !== PROPERTY_VALUE_NOT_FOUND
+      ? customValue
+      : readCanonicalProperty(rawProps, rawKeys, canonicalKey);
+    if (rawValue === PROPERTY_VALUE_NOT_FOUND) continue;
 
-    const custom = propertyMap?.[canonicalKey];
-    if (custom) {
-      const customKeys = typeof custom === "string" ? [custom] : custom;
-      for (const sourceKey of customKeys) {
-        if (
-          Object.prototype.hasOwnProperty.call(rawProps, sourceKey) &&
-          rawProps[sourceKey] !== undefined &&
-          rawProps[sourceKey] !== null
-        ) {
-          rawValue = rawProps[sourceKey];
-          found = true;
-          break;
-        }
-      }
-    }
-
-    if (!found) {
-      for (const rawKey of rawKeys) {
-        if (CANONICAL_LOOKUP.get(normalizeLookupKey(rawKey)) !== canonicalKey) continue;
-        const candidate = rawProps[rawKey];
-        if (candidate !== undefined && candidate !== null) {
-          rawValue = candidate;
-          found = true;
-          break;
-        }
-      }
-    }
-
-    if (!found) continue;
-
-    let cleaned: unknown;
-    switch (canonicalKey) {
-      case "matricula":
-      case "inscricaoImobiliaria":
-        cleaned = cleanRegistration(rawValue);
-        break;
-      case "areaTerreno":
-      case "areaConstruida":
-        cleaned = cleanArea(rawValue);
-        break;
-      case "restricoes":
-        cleaned = cleanRestrictions(rawValue);
-        break;
-      case "certidaoUrl":
-        cleaned = isSafeCertidaoUrl(rawValue);
-        break;
-      default:
-        cleaned = cleanString(rawValue);
-        break;
-    }
-
+    const cleaned = cleanPropertyValue(canonicalKey, rawValue);
     if (cleaned !== undefined) {
       (result as Record<string, unknown>)[canonicalKey] = cleaned;
     }
@@ -450,7 +452,7 @@ function normalizeProperties(
 function explicitFeatureId(value: unknown): string | null {
   if (typeof value === "string") {
     const trimmed = value.trim();
-    return trimmed ? trimmed : null;
+    return trimmed || null;
   }
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
   return null;
@@ -473,51 +475,42 @@ function resolveUpdatedAt(
   const dates = features
     .map((feature) => feature.properties.atualizadoEm)
     .filter((value): value is string => typeof value === "string" && value.length > 0)
-    .sort();
-  return dates.length > 0 ? dates[dates.length - 1] : null;
+    .sort((left, right) => left.localeCompare(right));
+  return dates.length > 0 ? dates.at(-1)! : null;
 }
 
-export function normalizeMunicipalDataset(
-  input: unknown,
-  options?: NormalizeMunicipalOptions,
-): MunicipalDataset {
-  let rawFeatures: unknown[];
-  let container: Record<string, unknown>;
-
-  if (Array.isArray(input)) {
-    rawFeatures = input;
-    container = {};
-  } else if (isRecord(input)) {
-    container = input;
-    if (input.type === "Feature") {
-      rawFeatures = [input];
-    } else if (input.type === "FeatureCollection" || input.type === undefined) {
-      if (!Array.isArray(input.features)) {
-        throw new Error("GeoJSON FeatureCollection inválido: membro features ausente ou não é array");
-      }
-      rawFeatures = input.features;
-    } else {
-      throw new Error(`Tipo GeoJSON não suportado para dataset municipal: ${String(input.type)}`);
-    }
-  } else {
-    throw new Error("GeoJSON inválido: entrada deve ser FeatureCollection, Feature ou array de features");
+function readMunicipalInput(input: unknown): {
+  container: Record<string, unknown>;
+  rawFeatures: unknown[];
+} {
+  if (Array.isArray(input)) return { container: {}, rawFeatures: input };
+  if (!isRecord(input)) {
+    throw new TypeError("GeoJSON inválido: entrada deve ser FeatureCollection, Feature ou array de features");
   }
 
-  const inputCrs = parseSourceCrs(
-    container.crs !== undefined && container.crs !== null ? container.crs : container.sourceCrs,
-    "EPSG:4326",
-  );
-  const sourceCrs =
-    options?.sourceCrs !== undefined
-      ? parseSourceCrs(options.sourceCrs)
-      : inputCrs;
+  if (input.type === "Feature") {
+    return { container: input, rawFeatures: [input] };
+  }
+  if (input.type !== "FeatureCollection" && input.type !== undefined) {
+    const type = typeof input.type === "string" ? input.type : "não informado";
+    throw new TypeError(`Tipo GeoJSON não suportado para dataset municipal: ${type}`);
+  }
+  if (!Array.isArray(input.features)) {
+    throw new TypeError("GeoJSON FeatureCollection inválido: membro features ausente ou não é array");
+  }
+  return { container: input, rawFeatures: input.features };
+}
 
+function reserveExplicitFeatureIds(rawFeatures: unknown[]): {
+  usedIds: Set<string>;
+  explicitIds: Array<string | null>;
+} {
   const usedIds = new Set<string>();
   const explicitIds = new Array<string | null>(rawFeatures.length);
-  for (let i = 0; i < rawFeatures.length; i++) {
-    const rawFeature = rawFeatures[i];
+  for (let index = 0; index < rawFeatures.length; index += 1) {
+    const rawFeature = rawFeatures[index];
     if (!isRecord(rawFeature) || rawFeature.type !== "Feature") {
-      throw new Error("GeoJSON inválido: cada item de features deve ser um objeto Feature");
+      throw new TypeError("GeoJSON inválido: cada item de features deve ser um objeto Feature");
     }
     const id = explicitFeatureId(rawFeature.id);
     if (id !== null) {
@@ -526,9 +519,76 @@ export function normalizeMunicipalDataset(
       }
       usedIds.add(id);
     }
-    explicitIds[i] = id;
+    explicitIds[index] = id;
   }
+  return { usedIds, explicitIds };
+}
 
+function allocateFeatureId(
+  explicitId: string | null,
+  index: number,
+  usedIds: Set<string>,
+): string {
+  if (explicitId) return explicitId;
+  let candidateNumber = index + 1;
+  let candidate = `imovel-${candidateNumber}`;
+  while (usedIds.has(candidate)) {
+    candidateNumber += 1;
+    candidate = `imovel-${candidateNumber}`;
+  }
+  usedIds.add(candidate);
+  return candidate;
+}
+
+function resolveSourceSha256(
+  container: Record<string, unknown>,
+  options?: NormalizeMunicipalOptions,
+): string | null {
+  if (options && Object.hasOwn(options, "sourceSha256")) {
+    return options.sourceSha256 ?? null;
+  }
+  const sourceSha256 = container.sourceSha256;
+  return typeof sourceSha256 === "string" && sourceSha256.trim()
+    ? sourceSha256.trim()
+    : null;
+}
+
+function resolveDatasetStatus(
+  container: Record<string, unknown>,
+  options?: NormalizeMunicipalOptions,
+): MunicipalDatasetStatus {
+  if (options?.status !== undefined) return options.status;
+  return container.status === "published" || container.status === "unpublished"
+    ? container.status
+    : "published";
+}
+
+function resolveNotice(
+  container: Record<string, unknown>,
+  status: MunicipalDatasetStatus,
+  options?: NormalizeMunicipalOptions,
+): string {
+  const rawNotice = options?.notice ?? container.notice;
+  if (typeof rawNotice === "string" && rawNotice.trim()) return rawNotice.trim();
+  return status === "unpublished"
+    ? UNPUBLISHED_DATA_NOTICE
+    : PUBLISHED_DATA_NOTICE;
+}
+
+export function normalizeMunicipalDataset(
+  input: unknown,
+  options?: NormalizeMunicipalOptions,
+): MunicipalDataset {
+  const { container, rawFeatures } = readMunicipalInput(input);
+  const inputCrs = parseSourceCrs(
+    container.crs ?? container.sourceCrs,
+    "EPSG:4326",
+  );
+  const sourceCrs = options?.sourceCrs !== undefined
+    ? parseSourceCrs(options.sourceCrs)
+    : inputCrs;
+
+  const { usedIds, explicitIds } = reserveExplicitFeatureIds(rawFeatures);
   const features: MunicipalFeature[] = rawFeatures.map((rawFeature, index) => {
     const featureObj = rawFeature as Record<string, unknown>;
     const geometry = normalizeGeometry(featureObj.geometry);
@@ -537,53 +597,18 @@ export function normalizeMunicipalDataset(
       geometry,
       options?.propertyMap,
     );
-
-    let id = explicitIds[index] ?? "";
-    if (!id) {
-      let candidateNumber = index + 1;
-      let candidate = `imovel-${candidateNumber}`;
-      while (usedIds.has(candidate)) {
-        candidateNumber += 1;
-        candidate = `imovel-${candidateNumber}`;
-      }
-      id = candidate;
-      usedIds.add(id);
-    }
-
+    const id = allocateFeatureId(explicitIds[index] ?? null, index, usedIds);
     return { type: "Feature", id, geometry, properties };
   });
-
-  const sourceSha256 =
-    options?.sourceSha256 !== undefined
-      ? options.sourceSha256
-      : typeof container.sourceSha256 === "string" && container.sourceSha256.trim()
-        ? container.sourceSha256.trim()
-        : null;
-
-  const status: MunicipalDatasetStatus =
-    options?.status !== undefined
-      ? options.status
-      : container.status === "published" || container.status === "unpublished"
-        ? container.status
-        : "published";
-  const rawNotice =
-    options?.notice !== undefined && options?.notice !== null
-      ? options.notice
-      : container.notice;
-  const notice =
-    typeof rawNotice === "string" && rawNotice.trim()
-      ? rawNotice.trim()
-      : status === "unpublished"
-        ? UNPUBLISHED_DATA_NOTICE
-        : PUBLISHED_DATA_NOTICE;
+  const status = resolveDatasetStatus(container, options);
 
   return {
     type: "FeatureCollection",
     features,
     updatedAt: resolveUpdatedAt(container, features, options),
     sourceCrs,
-    sourceSha256,
+    sourceSha256: resolveSourceSha256(container, options),
     status,
-    notice,
+    notice: resolveNotice(container, status, options),
   };
 }

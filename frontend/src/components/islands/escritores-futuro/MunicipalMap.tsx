@@ -25,14 +25,14 @@ import type {
 } from "../../../lib/escritores-futuro/geojson";
 
 export interface MunicipalMapProps {
-  features: MunicipalFeature[];
-  updatedAt?: string | null;
-  selectedId?: string | null;
-  onSelect?: (featureId: string) => void;
-  point?: [number, number] | null;
-  onPointSelect?: (point: [number, number]) => void;
-  status?: MunicipalDatasetStatus;
-  notice?: string | null;
+  readonly features: MunicipalFeature[];
+  readonly updatedAt?: string | null;
+  readonly selectedId?: string | null;
+  readonly onSelect?: (featureId: string) => void;
+  readonly point?: [number, number] | null;
+  readonly onPointSelect?: (point: [number, number]) => void;
+  readonly status?: MunicipalDatasetStatus;
+  readonly notice?: string | null;
 }
 
 export const MARINGA_MAP_CENTER: [number, number] = [-23.4253, -51.9386];
@@ -175,6 +175,28 @@ function vectorLayerStyle(
   };
 }
 
+function resolveNoticeText(
+  notice: string | null | undefined,
+  status: MunicipalDatasetStatus,
+): string {
+  if (typeof notice === "string" && notice.trim()) return notice;
+  if (status === "unpublished") return UNPUBLISHED_DATA_NOTICE;
+  return PUBLISHED_DATA_NOTICE;
+}
+
+function pointGuidanceText(
+  onPointSelect: MunicipalMapProps["onPointSelect"],
+  point: MunicipalMapProps["point"],
+): string | null {
+  if (onPointSelect) {
+    return "Clique em um ponto do mapa-base para marcar ou ajustar o local da ideia. O marcador circular destacado acompanha o ponto escolhido; por teclado, use os campos de longitude e latitude na entrada manual abaixo.";
+  }
+  if (point) {
+    return "O marcador circular destacado indica o ponto selecionado no mapa-base.";
+  }
+  return null;
+}
+
 function MunicipalMapContent({
   features,
   updatedAt,
@@ -218,12 +240,8 @@ function MunicipalMapContent({
 
   const datasetStatus: MunicipalDatasetStatus =
     status ?? (features.length === 0 ? "unpublished" : "published");
-  const noticeText =
-    typeof notice === "string" && notice.trim()
-      ? notice
-      : datasetStatus === "unpublished"
-        ? UNPUBLISHED_DATA_NOTICE
-        : PUBLISHED_DATA_NOTICE;
+  const noticeText = resolveNoticeText(notice, datasetStatus);
+  const pointGuidance = pointGuidanceText(onPointSelect, point);
   const updatedAtText =
     typeof updatedAt === "string" && updatedAt.trim() ? updatedAt : "não informada";
 
@@ -238,7 +256,7 @@ function MunicipalMapContent({
         const leafletCandidate =
           (mod as unknown as { default?: typeof import("leaflet") }).default ?? mod;
         if (typeof leafletCandidate.map !== "function") {
-          throw new Error("Leaflet não expõe a função map");
+          throw new TypeError("Leaflet não expõe a função map");
         }
         const L = leafletCandidate as typeof import("leaflet");
 
@@ -375,7 +393,7 @@ function MunicipalMapContent({
     if (lastAutoFitFeaturesRef.current !== features) {
       lastAutoFitFeaturesRef.current = features;
       const bounds = geoJsonLayer.getBounds();
-      if (bounds && bounds.isValid()) {
+      if (bounds?.isValid()) {
         mapInstance.fitBounds(bounds, { padding: [24, 24], maxZoom: 17 });
       }
     }
@@ -450,7 +468,7 @@ function MunicipalMapContent({
   const handleFitVisibleFeatures = () => {
     if (!mapInstance || !layerGroupRef.current) return;
     const bounds = layerGroupRef.current.getBounds();
-    if (bounds && bounds.isValid()) {
+    if (bounds?.isValid()) {
       mapInstance.fitBounds(bounds, { padding: [24, 24], maxZoom: 17 });
     }
   };
@@ -472,17 +490,11 @@ function MunicipalMapContent({
             className="h-[420px] w-full rounded-md border border-border bg-sunken"
           />
 
-          {onPointSelect ? (
+          {pointGuidance && (
             <Typography variant="body2" sx={{ color: "text.secondary" }}>
-              Clique em um ponto do mapa-base para marcar ou ajustar o local da ideia. O marcador
-              circular destacado acompanha o ponto escolhido; por teclado, use os campos de
-              longitude e latitude na entrada manual abaixo.
+              {pointGuidance}
             </Typography>
-          ) : point ? (
-            <Typography variant="body2" sx={{ color: "text.secondary" }}>
-              O marcador circular destacado indica o ponto selecionado no mapa-base.
-            </Typography>
-          ) : null}
+          )}
 
           {mapInstance && !mapUnavailable && filteredFeatures.length > 0 && (
             <Box>

@@ -36,7 +36,7 @@ function isRecord(value) {
 
 function reprojectPosition(position, sourceCrs) {
   if (!Array.isArray(position) || position.length < 2) {
-    throw new Error("coordenada inválida no GeoJSON de origem: posição incompleta");
+    throw new TypeError("coordenada inválida no GeoJSON de origem: posição incompleta");
   }
   const [x, y] = position;
   if (
@@ -45,7 +45,7 @@ function reprojectPosition(position, sourceCrs) {
     !Number.isFinite(x) ||
     !Number.isFinite(y)
   ) {
-    throw new Error("coordenada inválida no GeoJSON de origem: valores devem ser finitos");
+    throw new TypeError("coordenada inválida no GeoJSON de origem: valores devem ser finitos");
   }
 
   let lng = x;
@@ -79,54 +79,106 @@ function reprojectPosition(position, sourceCrs) {
   return [lng, lat];
 }
 
+function reprojectRing(ring, sourceCrs) {
+  if (!Array.isArray(ring)) {
+    throw new TypeError("Anel de coordenadas do polígono inválido");
+  }
+  return ring.map((position) => reprojectPosition(position, sourceCrs));
+}
+
+function reprojectPolygonCoordinates(coordinates, sourceCrs) {
+  if (!Array.isArray(coordinates)) {
+    throw new TypeError("Polígono sem anéis de coordenadas");
+  }
+  return coordinates.map((ring) => reprojectRing(ring, sourceCrs));
+}
+
+function reprojectMultiPolygonCoordinates(coordinates, sourceCrs) {
+  if (!Array.isArray(coordinates)) {
+    throw new TypeError("MultiPolygon sem polígonos de coordenadas");
+  }
+  return coordinates.map((polygon) =>
+    reprojectPolygonCoordinates(polygon, sourceCrs),
+  );
+}
+
 export function reprojectGeometryToWgs84(geometry, sourceCrs) {
   const crs = parseSourceCrs(sourceCrs);
   if (!isRecord(geometry) || typeof geometry.type !== "string") {
-    throw new Error("Geometria GeoJSON inválida ou coordenada ausente");
+    throw new TypeError("Geometria GeoJSON inválida ou coordenada ausente");
   }
 
   if (geometry.type === "Point") {
     return { type: "Point", coordinates: reprojectPosition(geometry.coordinates, crs) };
   }
-
   if (geometry.type === "Polygon") {
-    if (!Array.isArray(geometry.coordinates)) {
-      throw new Error("Polígono sem anéis de coordenadas");
-    }
     return {
       type: "Polygon",
-      coordinates: geometry.coordinates.map((ring) => {
-        if (!Array.isArray(ring)) {
-          throw new Error("Anel de coordenadas do polígono inválido");
-        }
-        return ring.map((position) => reprojectPosition(position, crs));
-      }),
+      coordinates: reprojectPolygonCoordinates(geometry.coordinates, crs),
     };
   }
-
   if (geometry.type === "MultiPolygon") {
-    if (!Array.isArray(geometry.coordinates)) {
-      throw new Error("MultiPolygon sem polígonos de coordenadas");
-    }
     return {
       type: "MultiPolygon",
-      coordinates: geometry.coordinates.map((polygon) => {
-        if (!Array.isArray(polygon)) {
-          throw new Error("Polígono de MultiPolygon inválido: anéis de coordenadas ausentes");
-        }
-        return polygon.map((ring) => {
-          if (!Array.isArray(ring)) {
-            throw new Error("Anel de coordenadas do MultiPolygon inválido");
-          }
-          return ring.map((position) => reprojectPosition(position, crs));
-        });
-      }),
+      coordinates: reprojectMultiPolygonCoordinates(geometry.coordinates, crs),
     };
   }
 
-  throw new Error(
+  throw new TypeError(
     `Geometria GeoJSON não suportada: ${geometry.type} (use Point, Polygon ou MultiPolygon)`,
   );
+}
+
+function toInputBuffer(rawInput) {
+  if (typeof rawInput === "string") return Buffer.from(rawInput, "utf8");
+  if (Buffer.isBuffer(rawInput)) return rawInput;
+  if (rawInput instanceof Uint8Array) return Buffer.from(rawInput);
+  throw new TypeError("GeoJSON inválido: entrada deve ser string ou Buffer/Uint8Array");
+}
+
+function parseGeoJsonBuffer(buffer) {
+  if (buffer.byteLength === 0) {
+    throw new Error("GeoJSON inválido: arquivo vazio");
+  }
+  if (buffer.byteLength > MAX_MUNICIPAL_GEOJSON_BYTES) {
+    throw new Error(
+      `GeoJSON excede o limite de tamanho de ${MAX_MUNICIPAL_GEOJSON_BYTES} bytes`,
+    );
+  }
+
+  try {
+    return JSON.parse(buffer.toString("utf8"));
+  } catch (error) {
+    throw new Error(`GeoJSON inválido: JSON malformado (${error.message})`, {
+      cause: error,
+    });
+  }
+}
+
+function readRawFeatures(parsed) {
+  if (!isRecord(parsed)) {
+    throw new TypeError("GeoJSON inválido: raiz deve ser um objeto FeatureCollection");
+  }
+  if (parsed.type === "Feature") return [parsed];
+  if (parsed.type !== "FeatureCollection" && parsed.type !== undefined) {
+    throw new TypeError(`Tipo GeoJSON não suportado: ${String(parsed.type)}`);
+  }
+  if (!Array.isArray(parsed.features)) {
+    throw new TypeError("GeoJSON FeatureCollection inválido: membro features ausente ou não é array");
+  }
+  return parsed.features;
+}
+
+function reprojectMunicipalFeature(feature, sourceCrs) {
+  if (!isRecord(feature) || feature.type !== "Feature") {
+    throw new TypeError("GeoJSON inválido: cada item de features deve ser Feature");
+  }
+  return {
+    type: "Feature",
+    ...(feature.id !== undefined ? { id: feature.id } : {}),
+    geometry: reprojectGeometryToWgs84(feature.geometry, sourceCrs),
+    properties: isRecord(feature.properties) ? feature.properties : {},
+  };
 }
 
 /**
@@ -137,68 +189,16 @@ export function processMunicipalGeoJson(
   rawInput,
   { propertyMap = undefined, updatedAt = undefined } = {},
 ) {
-  const buffer =
-    typeof rawInput === "string"
-      ? Buffer.from(rawInput, "utf8")
-      : Buffer.isBuffer(rawInput)
-        ? rawInput
-        : rawInput instanceof Uint8Array
-          ? Buffer.from(rawInput)
-          : null;
-
-  if (!buffer) {
-    throw new Error("GeoJSON inválido: entrada deve ser string ou Buffer/Uint8Array");
-  }
-  if (buffer.byteLength === 0) {
-    throw new Error("GeoJSON inválido: arquivo vazio");
-  }
-  if (buffer.byteLength > MAX_MUNICIPAL_GEOJSON_BYTES) {
-    throw new Error(
-      `GeoJSON excede o limite de tamanho de ${MAX_MUNICIPAL_GEOJSON_BYTES} bytes`,
-    );
-  }
-
-  let parsed;
-  try {
-    parsed = JSON.parse(buffer.toString("utf8"));
-  } catch (error) {
-    throw new Error(`GeoJSON inválido: JSON malformado (${error.message})`, {
-      cause: error,
-    });
-  }
-
-  if (!isRecord(parsed)) {
-    throw new Error("GeoJSON inválido: raiz deve ser um objeto FeatureCollection");
-  }
-
+  const buffer = toInputBuffer(rawInput);
+  const parsed = parseGeoJsonBuffer(buffer);
+  const rawFeatures = readRawFeatures(parsed);
   const sourceCrs = parseSourceCrs(
-    parsed.crs !== undefined && parsed.crs !== null ? parsed.crs : parsed.sourceCrs,
+    parsed.crs ?? parsed.sourceCrs,
     "EPSG:4326",
   );
-
-  let rawFeatures;
-  if (parsed.type === "Feature") {
-    rawFeatures = [parsed];
-  } else if (parsed.type === "FeatureCollection" || parsed.type === undefined) {
-    if (!Array.isArray(parsed.features)) {
-      throw new Error("GeoJSON FeatureCollection inválido: membro features ausente ou não é array");
-    }
-    rawFeatures = parsed.features;
-  } else {
-    throw new Error(`Tipo GeoJSON não suportado: ${String(parsed.type)}`);
-  }
-
-  const reprojectedFeatures = rawFeatures.map((feature) => {
-    if (!isRecord(feature) || feature.type !== "Feature") {
-      throw new Error("GeoJSON inválido: cada item de features deve ser Feature");
-    }
-    return {
-      type: "Feature",
-      ...(feature.id !== undefined ? { id: feature.id } : {}),
-      geometry: reprojectGeometryToWgs84(feature.geometry, sourceCrs),
-      properties: isRecord(feature.properties) ? feature.properties : {},
-    };
-  });
+  const reprojectedFeatures = rawFeatures.map((feature) =>
+    reprojectMunicipalFeature(feature, sourceCrs),
+  );
 
   const wgs84Collection = {
     type: "FeatureCollection",

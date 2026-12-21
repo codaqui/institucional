@@ -86,7 +86,7 @@ function allPositions(geometry: MunicipalGeometry): number[][] {
 
 function expectWgs84Domain(geometry: MunicipalGeometry) {
   for (const position of allPositions(geometry)) {
-    expect(position.length).toBe(2);
+    expect(position).toHaveLength(2);
     expect(Number.isFinite(position[0])).toBe(true);
     expect(Number.isFinite(position[1])).toBe(true);
     expect(position[0]).toBeGreaterThanOrEqual(-180);
@@ -630,6 +630,12 @@ describe("municipal-geojson.mjs — ingestão no build e reprojeção Proj4", ()
         ),
       ),
     ).toThrow(/coordenada/i);
+  });
+
+  it("usa TypeError para entradas e geometrias com tipo inválido", () => {
+    expect(() => processMunicipalGeoJson({} as never)).toThrow(TypeError);
+    expect(() => normalizeMunicipalDataset(42)).toThrow(TypeError);
+    expect(() => reprojectGeometryToWgs84(null, "EPSG:4326")).toThrow(TypeError);
   });
 
   it("reprojectGeometryToWgs84 rejeita CRS não aceito mesmo com geometria vazia de features", () => {
