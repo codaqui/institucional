@@ -229,7 +229,9 @@ export function syncEscritoresFuturo({
 
   rmSync(assetsDir, { recursive: true, force: true });
   mkdirSync(assetsDir, { recursive: true });
-  for (const [canonicalRelative, canonicalPath] of [...canonicalAssetPaths.entries()].sort()) {
+  for (const [canonicalRelative, canonicalPath] of [...canonicalAssetPaths.entries()].sort(
+    ([left], [right]) => left.localeCompare(right),
+  )) {
     writeFileSync(join(assetsDir, canonicalRelative.replace(/^assets\//, "")), readFileSync(canonicalPath));
   }
   // Limpa o layout público anterior (assets na raiz de escritores-do-futuro/).

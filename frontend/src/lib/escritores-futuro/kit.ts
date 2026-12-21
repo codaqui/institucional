@@ -109,8 +109,7 @@ async function fetchStaticBytes(
   } catch {
     throw new KitAssetLoadError(errorMessage);
   }
-  const bytes =
-    buffer instanceof Uint8Array ? new Uint8Array(buffer) : new Uint8Array(buffer);
+  const bytes = new Uint8Array(buffer);
   if (bytes.byteLength === 0) {
     throw new KitAssetLoadError(errorMessage);
   }
