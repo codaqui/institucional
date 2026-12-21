@@ -1,0 +1,152 @@
+// Runner temporário da migração DOCX -> Markdown do Escritores do Futuro.
+// Converte os 33 DOCX para a área de staging escritores-do-futuro/migracao/,
+// grava assets e o manifesto congelado, e falha ANTES de escrever qualquer
+// arquivo quando existe divergência textual não autorizada.
+// Ver docs/superpowers/specs/2026-12-18-escritores-do-futuro-markdown-design.md.
+
+import { createHash } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+  ADAPTATION_TABLE,
+  convertDocxBuffer,
+  DECRETO_FILENAME,
+} from "./lib/docx-to-markdown.mjs";
+
+function sha256Hex(buffer) {
+  return createHash("sha256").update(buffer).digest("hex");
+}
+
+/**
+ * Executa a migração completa.
+ *
+ * @param {{ sourceDir: string, markdownDir: string, assetsDir: string, manifestPath: string, qrDir?: string }} options
+ * @returns {{ documents: number, unauthorizedDifferences: number, markdownDir: string, assetsDir: string, manifestPath: string }}
+ */
+export function runMigration(options) {
+  const { sourceDir, markdownDir, assetsDir, manifestPath } = options;
+  const qrDir = options.qrDir ?? sourceDir;
+  const docxNames = readdirSync(sourceDir)
+    .filter((name) => name.endsWith(".docx"))
+    .sort((a, b) => a.localeCompare(b));
+
+  // 1. Converter tudo em memória; nada é gravado nesta fase.
+  const results = docxNames.map((name) => {
+    const source = readFileSync(join(sourceDir, name));
+    const result = convertDocxBuffer(source, {
+      documentName: name,
+      assetsDir,
+      markdownDir,
+      qrDir,
+    });
+    return { source, result };
+  });
+
+  // 2. Gate: qualquer divergência não autorizada aborta antes de escrever.
+  const failures = results.filter(
+    ({ result }) => result.textComparison.unauthorizedDifferences > 0,
+  );
+  if (failures.length > 0) {
+    for (const { result } of failures) {
+      console.error(
+        ` Divergência não autorizada em ${result.documentName}: ` +
+          `${result.textComparison.unauthorizedDifferences} — ` +
+          JSON.stringify(result.textComparison.divergenceSamples.slice(0, 3)),
+      );
+    }
+    throw new Error(
+      `Migração abortada: ${failures.length} documento(s) com divergência não autorizada; nada foi gravado.`,
+    );
+  }
+
+  // 3. Gravar staging.
+  mkdirSync(markdownDir, { recursive: true });
+  mkdirSync(assetsDir, { recursive: true });
+  mkdirSync(dirname(manifestPath), { recursive: true });
+
+  const writtenAssets = new Set();
+  for (const { result } of results) {
+    writeFileSync(join(markdownDir, result.markdownName), result.markdown, "utf8");
+    for (const asset of result.assets) {
+      if (asset.reusedQr || writtenAssets.has(asset.fileName)) continue;
+      writeFileSync(join(assetsDir, asset.fileName), asset.bytes);
+      writtenAssets.add(asset.fileName);
+    }
+  }
+
+  const documents = results.map(({ source, result }) => ({
+    documentName: result.documentName,
+    markdownName: result.markdownName,
+    sourceSha256: sha256Hex(source),
+    markdownSha256: sha256Hex(Buffer.from(result.markdown, "utf8")),
+    bytes: { source: source.length, markdown: Buffer.byteLength(result.markdown, "utf8") },
+    counts: result.counts,
+    textComparison: {
+      unauthorizedDifferences: result.textComparison.unauthorizedDifferences,
+      divergenceSamples: result.textComparison.divergenceSamples,
+    },
+    adaptations: result.adaptations,
+    review: { status: "pending" },
+  }));
+
+  const manifest = {
+    schemaVersion: 1,
+    generatedAt: new Date().toISOString(),
+    sourceDir: "escritores-do-futuro",
+    markdownDir: "escritores-do-futuro/migracao/markdown",
+    assetsDir: "escritores-do-futuro/migracao/assets",
+    humanReviewStatus: "pending",
+    review: {
+      requiredCoverage: [
+        "01_decreto_programa_escritores_do_futuro",
+        "02_anexo_I_rascunho_da_ideia",
+        "03_anexo_II_procedimentos_e_exigencias_legais",
+        "anexo_III_regras_comuns",
+        "amostra de cada forma de caderno agrupado",
+        "tabela de adaptações normativas",
+      ],
+      log: [],
+    },
+    adaptationTable: ADAPTATION_TABLE,
+    documents,
+  };
+  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n", "utf8");
+
+  return {
+    documents: documents.length,
+    unauthorizedDifferences: 0,
+    markdownDir,
+    assetsDir,
+    manifestPath,
+  };
+}
+
+function main() {
+  const scriptsDir = dirname(fileURLToPath(import.meta.url));
+  const rootDir = resolve(scriptsDir, "..", "..");
+  const sourceDir = join(rootDir, "escritores-do-futuro");
+  const migracaoDir = join(sourceDir, "migracao");
+  const summary = runMigration({
+    sourceDir,
+    markdownDir: join(migracaoDir, "markdown"),
+    assetsDir: join(migracaoDir, "assets"),
+    manifestPath: join(migracaoDir, "document-manifest.json"),
+  });
+  console.log(
+    `Migração concluída: ${summary.documents} documentos, 0 divergências não autorizadas.`,
+  );
+  console.log(`Markdowns: ${summary.markdownDir}`);
+  console.log(`Assets:    ${summary.assetsDir}`);
+  console.log(`Manifesto: ${summary.manifestPath}`);
+  console.log(`Decreto preserva My Maps/QR originais: ${DECRETO_FILENAME}`);
+}
+
+const invokedDirectly =
+  typeof process.argv[1] === "string" &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (invokedDirectly) {
+  main();
+}

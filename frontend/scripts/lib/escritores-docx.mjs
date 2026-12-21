@@ -416,15 +416,15 @@ export function buildAnexoIModel(source) {
   };
 }
 
-const MAP_GUIDANCE_INTRO_CONSULTE_OLD =
+export const MAP_GUIDANCE_INTRO_CONSULTE_OLD =
   "Antes de responder, consulte o mapa georreferenciado de todos os imóveis do Município registrados em cartório, com a matrícula, o uso atual e quem ocupa cada um, atualizado antes de cada ciclo: ";
-const MAP_GUIDANCE_INTRO_REGRAS_OLD =
+export const MAP_GUIDANCE_INTRO_REGRAS_OLD =
   "Mapa georreferenciado de todos os imóveis do Município registrados em cartório, com a matrícula, o uso atual e quem ocupa cada um, atualizado antes de cada ciclo: ";
-const MAP_GUIDANCE_POST_ANEXO_I_OLD =
+export const MAP_GUIDANCE_POST_ANEXO_I_OLD =
   "Use-o para escolher onde a sua ideia pode acontecer e para informar, na proposta, a matrícula do imóvel.";
-const MAP_GUIDANCE_POST_ANEXO_II_OLD =
+export const MAP_GUIDANCE_POST_ANEXO_II_OLD =
   ". Ele ajuda a escolher onde a sua ideia pode acontecer e a informar, na proposta, a matrícula do imóvel.";
-const MAP_GUIDANCE_POST_REGRAS_OLD =
+export const MAP_GUIDANCE_POST_REGRAS_OLD =
   ". Use-o para conferir a matrícula e a situação de qualquer imóvel público citado na proposta.";
 
 export const MAP_GUIDANCE_INTRO_CONSULTE_NEW =
@@ -438,7 +438,7 @@ export const MAP_GUIDANCE_INTRO_REGRAS_NEW =
 export const MAP_GUIDANCE_POST_REGRAS_NEW =
   ". Use-o para consultar contexto geográfico do OpenStreetMap e, somente quando a base municipal oficial estiver publicada, dados cadastrais de imóveis. Se a base ainda não estiver publicada, oriente preenchimento manual de endereço, bairro, referência ou coordenadas, sem presumir matrícula nem situação de cartório.";
 
-const MAP_GUIDANCE_PROFILES = [
+export const MAP_GUIDANCE_PROFILES = [
   {
     introOld: MAP_GUIDANCE_INTRO_CONSULTE_OLD,
     introNew: MAP_GUIDANCE_INTRO_CONSULTE_NEW,

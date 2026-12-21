@@ -1,0 +1,1760 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-21T14:25:22.258Z",
+  "sourceDir": "escritores-do-futuro",
+  "markdownDir": "escritores-do-futuro/migracao/markdown",
+  "assetsDir": "escritores-do-futuro/migracao/assets",
+  "humanReviewStatus": "pending",
+  "review": {
+    "requiredCoverage": [
+      "01_decreto_programa_escritores_do_futuro",
+      "02_anexo_I_rascunho_da_ideia",
+      "03_anexo_II_procedimentos_e_exigencias_legais",
+      "anexo_III_regras_comuns",
+      "amostra de cada forma de caderno agrupado",
+      "tabela de adaptações normativas"
+    ],
+    "log": []
+  },
+  "adaptationTable": [
+    {
+      "id": "anexo-i-formatacao-markdown",
+      "description": "Regra de apresentação física (ABNT/fonte/margens) do Anexo I passa a exigir estrutura Markdown.",
+      "old": "formate o texto segundo as normas da ABNT: fonte Arial, corpo 12, espaçamento de 1,5 entre linhas, margens de 3 centímetros à esquerda e no alto e de 2 centímetros à direita e embaixo, títulos em negrito.",
+      "new": "use estrutura Markdown consistente, com headings para títulos e seções, listas para enumerações e tabelas Markdown para quadros, sem exigência de fonte, corpo, espaçamento, margens ou negrito."
+    },
+    {
+      "id": "regras-136-formatacao",
+      "description": "Regra [1.3.6]: página A4/fonte/margens/cabeçalho/rodapé deixam de ser exigidos; estrutura Markdown passa a ser o requisito.",
+      "old": "Formatação: página A4, fonte Arial, corpo 12, com as margens, o espaçamento, o cabeçalho, os títulos e o rodapé do grupo Modelo dos demais documentos finais do Município, regras [1.6.1] a [1.6.13], páginas numeradas e sem notas de rodapé.",
+      "new": "Formatação: estrutura Markdown, com headings para títulos e seções, listas consistentes e tabelas Markdown, sem exigência de página A4, fonte, corpo, margens, espaçamento, cabeçalho, rodapé, numeração de páginas ou notas de rodapé."
+    },
+    {
+      "id": "regras-136-tabelas",
+      "description": "Regra [1.3.6]: tabelas dentro do arquivo, sem Arial 10 nem orientação de página.",
+      "old": "As tabelas ficam sempre dentro do arquivo docx, em tabela, em Arial corpo 10, com a página em orientação paisagem quando preciso.",
+      "new": "As tabelas ficam sempre dentro do arquivo docx, em tabela Markdown."
+    },
+    {
+      "id": "regras-1512-anexo-heading",
+      "description": "Regra [1.5.12]: anexo começa com heading próprio em vez de nova página/negrito/corpo.",
+      "old": "Cada anexo começa em nova página, com a palavra ANEXO e o número em algarismos romanos, centralizados, em negrito e corpo 13, e, no parágrafo seguinte, o título do anexo em letras maiúsculas, centralizado, em negrito e corpo 13.",
+      "new": "Cada anexo começa com heading próprio, com a palavra ANEXO e o número em algarismos romanos seguidos do título do anexo em letras maiúsculas."
+    },
+    {
+      "id": "regras-1512-numeracao",
+      "description": "Regra [1.5.12]: mantém a numeração decimal e remove espaçamento/margens.",
+      "old": "O texto do anexo usa espaçamento de 1,5 entre linhas, sem espaço entre parágrafos, e numeração decimal com ponto final, como 1., 1.1., 1.1.1. e 1.1.1.1., com o número em negrito na margem esquerda e o texto a 1,5 centímetro da margem.",
+      "new": "O texto do anexo usa numeração decimal com ponto final, como 1., 1.1., 1.1.1. e 1.1.1.1."
+    },
+    {
+      "id": "regras-1512-titulos",
+      "description": "Regra [1.5.12]: títulos em maiúsculas, sem exigência de negrito.",
+      "old": "Os títulos do primeiro nível vêm em letras maiúsculas e em negrito.",
+      "new": "Os títulos do primeiro nível vêm em letras maiúsculas."
+    },
+    {
+      "id": "regras-1512-incisos",
+      "description": "Regra [1.5.12]: incisos e alíneas como itens de lista, sem medidas de margem.",
+      "old": "Incisos e alíneas dentro do anexo começam a 1,6 centímetro da margem, sem negrito, com o texto do inciso a 2,6 centímetros.",
+      "new": "Incisos e alíneas dentro do anexo vêm como itens de lista."
+    },
+    {
+      "id": "regras-1512-quadros",
+      "description": "Regra [1.5.12]: quadros como tabela Markdown, sem Arial corpo 10.",
+      "old": "Os quadros dos anexos, como o quadro dos resultados esperados das contratações, usam Arial corpo 10.",
+      "new": "Os quadros dos anexos, como o quadro dos resultados esperados das contratações, usam tabela Markdown."
+    },
+    {
+      "id": "regras-291-passagem-sem-docx",
+      "description": "Regra [2.9.1]: remove a alternativa DOCX do arquivo de passagem; só resta TXT ou texto entre marcadores.",
+      "old": "Se você não puder gerar arquivo de texto, entregue-o em docx, com o mesmo nome; se não puder gerar arquivo nenhum, escreva o texto na resposta",
+      "new": "Se você não puder gerar arquivo nenhum, escreva o texto na resposta"
+    },
+    {
+      "id": "osm-map-guidance",
+      "description": "Orientação de mapa My Maps -> OpenStreetMap (três perfis literais) e URL do link para https://codaqui.dev/escritores-do-futuro/mapa/. Não se aplica ao decreto, que preserva o endereço original.",
+      "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+      "new": "https://codaqui.dev/escritores-do-futuro/mapa/"
+    },
+    {
+      "id": "nova-pagina-secao",
+      "description": "Instrução física 'em nova página' vira seção explícita separada por heading e ---.",
+      "old": "em nova página",
+      "new": "em seção própria, separada por heading e ---"
+    },
+    {
+      "id": "docx-extension-to-md",
+      "description": "Referências a arquivos .docx passam a apontar para o mesmo nome com extensão .md.",
+      "old": "*.docx",
+      "new": "*.md"
+    },
+    {
+      "id": "docx-word-to-markdown",
+      "description": "Referências à palavra docx como formato passam a dizer Markdown.",
+      "old": "docx",
+      "new": "Markdown"
+    }
+  ],
+  "documents": [
+    {
+      "documentName": "01_decreto_programa_escritores_do_futuro.docx",
+      "markdownName": "01_decreto_programa_escritores_do_futuro.md",
+      "sourceSha256": "ec6e1ab760e9b2403d39d302e4f5a532e60bdb4dfd5d933b2688f210e44eaa70",
+      "markdownSha256": "d1ff7c03859dfd95b8322c97d1f465177a7bef170de21e1d72fa032cba99bfa9",
+      "bytes": {
+        "source": 65880,
+        "markdown": 95025
+      },
+      "counts": {
+        "paragraphs": 290,
+        "headings": 17,
+        "tables": 2,
+        "pipeTables": 2,
+        "htmlTables": 0,
+        "links": 0,
+        "images": 7,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 2
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "02_anexo_I_rascunho_da_ideia.docx",
+      "markdownName": "02_anexo_I_rascunho_da_ideia.md",
+      "sourceSha256": "4cb5a5edd096e8baeffd180a07dc5b4595ce0164a7e47e2ad1e6da1c51b96ba3",
+      "markdownSha256": "13cd799bf5fee61cd1761641c36fc626d387b33f803dcffa89110b898307df63",
+      "bytes": {
+        "source": 100040,
+        "markdown": 288746
+      },
+      "counts": {
+        "paragraphs": 1379,
+        "headings": 65,
+        "tables": 1,
+        "pipeTables": 1,
+        "htmlTables": 0,
+        "links": 1,
+        "images": 0,
+        "questions": 112,
+        "instruments": 46,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "anexo-i-formatacao-markdown",
+          "old": "formate o texto segundo as normas da ABNT: fonte Arial, corpo 12, espaçamento de 1,5 entre linhas, margens de 3 centímetros à esquerda e no alto e de 2 centímetros à direita e embaixo, títulos em negrito.",
+          "new": "use estrutura Markdown consistente, com headings para títulos e seções, listas para enumerações e tabelas Markdown para quadros, sem exigência de fonte, corpo, espaçamento, margens ou negrito.",
+          "occurrences": 1
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 49
+        },
+        {
+          "rule": "docx-word-to-markdown",
+          "old": "docx",
+          "new": "Markdown",
+          "occurrences": 7
+        },
+        {
+          "rule": "osm-map-guidance",
+          "old": "Antes de responder, consulte o mapa georreferenciado de todos os imóveis do Município registrados em cartório, com a matrícula, o uso atual e quem ocupa cada um, atualizado antes de cada ciclo: ",
+          "new": "Antes de responder, consulte o mapa público no OpenStreetMap (mapa-base aberto) e, apenas quando publicados oficialmente nesta página, os dados cadastrais municipais de imóveis: ",
+          "occurrences": 4
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "03_anexo_II_procedimentos_e_exigencias_legais.docx",
+      "markdownName": "03_anexo_II_procedimentos_e_exigencias_legais.md",
+      "sourceSha256": "3745bfc49c61e1bbcc6418035e7acd2537a51ea14e519b1fabe96fba9cf0c005",
+      "markdownSha256": "9a23cdc8d6a87e12af1f99957a2bb84c4a597757596a59fc0b9dc16606cc007c",
+      "bytes": {
+        "source": 184004,
+        "markdown": 537686
+      },
+      "counts": {
+        "paragraphs": 2045,
+        "headings": 24,
+        "tables": 0,
+        "pipeTables": 0,
+        "htmlTables": 0,
+        "links": 1,
+        "images": 0,
+        "questions": 887,
+        "instruments": 0,
+        "pageBreaks": 4
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "docx-word-to-markdown",
+          "old": "docx",
+          "new": "Markdown",
+          "occurrences": 1
+        },
+        {
+          "rule": "osm-map-guidance",
+          "old": "Antes de responder, consulte o mapa georreferenciado de todos os imóveis do Município registrados em cartório, com a matrícula, o uso atual e quem ocupa cada um, atualizado antes de cada ciclo: ",
+          "new": "Antes de responder, consulte o mapa público no OpenStreetMap (mapa-base aberto) e, apenas quando publicados oficialmente nesta página, os dados cadastrais municipais de imóveis: ",
+          "occurrences": 4
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documento_06.docx",
+      "markdownName": "anexo_III_caderno_documento_06.md",
+      "sourceSha256": "c4a8891a080ac4b89c9f331e223e664df803f8e4cc2385d95e3653564996296e",
+      "markdownSha256": "f0a05cb6a9f2f6061754658eec6b41b422fee56395978c95d51602c37d08dc47",
+      "bytes": {
+        "source": 122394,
+        "markdown": 246994
+      },
+      "counts": {
+        "paragraphs": 800,
+        "headings": 47,
+        "tables": 60,
+        "pipeTables": 25,
+        "htmlTables": 35,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 2
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 10
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documento_10.docx",
+      "markdownName": "anexo_III_caderno_documento_10.md",
+      "sourceSha256": "daf5ce818ba2179c1697816b32f0300ab120b45422e878a9cbe64043524f67ca",
+      "markdownSha256": "cc84c59217431f5bc19a1add439b8e2a02b72989e800866d8daa5b413de99a39",
+      "bytes": {
+        "source": 78501,
+        "markdown": 143803
+      },
+      "counts": {
+        "paragraphs": 490,
+        "headings": 33,
+        "tables": 42,
+        "pipeTables": 11,
+        "htmlTables": 31,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 2
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 9
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documento_11.docx",
+      "markdownName": "anexo_III_caderno_documento_11.md",
+      "sourceSha256": "367c42dea49397fb9faef49482f2553930b6ed14bf0a3ae69ac1227d1897d9f1",
+      "markdownSha256": "f3b48cfd8d8917409caf89d00a1da6572ea8f032c46581e221d962cf377983c3",
+      "bytes": {
+        "source": 22439,
+        "markdown": 29223
+      },
+      "counts": {
+        "paragraphs": 117,
+        "headings": 18,
+        "tables": 6,
+        "pipeTables": 4,
+        "htmlTables": 2,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 2
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 2
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documento_12.docx",
+      "markdownName": "anexo_III_caderno_documento_12.md",
+      "sourceSha256": "2561219d351ca16fd6b3f9e85ce2e9132c5a95eb3297bdffed3a86aa2c6fdc38",
+      "markdownSha256": "2e53d7662ae0b02aec146ac17c1684a1e078c9576056ab920b9d6d41b0db7d2c",
+      "bytes": {
+        "source": 20099,
+        "markdown": 23798
+      },
+      "counts": {
+        "paragraphs": 96,
+        "headings": 16,
+        "tables": 4,
+        "pipeTables": 3,
+        "htmlTables": 1,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 2
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 2
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documento_13.docx",
+      "markdownName": "anexo_III_caderno_documento_13.md",
+      "sourceSha256": "9f4cc1c8e2da9095b809eee26caf02773d273a4b8e5870c5af4e026c0c655292",
+      "markdownSha256": "bd73343f18670183afacda8fae66d3c0a72512e3f729198af2f90e1deadb2464",
+      "bytes": {
+        "source": 32539,
+        "markdown": 51276
+      },
+      "counts": {
+        "paragraphs": 204,
+        "headings": 23,
+        "tables": 10,
+        "pipeTables": 3,
+        "htmlTables": 7,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 2
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 5
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documento_18.docx",
+      "markdownName": "anexo_III_caderno_documento_18.md",
+      "sourceSha256": "ef820d803814d2a3d68a96e3046ac8b6d89dd1115516d6e0c485ac92d74145e1",
+      "markdownSha256": "b1ebf38e108a503ece50afe48e895e74f42be625b5462d2c996fc45537ae7c42",
+      "bytes": {
+        "source": 87117,
+        "markdown": 160049
+      },
+      "counts": {
+        "paragraphs": 547,
+        "headings": 38,
+        "tables": 45,
+        "pipeTables": 14,
+        "htmlTables": 31,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 2
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 11
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documento_21.docx",
+      "markdownName": "anexo_III_caderno_documento_21.md",
+      "sourceSha256": "87468410bb46eb3d1088d6da6752c1502f35d10d27660d2539dd769a3af6d580",
+      "markdownSha256": "c786bc1a54ed12e7e4733fddb8aa542fd81796c7b9a69f7870a232b5975aca29",
+      "bytes": {
+        "source": 29527,
+        "markdown": 43782
+      },
+      "counts": {
+        "paragraphs": 171,
+        "headings": 24,
+        "tables": 7,
+        "pipeTables": 5,
+        "htmlTables": 2,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 2
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 4
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documento_24.docx",
+      "markdownName": "anexo_III_caderno_documento_24.md",
+      "sourceSha256": "b84688784566da8fe230b56ab9c7f3538780ba5f18fb7a783e26aa601f8362fb",
+      "markdownSha256": "1fbe834f8f6039d621f986f866bb13283e648a8bb6e33a7cace810484babf7b1",
+      "bytes": {
+        "source": 110901,
+        "markdown": 237920
+      },
+      "counts": {
+        "paragraphs": 787,
+        "headings": 48,
+        "tables": 53,
+        "pipeTables": 15,
+        "htmlTables": 38,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 2
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 7
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documento_31.docx",
+      "markdownName": "anexo_III_caderno_documento_31.md",
+      "sourceSha256": "6139a82762a42e69af1138a3c28727b7faa535cef394a00c84c4dbd441a965f6",
+      "markdownSha256": "83f8ba3f3f45164ce7920a29bae4d7db9ea31aeb506490999fe89ba5070dbd7c",
+      "bytes": {
+        "source": 94023,
+        "markdown": 192240
+      },
+      "counts": {
+        "paragraphs": 698,
+        "headings": 44,
+        "tables": 41,
+        "pipeTables": 7,
+        "htmlTables": 34,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 2
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 2
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documento_32.docx",
+      "markdownName": "anexo_III_caderno_documento_32.md",
+      "sourceSha256": "9a518efe8ec44912a6748be07a95b43ec177fe3e5ef15ee26871a30033ada8f3",
+      "markdownSha256": "62dd5ee2145dbe77fed0a7f1bdfa888a16070cb7fe9bfcb49eef3524a73301bb",
+      "bytes": {
+        "source": 31463,
+        "markdown": 46306
+      },
+      "counts": {
+        "paragraphs": 180,
+        "headings": 21,
+        "tables": 13,
+        "pipeTables": 6,
+        "htmlTables": 7,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 2
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 7
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documento_36.docx",
+      "markdownName": "anexo_III_caderno_documento_36.md",
+      "sourceSha256": "3138b279549623da8d68977f9550ae21e763eb940c2a52416db7dca4132ac8c4",
+      "markdownSha256": "2422ea442602887ce72b8488c798135db8d497fdd33aaf6cd04813c61513e51d",
+      "bytes": {
+        "source": 83141,
+        "markdown": 172552
+      },
+      "counts": {
+        "paragraphs": 679,
+        "headings": 35,
+        "tables": 28,
+        "pipeTables": 11,
+        "htmlTables": 17,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 2
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 2
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documento_37.docx",
+      "markdownName": "anexo_III_caderno_documento_37.md",
+      "sourceSha256": "b9251784deded326aadaa47b698a45fe7abed91cb1443dbb36b6a25bea1eb2ec",
+      "markdownSha256": "05be2a7458d998a176257491faea89a99bdaa4facc1335504847274a0622141f",
+      "bytes": {
+        "source": 92694,
+        "markdown": 170569
+      },
+      "counts": {
+        "paragraphs": 495,
+        "headings": 21,
+        "tables": 54,
+        "pipeTables": 25,
+        "htmlTables": 29,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 2
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 4
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documento_48.docx",
+      "markdownName": "anexo_III_caderno_documento_48.md",
+      "sourceSha256": "7442ce339119b68b5a6bee130d47b0c7b33c33c6e0c299a4cb5b111a389b6ec4",
+      "markdownSha256": "8cf1d488837627081d7734dbf8d7f9e6074b0bf90f9a8fa072a2fecab8bf08d0",
+      "bytes": {
+        "source": 119264,
+        "markdown": 255671
+      },
+      "counts": {
+        "paragraphs": 960,
+        "headings": 48,
+        "tables": 48,
+        "pipeTables": 17,
+        "htmlTables": 31,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 2
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 2
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documento_49.docx",
+      "markdownName": "anexo_III_caderno_documento_49.md",
+      "sourceSha256": "d4be86545f472f4a3bfcacf2caad62f572862292fedc9d6e625e458641da86f8",
+      "markdownSha256": "b675e9cf8fecab04c11caf099465881fdcd6130a6f9bdf94a727c0582728cf97",
+      "bytes": {
+        "source": 130927,
+        "markdown": 284601
+      },
+      "counts": {
+        "paragraphs": 725,
+        "headings": 44,
+        "tables": 51,
+        "pipeTables": 7,
+        "htmlTables": 44,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 2
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 4
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documento_50.docx",
+      "markdownName": "anexo_III_caderno_documento_50.md",
+      "sourceSha256": "d2c42d82666d1435649b81c8b27f1dc9370986684320ea16cb86460f4b394ae4",
+      "markdownSha256": "2816d5b2277bbfc4414e62d76774e50ac460821d0c50458e64a9e397ae46cc24",
+      "bytes": {
+        "source": 104919,
+        "markdown": 198982
+      },
+      "counts": {
+        "paragraphs": 607,
+        "headings": 45,
+        "tables": 56,
+        "pipeTables": 20,
+        "htmlTables": 36,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 2
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 1
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documento_51.docx",
+      "markdownName": "anexo_III_caderno_documento_51.md",
+      "sourceSha256": "dfe4f8f67217776c442df1560e9453d9a07bc52f7d70a7adc13602731615bce3",
+      "markdownSha256": "35b9a0ec57a04e6925f0f681effd1a6073f2f49d162214db9a6df83da39ed633",
+      "bytes": {
+        "source": 116362,
+        "markdown": 222343
+      },
+      "counts": {
+        "paragraphs": 671,
+        "headings": 45,
+        "tables": 70,
+        "pipeTables": 26,
+        "htmlTables": 44,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 2
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 9
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documento_52.docx",
+      "markdownName": "anexo_III_caderno_documento_52.md",
+      "sourceSha256": "86b3d14c373fcd5656655a510ded83eaf6d076c13d5b1753d4fe0e31dfef8db8",
+      "markdownSha256": "a9fea123b0cb1fb90949abb73d3351b64fac768140da2cd59597e9c341737186",
+      "bytes": {
+        "source": 23648,
+        "markdown": 30972
+      },
+      "counts": {
+        "paragraphs": 130,
+        "headings": 18,
+        "tables": 7,
+        "pipeTables": 4,
+        "htmlTables": 3,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 2
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 2
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documento_53.docx",
+      "markdownName": "anexo_III_caderno_documento_53.md",
+      "sourceSha256": "cc1e9241368fe59227b67e253e5289a83c849c51216fab4b5779e43eb4f62e1b",
+      "markdownSha256": "3644a9eb55d5c5703ab6297cf9f8b343971a31bbc487ce6d371ff096455ddc4f",
+      "bytes": {
+        "source": 23266,
+        "markdown": 31680
+      },
+      "counts": {
+        "paragraphs": 123,
+        "headings": 18,
+        "tables": 5,
+        "pipeTables": 3,
+        "htmlTables": 2,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 2
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 2
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documentos_01_a_05_e_07.docx",
+      "markdownName": "anexo_III_caderno_documentos_01_a_05_e_07.md",
+      "sourceSha256": "af4f178600100504e17dcdc6f5af0cc0667917953763d6b4945b55c514d793c2",
+      "markdownSha256": "b2b10b96224c393d3ff434db86bdbe999479bff21a4e2c4219cad52734998466",
+      "bytes": {
+        "source": 136388,
+        "markdown": 302779
+      },
+      "counts": {
+        "paragraphs": 1032,
+        "headings": 69,
+        "tables": 60,
+        "pipeTables": 13,
+        "htmlTables": 47,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 7
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 7
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documentos_08_e_09.docx",
+      "markdownName": "anexo_III_caderno_documentos_08_e_09.md",
+      "sourceSha256": "a834bc2f5b7dd82bee845ab42b54628b0af9cc058d9e0499b9cc23f0c7fcf1c2",
+      "markdownSha256": "19eefc1d1d4d203d873a1bc331c294f824a1dbf3b46f33fbc3632581a5c8a7cf",
+      "bytes": {
+        "source": 53227,
+        "markdown": 108886
+      },
+      "counts": {
+        "paragraphs": 417,
+        "headings": 32,
+        "tables": 16,
+        "pipeTables": 7,
+        "htmlTables": 9,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 3
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 4
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documentos_14_a_17.docx",
+      "markdownName": "anexo_III_caderno_documentos_14_a_17.md",
+      "sourceSha256": "f01c4cd2fd9121bbe9268b53a11c6801c4f1ed6ec6a9487ace8f32c61cc701ac",
+      "markdownSha256": "ee836f0b524c9e0b823e30fd6a9b625cbe4cb83888a93f0a97d4b620836b10d4",
+      "bytes": {
+        "source": 47562,
+        "markdown": 88988
+      },
+      "counts": {
+        "paragraphs": 324,
+        "headings": 33,
+        "tables": 19,
+        "pipeTables": 12,
+        "htmlTables": 7,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 5
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 6
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documentos_19_e_20.docx",
+      "markdownName": "anexo_III_caderno_documentos_19_e_20.md",
+      "sourceSha256": "1ba78bd2376a579320cb4675d5517b41ab5ce2c28a82df3bcca913690d7edad6",
+      "markdownSha256": "676082738a61cc318746ad95369dd66e327d52843d2907b6e988b4305bc54998",
+      "bytes": {
+        "source": 83833,
+        "markdown": 158523
+      },
+      "counts": {
+        "paragraphs": 560,
+        "headings": 42,
+        "tables": 42,
+        "pipeTables": 13,
+        "htmlTables": 29,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 3
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 11
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documentos_22_e_23.docx",
+      "markdownName": "anexo_III_caderno_documentos_22_e_23.md",
+      "sourceSha256": "ba9e084b885f2370010c58b33367dc65834dc29b2a4ac2d049526b20c9ecf2db",
+      "markdownSha256": "ca14925f8df2d5da1aa85992b2657dfab743a1c6829e754fe78b3e7ca2c4e854",
+      "bytes": {
+        "source": 146887,
+        "markdown": 346051
+      },
+      "counts": {
+        "paragraphs": 1187,
+        "headings": 74,
+        "tables": 58,
+        "pipeTables": 17,
+        "htmlTables": 41,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 3
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 7
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documentos_25_e_26.docx",
+      "markdownName": "anexo_III_caderno_documentos_25_e_26.md",
+      "sourceSha256": "b8705c67c6b78af5ab3377236a289679a5c9238d1534a59aca0c2475b053ea12",
+      "markdownSha256": "6d2870dac9257731604ed818207cb28f1facc4343073262fa0fd4c8f68cfe7e5",
+      "bytes": {
+        "source": 107125,
+        "markdown": 211394
+      },
+      "counts": {
+        "paragraphs": 692,
+        "headings": 44,
+        "tables": 58,
+        "pipeTables": 21,
+        "htmlTables": 37,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 3
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 9
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documentos_27_a_29.docx",
+      "markdownName": "anexo_III_caderno_documentos_27_a_29.md",
+      "sourceSha256": "17b3d05bf75a99bc2d9072dd05e7440f705cb8130142159e4a15b5e7992b64a7",
+      "markdownSha256": "f4599842d2a8cc6b403f3949e3ea7e8f8795c175baef408d5b8d5781dbbb8a6a",
+      "bytes": {
+        "source": 44432,
+        "markdown": 81413
+      },
+      "counts": {
+        "paragraphs": 337,
+        "headings": 30,
+        "tables": 21,
+        "pipeTables": 15,
+        "htmlTables": 6,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 4
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 5
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documentos_30_33_46_e_47.docx",
+      "markdownName": "anexo_III_caderno_documentos_30_33_46_e_47.md",
+      "sourceSha256": "c77082091ad808530f6838220807a5b2e7c5b2c92d1fa5952aa828140d77a323",
+      "markdownSha256": "31c55f214d6ac943f77cbb71260c37ca2c3af465e52dcb6080091d0bd35d3dc1",
+      "bytes": {
+        "source": 82269,
+        "markdown": 157606
+      },
+      "counts": {
+        "paragraphs": 500,
+        "headings": 36,
+        "tables": 45,
+        "pipeTables": 18,
+        "htmlTables": 27,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 5
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 10
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documentos_34_e_35.docx",
+      "markdownName": "anexo_III_caderno_documentos_34_e_35.md",
+      "sourceSha256": "8c67e50ed0bb10b17f014fd08a381eabb5fcbfa90261601224515b0efe268bf9",
+      "markdownSha256": "9bc3fcdd4ae889ac89f3c5cfe895cc52b6375751894c9a46f3a905182cb3e451",
+      "bytes": {
+        "source": 33041,
+        "markdown": 49975
+      },
+      "counts": {
+        "paragraphs": 195,
+        "headings": 24,
+        "tables": 14,
+        "pipeTables": 6,
+        "htmlTables": 8,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 3
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 5
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documentos_38_a_41.docx",
+      "markdownName": "anexo_III_caderno_documentos_38_a_41.md",
+      "sourceSha256": "dc54df1b1d57d1137c0d01d8a5d7810948d818b19fc3553fec2eab7e9f1ee612",
+      "markdownSha256": "9a0cb8fa3c0fda4ec81d875983082ed5621ca64eaf5f081f8d0fd3d776396455",
+      "bytes": {
+        "source": 191993,
+        "markdown": 392925
+      },
+      "counts": {
+        "paragraphs": 1248,
+        "headings": 80,
+        "tables": 121,
+        "pipeTables": 64,
+        "htmlTables": 57,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 5
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 8
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_caderno_documentos_42_a_45.docx",
+      "markdownName": "anexo_III_caderno_documentos_42_a_45.md",
+      "sourceSha256": "c769ed5e94eabbefab71f5b8189c0920e5a3f2284f52e40af8164dc63e3b6b29",
+      "markdownSha256": "b7ac4c92b6bff8289519ed141d9501df1470fb8bf4d778b4bc731123814be84f",
+      "bytes": {
+        "source": 86136,
+        "markdown": 173405
+      },
+      "counts": {
+        "paragraphs": 543,
+        "headings": 36,
+        "tables": 43,
+        "pipeTables": 12,
+        "htmlTables": 31,
+        "links": 0,
+        "images": 0,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "osm-map-guidance",
+          "old": "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing",
+          "new": "https://codaqui.dev/escritores-do-futuro/mapa/",
+          "occurrences": 0
+        },
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 5
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 6
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    },
+    {
+      "documentName": "anexo_III_regras_comuns.docx",
+      "markdownName": "anexo_III_regras_comuns.md",
+      "sourceSha256": "6185c89fc8a975ea66ac480d88213c37b623907f4ebb07c479ad9750c2d359a2",
+      "markdownSha256": "05a2e9fb8c8584878e1df231696ed384e4c600405683ae33ad3fb573b5be669c",
+      "bytes": {
+        "source": 629572,
+        "markdown": 306173
+      },
+      "counts": {
+        "paragraphs": 475,
+        "headings": 22,
+        "tables": 1,
+        "pipeTables": 1,
+        "htmlTables": 0,
+        "links": 1,
+        "images": 3,
+        "questions": 0,
+        "instruments": 0,
+        "pageBreaks": 0
+      },
+      "textComparison": {
+        "unauthorizedDifferences": 0,
+        "divergenceSamples": []
+      },
+      "adaptations": [
+        {
+          "rule": "docx-extension-to-md",
+          "old": "*.docx",
+          "new": "*.md",
+          "occurrences": 58
+        },
+        {
+          "rule": "docx-word-to-markdown",
+          "old": "docx",
+          "new": "Markdown",
+          "occurrences": 25
+        },
+        {
+          "rule": "nova-pagina-secao",
+          "old": "em nova página",
+          "new": "em seção própria, separada por heading e ---",
+          "occurrences": 5
+        },
+        {
+          "rule": "osm-map-guidance",
+          "old": "Mapa georreferenciado de todos os imóveis do Município registrados em cartório, com a matrícula, o uso atual e quem ocupa cada um, atualizado antes de cada ciclo: ",
+          "new": "Mapa público no OpenStreetMap (mapa-base aberto) e, apenas quando publicados oficialmente nesta página, dados cadastrais municipais de imóveis: ",
+          "occurrences": 4
+        },
+        {
+          "rule": "regras-136-formatacao",
+          "old": "Formatação: página A4, fonte Arial, corpo 12, com as margens, o espaçamento, o cabeçalho, os títulos e o rodapé do grupo Modelo dos demais documentos finais do Município, regras [1.6.1] a [1.6.13], páginas numeradas e sem notas de rodapé.",
+          "new": "Formatação: estrutura Markdown, com headings para títulos e seções, listas consistentes e tabelas Markdown, sem exigência de página A4, fonte, corpo, margens, espaçamento, cabeçalho, rodapé, numeração de páginas ou notas de rodapé.",
+          "occurrences": 1
+        },
+        {
+          "rule": "regras-136-tabelas",
+          "old": "As tabelas ficam sempre dentro do arquivo docx, em tabela, em Arial corpo 10, com a página em orientação paisagem quando preciso.",
+          "new": "As tabelas ficam sempre dentro do arquivo docx, em tabela Markdown.",
+          "occurrences": 1
+        },
+        {
+          "rule": "regras-1512-anexo-heading",
+          "old": "Cada anexo começa em nova página, com a palavra ANEXO e o número em algarismos romanos, centralizados, em negrito e corpo 13, e, no parágrafo seguinte, o título do anexo em letras maiúsculas, centralizado, em negrito e corpo 13.",
+          "new": "Cada anexo começa com heading próprio, com a palavra ANEXO e o número em algarismos romanos seguidos do título do anexo em letras maiúsculas.",
+          "occurrences": 1
+        },
+        {
+          "rule": "regras-1512-incisos",
+          "old": "Incisos e alíneas dentro do anexo começam a 1,6 centímetro da margem, sem negrito, com o texto do inciso a 2,6 centímetros.",
+          "new": "Incisos e alíneas dentro do anexo vêm como itens de lista.",
+          "occurrences": 1
+        },
+        {
+          "rule": "regras-1512-numeracao",
+          "old": "O texto do anexo usa espaçamento de 1,5 entre linhas, sem espaço entre parágrafos, e numeração decimal com ponto final, como 1., 1.1., 1.1.1. e 1.1.1.1., com o número em negrito na margem esquerda e o texto a 1,5 centímetro da margem.",
+          "new": "O texto do anexo usa numeração decimal com ponto final, como 1., 1.1., 1.1.1. e 1.1.1.1.",
+          "occurrences": 1
+        },
+        {
+          "rule": "regras-1512-quadros",
+          "old": "Os quadros dos anexos, como o quadro dos resultados esperados das contratações, usam Arial corpo 10.",
+          "new": "Os quadros dos anexos, como o quadro dos resultados esperados das contratações, usam tabela Markdown.",
+          "occurrences": 1
+        },
+        {
+          "rule": "regras-1512-titulos",
+          "old": "Os títulos do primeiro nível vêm em letras maiúsculas e em negrito.",
+          "new": "Os títulos do primeiro nível vêm em letras maiúsculas.",
+          "occurrences": 1
+        },
+        {
+          "rule": "regras-291-passagem-sem-docx",
+          "old": "Se você não puder gerar arquivo de texto, entregue-o em docx, com o mesmo nome; se não puder gerar arquivo nenhum, escreva o texto na resposta",
+          "new": "Se você não puder gerar arquivo nenhum, escreva o texto na resposta",
+          "occurrences": 1
+        }
+      ],
+      "review": {
+        "status": "pending"
+      }
+    }
+  ]
+}

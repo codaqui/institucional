@@ -418,7 +418,9 @@ describe("buildAnexoIModel", () => {
 describe("syncEscritoresFuturo", () => {
   it("edições web substituem My Maps inclusive no relacionamento do hyperlink e a orientação textual (I1)", () => {
     const beforeHashes = new Map(
-      readdirSync(sourceDir).map((name) => [name, sha256(readFileSync(join(sourceDir, name)))]),
+      readdirSync(sourceDir, { withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => [entry.name, sha256(readFileSync(join(sourceDir, entry.name)))]),
     );
     const tempFrontend = makeTempDir("escritores-public-");
     const result = syncEscritoresFuturo({ rootDir, frontendDir: tempFrontend });
