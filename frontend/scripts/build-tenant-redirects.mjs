@@ -48,7 +48,7 @@ export function buildCodaquiRedirectsText() {
     "/blog/archive/2025 /blog 301",
     "/c4p /eventos?recurso=c4p 301",
     "/c4p/ /eventos/?recurso=c4p 301",
-    "/mentoria/sessao/* /mentoria/sessao/index.html 200",
+    "/mentoria/sessao/* /mentoria/sessao/ 200",
   ].join("\n") + "\n";
 }
 
