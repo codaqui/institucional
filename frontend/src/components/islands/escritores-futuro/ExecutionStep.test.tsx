@@ -21,7 +21,7 @@ import {
   type OnboardingState,
 } from "../../../lib/escritores-futuro/onboarding-state";
 import { getKitReadiness, getOpenQuestions } from "../../../lib/escritores-futuro/readiness";
-import { buildAnexoIAnswers } from "../../../lib/escritores-futuro/docx";
+import { buildAnexoIAnswers } from "../../../lib/escritores-futuro/anexo-markdown";
 import type {
   ExecutionData,
   IdeaDraftV1,
@@ -294,7 +294,7 @@ describe("ExecutionStep", () => {
     expect(within(cardFor("q24-colaboracao")).getByRole("textbox")).toHaveValue(answerText);
   });
 
-  it("preserva texto digitado ao desmarcar/remarcar instrumento e mantém DOCX em branco só enquanto desmarcado (I5)", async () => {
+  it("preserva texto digitado ao desmarcar/remarcar instrumento e mantém resposta em branco só enquanto desmarcado (I5)", async () => {
     const onContinueSpy = vi.fn();
     const { draftRef } = renderExecutionStep(
       { actionTags: ["cultura"], participantTags: ["osc"] },

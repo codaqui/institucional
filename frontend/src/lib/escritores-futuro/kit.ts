@@ -1,9 +1,9 @@
-import PizZip from "pizzip";
+import { zipSync } from "fflate";
 
 import model from "../../data/escritores-futuro/anexo-i.generated.json";
 import { selectKitDocuments } from "./catalog";
 import { serializeDraft } from "./draft";
-import { createFilledAnexoI } from "./docx";
+import { createFilledAnexoIMarkdown } from "./anexo-markdown";
 import { buildConceptSummary, buildContinuationGuide } from "./guide";
 import {
   normalizeWgs84Geometry,
@@ -13,14 +13,17 @@ import {
 import type {
   IdeaDraftV1,
   KitDocumentRef,
+  KitManifest,
+  KitManifestFileEntry,
   LocationSource,
 } from "./types";
 
 export const ANEXO_I_TEMPLATE_PUBLIC_PATH =
-  "/escritores-do-futuro/modelos/anexo_I_modelo.docx" as const;
+  "/escritores-do-futuro/modelos/anexo_I_modelo.md" as const;
 
 const FIXED_ZIP_DATE = new Date("2000-01-01T00:00:00.000Z");
 const SOURCE_CRS_WGS84 = "EPSG:4326" as const;
+const ASSET_REF_PATTERN = /^\.\/assets\/[^/]+$/;
 
 const KIND_LABELS: Record<KitDocumentRef["kind"], string> = {
   "anexo-i": "Anexo I",
@@ -36,10 +39,9 @@ const CANONICAL_DOCUMENTS_BY_NAME: ReadonlyMap<string, CanonicalDocument> = new 
 );
 
 export interface KitAssets {
-  template: Uint8Array;
-  documents:
-    | Readonly<Record<string, Uint8Array>>
-    | ReadonlyMap<string, Uint8Array>;
+  templateMarkdown: string;
+  documents: ReadonlyMap<string, Uint8Array>;
+  assets: ReadonlyMap<string, Uint8Array>;
 }
 
 export interface KitAssetResponseLike {
@@ -75,30 +77,6 @@ export interface LocationGeoJsonFeatureCollection {
   sourceCrs: typeof SOURCE_CRS_WGS84;
   sourceUpdatedAt: string | null;
   updatedAt: string | null;
-}
-
-export interface KitManifestFileEntry {
-  path: string;
-  name: string;
-  role: string;
-  kind: string;
-  sha256: string;
-  bytes: number;
-  sourceSha256?: string;
-  publicPath?: string;
-  required?: boolean;
-}
-
-export interface KitManifest {
-  schemaVersion: IdeaDraftV1["schemaVersion"];
-  manifestVersion: 1;
-  proposalId: string;
-  sourceVersion: string;
-  sourceSha256: string;
-  hashAlgorithm: "SHA-256";
-  hashScope: string;
-  sequence: string[];
-  files: KitManifestFileEntry[];
 }
 
 export class KitAssetLoadError extends Error {
@@ -139,6 +117,15 @@ async function fetchStaticBytes(
   return bytes;
 }
 
+function assetKeyFromRef(ref: string): string {
+  return ref.replace(/^\.\//, "");
+}
+
+function assetPublicPathFor(documentPublicPath: string, ref: string): string {
+  const base = documentPublicPath.slice(0, documentPublicPath.lastIndexOf("/") + 1);
+  return new URL(ref, `https://static.local${base}`).pathname;
+}
+
 export async function loadKitAssets(
   documents: readonly KitDocumentRef[],
   fetcher?: KitAssetFetcher,
@@ -165,11 +152,12 @@ export async function loadKitAssets(
     uniqueCanonical.push(canonical);
   }
 
-  const template = await fetchStaticBytes(
+  const templateBytes = await fetchStaticBytes(
     ANEXO_I_TEMPLATE_PUBLIC_PATH,
     effectiveFetcher,
     "Não foi possível carregar o modelo público do Anexo I.",
   );
+  const templateMarkdown = new TextDecoder().decode(templateBytes);
 
   const loadedDocuments = await Promise.all(
     uniqueCanonical.map(async (canonical) => ({
@@ -182,22 +170,41 @@ export async function loadKitAssets(
     })),
   );
 
-  const documentBytes: Record<string, Uint8Array> = {};
+  const documentBytes = new Map<string, Uint8Array>();
   for (const item of loadedDocuments) {
-    documentBytes[item.name] = item.bytes;
+    documentBytes.set(item.name, item.bytes);
   }
 
-  return { template, documents: documentBytes };
-}
+  const assetRefs = new Map<string, { key: string; publicPath: string }>();
+  for (const canonical of uniqueCanonical) {
+    for (const ref of canonical.assetPaths ?? []) {
+      if (!ASSET_REF_PATTERN.test(ref)) continue;
+      const key = assetKeyFromRef(ref);
+      if (assetRefs.has(key)) continue;
+      assetRefs.set(key, {
+        key,
+        publicPath: assetPublicPathFor(canonical.publicPath, ref),
+      });
+    }
+  }
 
-function isMapLike(
-  value: KitAssets["documents"],
-): value is ReadonlyMap<string, Uint8Array> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as ReadonlyMap<string, Uint8Array>).get === "function"
+  const loadedAssets = await Promise.all(
+    [...assetRefs.values()].map(async (asset) => ({
+      key: asset.key,
+      bytes: await fetchStaticBytes(
+        asset.publicPath,
+        effectiveFetcher,
+        "Não foi possível carregar uma das imagens públicas referenciadas pelos anexos do manifesto.",
+      ),
+    })),
   );
+
+  const assetBytes = new Map<string, Uint8Array>();
+  for (const item of loadedAssets) {
+    assetBytes.set(item.key, item.bytes);
+  }
+
+  return { templateMarkdown, documents: documentBytes, assets: assetBytes };
 }
 
 function lookupDocumentBytes(
@@ -208,18 +215,8 @@ function lookupDocumentBytes(
   const keys = [document.name, document.publicPath].filter(
     (key): key is string => typeof key === "string" && key.length > 0,
   );
-
-  if (isMapLike(collection)) {
-    for (const key of keys) {
-      const found = collection.get(key);
-      if (found instanceof Uint8Array && found.byteLength > 0) return found;
-    }
-    return undefined;
-  }
-
   for (const key of keys) {
-    if (!Object.prototype.hasOwnProperty.call(collection, key)) continue;
-    const found = collection[key];
+    const found = collection.get(key);
     if (found instanceof Uint8Array && found.byteLength > 0) return found;
   }
   return undefined;
@@ -324,13 +321,12 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
 
 function documentRole(document: KitDocumentRef): string {
   if (document.kind === "anexo-ii") {
-    return "Anexo II em edição web: anexar na primeira conversa junto com anexo_I_preenchido.docx, sem comando";
+    return "Anexo II em edição web: anexar na primeira conversa junto com anexo_I_preenchido.md, sem comando";
   }
   if (document.kind === "regras-comuns") {
     return "Regras comuns do Anexo III: anexar nas conversas de montagem (Iniciar e Continuar), nunca na Etapa 1";
   }
-  // Transição Markdown: os nomes do catálogo usam .md; .docx é o fallback antigo.
-  const cadernoBase = document.name.replace(/\.(docx|md)$/, "");
+  const cadernoBase = document.name.replace(/\.md$/, "");
   if (cadernoBase === "anexo_III_caderno_documentos_01_a_05_e_07") {
     return "Caderno obrigatório dos Documentos 1 a 5 e 7: anexar com Iniciar na abertura do Anexo III";
   }
@@ -344,7 +340,11 @@ export async function buildKit(
   draft: IdeaDraftV1,
   assets: KitAssets,
 ): Promise<Uint8Array> {
-  if (!assets || !(assets.template instanceof Uint8Array) || assets.template.byteLength === 0) {
+  if (
+    !assets ||
+    typeof assets.templateMarkdown !== "string" ||
+    assets.templateMarkdown.length === 0
+  ) {
     throw new Error("Modelo do Anexo I ausente nos arquivos locais carregados do kit.");
   }
 
@@ -361,9 +361,28 @@ export async function buildKit(
     resolvedAnnexBytes.set(document.name, bytes);
   }
 
+  const resolvedAssetBytes = new Map<string, Uint8Array>();
+  for (const document of documents) {
+    const canonical = CANONICAL_DOCUMENTS_BY_NAME.get(document.name);
+    for (const ref of canonical?.assetPaths ?? []) {
+      if (!ASSET_REF_PATTERN.test(ref)) continue;
+      const key = assetKeyFromRef(ref);
+      if (resolvedAssetBytes.has(key)) continue;
+      const bytes = assets.assets?.get(key);
+      if (!bytes || bytes.byteLength === 0) {
+        throw new Error(
+          `Imagem ausente nos arquivos locais carregados do kit: ${key}`,
+        );
+      }
+      resolvedAssetBytes.set(key, bytes);
+    }
+  }
+
   const encoder = new TextEncoder();
   const locationGeoJson = buildLocationGeoJson(draft);
-  const filledAnexoI = createFilledAnexoI(assets.template, draft);
+  const filledAnexoI = encoder.encode(
+    createFilledAnexoIMarkdown(assets.templateMarkdown, draft),
+  );
 
   const canonicalDraft: IdeaDraftV1 = {
     ...draft,
@@ -382,21 +401,19 @@ export async function buildKit(
 
   const anexoIIName =
     documents.find((doc) => doc.kind === "anexo-ii")?.name ??
-    "03_anexo_II_procedimentos_e_exigencias_legais.docx";
+    "03_anexo_II_procedimentos_e_exigencias_legais.md";
   const regrasComunsName =
     documents.find((doc) => doc.kind === "regras-comuns")?.name ??
-    "anexo_III_regras_comuns.docx";
+    "anexo_III_regras_comuns.md";
   const cadernoObrigatorioName =
-    documents.find(
-      // Transição Markdown: o catálogo publica .md; o .docx é o fallback antigo.
-      (doc) => /^anexo_III_caderno_documentos_01_a_05_e_07\.(docx|md)$/.test(doc.name),
-    )?.name ?? "anexo_III_caderno_documentos_01_a_05_e_07.md";
+    documents.find((doc) => doc.name === "anexo_III_caderno_documentos_01_a_05_e_07.md")
+      ?.name ?? "anexo_III_caderno_documentos_01_a_05_e_07.md";
 
   const sequence = [
     "Leitura humana e conferência: leia LEIA-PRIMEIRO.md (não anexar) e conceituacao.md (consulta que não substitui o Anexo I); confira manifest.json, local.geojson e guarde ideia.json para backup/retomada.",
-    `1. Primeira conversa (Anexo II): anexe somente anexo_I_preenchido.docx e anexos/${anexoIIName}, sem Anexo III, sem LEIA-PRIMEIRO.md e sem comando escrito; entrega única do Anexo II completo e do relatório do preenchimento (se a plataforma interromper antes do fim, escreva Continuar na mesma conversa).`,
-    "2. Revisão humana obrigatória: confira todas as respostas do Anexo II, Dados assumidos, Pontos de atenção e Decisões pendentes no relatório do preenchimento e corrija o DOCX do Anexo II antes de qualquer montagem.",
-    `3. Início do Anexo III (nova conversa): anexe anexo_I_preenchido.docx, o Anexo II revisado, anexos/${regrasComunsName} e anexos/${cadernoObrigatorioName}, e digite exatamente Iniciar (exige janela de contexto de pelo menos um milhão de tokens, leitura integral, fontes oficiais e geração de DOCX/ZIP).`,
+    `1. Primeira conversa (Anexo II): anexe somente anexo_I_preenchido.md e anexos/${anexoIIName}, sem Anexo III, sem LEIA-PRIMEIRO.md e sem comando escrito; entrega única do Anexo II completo e do relatório do preenchimento (se a plataforma interromper antes do fim, escreva Continuar na mesma conversa).`,
+    "2. Revisão humana obrigatória: confira todas as respostas do Anexo II, Dados assumidos, Pontos de atenção e Decisões pendentes no relatório do preenchimento e corrija o Markdown do Anexo II antes de qualquer montagem.",
+    `3. Início do Anexo III (nova conversa): anexe anexo_I_preenchido.md, o Anexo II revisado, anexos/${regrasComunsName} e anexos/${cadernoObrigatorioName}, e digite exatamente Iniciar (exige janela de contexto de pelo menos um milhão de tokens, leitura integral, fontes oficiais e geração de Markdown/ZIP).`,
     "4. Primeira conversa do Anexo III: revise opcionalmente projeto de lei e decreto anexando as correções com Continuar ou digite apenas Continuar para os Documentos seguintes do caderno obrigatório; guarde os ZIPs e o arquivo_de_passagem_01.txt entregue pela IA.",
     `5. Próximos conjuntos (uma nova conversa por conjunto/Documento): anexe Anexo I, Anexo II revisado, anexos/${regrasComunsName}, o arquivo de passagem mais recente e o caderno indicado na primeira linha (em anexos/), e digite Continuar.`,
     "6. Retomada e passagem: os arquivos arquivo_de_passagem_01.txt, arquivo_de_passagem_02.txt e seguintes (arquivo_de_passagem_XX.txt) são gerados pela LLM, ficam fora dos ZIPs e seguem primeira linha e dez seções das regras comuns; não há passagem inicial JSON no pacote.",
@@ -424,7 +441,7 @@ export async function buildKit(
       role: "Fonte estruturada completa do rascunho IdeaDraftV1 com files canônicos, para backup e interoperabilidade",
     },
     {
-      name: "anexo_I_preenchido.docx",
+      name: "anexo_I_preenchido.md",
       bytes: filledAnexoI,
       role: "Anexo I preenchido na ordem oficial, com instruções incorporadas para a LLM e perguntas 993–999 em branco",
       sourceSha256: model.sourceSha256,
@@ -465,9 +482,20 @@ export async function buildKit(
     });
   }
 
+  for (const [key, bytes] of resolvedAssetBytes) {
+    manifestFiles.push({
+      path: `anexos/${key}`,
+      name: key,
+      role: "Imagem referenciada pelos anexos em Markdown (caminho relativo ./assets/ preservado)",
+      kind: "asset",
+      sha256: await sha256Hex(bytes),
+      bytes: bytes.byteLength,
+    });
+  }
+
   const manifest: KitManifest = {
     schemaVersion: canonicalDraft.schemaVersion,
-    manifestVersion: 1,
+    manifestVersion: 2,
     proposalId: canonicalDraft.proposalId,
     sourceVersion: canonicalDraft.sourceVersion,
     sourceSha256: model.sourceSha256,
@@ -480,34 +508,21 @@ export async function buildKit(
 
   const manifestBytes = encoder.encode(JSON.stringify(manifest, null, 2));
 
-  const zip = new PizZip();
+  const zipEntries: Record<string, [Uint8Array, { mtime: Date }]> = {};
+  const putEntry = (name: string, bytes: Uint8Array) => {
+    zipEntries[name] = [bytes, { mtime: FIXED_ZIP_DATE }];
+  };
 
   for (const entry of rootGeneratedEntries) {
-    zip.file(entry.name, entry.bytes, {
-      date: FIXED_ZIP_DATE,
-      createFolders: false,
-      compression: "DEFLATE",
-    });
+    putEntry(entry.name, entry.bytes);
   }
-
-  zip.file("manifest.json", manifestBytes, {
-    date: FIXED_ZIP_DATE,
-    createFolders: false,
-    compression: "DEFLATE",
-  });
-
+  putEntry("manifest.json", manifestBytes);
   for (const document of documents) {
-    const path = `anexos/${document.name}`;
-    zip.file(path, resolvedAnnexBytes.get(document.name)!, {
-      date: FIXED_ZIP_DATE,
-      createFolders: false,
-      compression: "DEFLATE",
-    });
+    putEntry(`anexos/${document.name}`, resolvedAnnexBytes.get(document.name)!);
+  }
+  for (const [key, bytes] of resolvedAssetBytes) {
+    putEntry(`anexos/${key}`, bytes);
   }
 
-  return zip.generate({
-    type: "uint8array",
-    compression: "DEFLATE",
-    platform: "DOS",
-  });
+  return zipSync(zipEntries, { level: 6 });
 }

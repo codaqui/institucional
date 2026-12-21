@@ -17,7 +17,7 @@ export const KIT_SUMMARY_HEADING_ID = "onboarding-kit-heading";
 
 const FIXED_KIT_FORMATS = [
   { title: "Conceituação da ideia", format: "Markdown e JSON" },
-  { title: "Anexo I preenchido", format: "DOCX editável" },
+  { title: "Anexo I preenchido", format: "Markdown editável" },
   { title: "Local da proposta", format: "GeoJSON e dados municipais" },
   { title: "Guia para a IA", format: "Instruções jurídicas neutras" },
 ] as const;

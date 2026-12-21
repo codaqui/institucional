@@ -172,7 +172,7 @@ describe("OnboardingShell", () => {
     renderWithMui(<OnboardingShell {...props}><h2>Conteúdo atual</h2></OnboardingShell>);
     expect(screen.getByRole("navigation", { name: /capítulos/i })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Conteúdo atual" })).toBeTruthy();
-    expect(screen.getByText(/DOCX editável/i)).toBeTruthy();
+    expect(screen.getByText(/Markdown editável/i)).toBeTruthy();
 
     const nav = screen.getByRole("navigation", { name: /capítulos/i });
     const currentItem = within(nav).getByRole("listitem", { current: "step" });

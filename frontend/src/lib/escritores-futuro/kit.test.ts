@@ -2,8 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { XMLValidator } from "fast-xml-parser";
-import PizZip from "pizzip";
+import { unzipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import model from "../../data/escritores-futuro/anexo-i.generated.json";
@@ -18,7 +17,7 @@ import type {
 } from "./types";
 import { selectKitDocuments } from "./catalog";
 import { getKitReadiness, getOpenQuestions } from "./readiness";
-import { createFilledAnexoI } from "./docx";
+import { buildAnexoIAnswers, createFilledAnexoIMarkdown } from "./anexo-markdown";
 import { buildConceptSummary, buildContinuationGuide } from "./guide";
 import {
   ANEXO_I_TEMPLATE_PUBLIC_PATH,
@@ -31,7 +30,7 @@ import type { KitAssets, KitAssetFetcher } from "./kit";
 import { downloadBlob } from "./download";
 
 const TEMPLATE_PATH = fileURLToPath(
-  new URL("../../../public/escritores-do-futuro/modelos/anexo_I_modelo.docx", import.meta.url),
+  new URL("../../../public/escritores-do-futuro/modelos/anexo_I_modelo.md", import.meta.url),
 );
 const PUBLIC_ROOT = fileURLToPath(new URL("../../../public", import.meta.url));
 
@@ -39,7 +38,7 @@ const ROOT_FILES = [
   "LEIA-PRIMEIRO.md",
   "conceituacao.md",
   "ideia.json",
-  "anexo_I_preenchido.docx",
+  "anexo_I_preenchido.md",
   "local.geojson",
   "manifest.json",
 ] as const;
@@ -57,7 +56,9 @@ const PASSAGE_SECTION_TITLES = [
   "X. TEXTO DO DECRETO",
 ] as const;
 
-const templateBytes = new Uint8Array(readFileSync(TEMPLATE_PATH));
+const PLACEHOLDER_LINE = /^\[\[q(\d+)\]\]$/;
+
+const templateText = readFileSync(TEMPLATE_PATH, "utf8");
 
 let cachedRealAssets: KitAssets | null = null;
 
@@ -65,64 +66,103 @@ function diskBytesForPublicPath(publicPath: string): Uint8Array {
   return new Uint8Array(readFileSync(`${PUBLIC_ROOT}${publicPath}`));
 }
 
+function assetKeyFromRef(ref: string): string {
+  return ref.replace(/^\.\//, "");
+}
+
 function createRealAssets(keyBy: "name" | "publicPath" = "name"): KitAssets {
   if (keyBy === "name" && cachedRealAssets) return cachedRealAssets;
-  const documents: Record<string, Uint8Array> = {};
+  const documents = new Map<string, Uint8Array>();
   for (const doc of model.documents) {
-    documents[keyBy === "name" ? doc.name : doc.publicPath] = diskBytesForPublicPath(doc.publicPath);
+    documents.set(
+      keyBy === "name" ? doc.name : doc.publicPath,
+      diskBytesForPublicPath(doc.publicPath),
+    );
   }
-  const assets: KitAssets = { template: templateBytes, documents };
-  if (keyBy === "name") cachedRealAssets = assets;
-  return assets;
+  const assets = new Map<string, Uint8Array>();
+  for (const doc of model.documents) {
+    for (const ref of doc.assetPaths ?? []) {
+      const key = assetKeyFromRef(ref);
+      if (!assets.has(key)) {
+        assets.set(key, diskBytesForPublicPath(`/escritores-do-futuro/anexos/${key}`));
+      }
+    }
+  }
+  const loaded: KitAssets = { templateMarkdown: templateText, documents, assets };
+  if (keyBy === "name") cachedRealAssets = loaded;
+  return loaded;
 }
 
 function sha256Hex(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-function readDocumentXml(docx: Uint8Array): string {
-  const zip = new PizZip(docx);
-  const entry = zip.file("word/document.xml");
-  if (!entry) throw new Error("word/document.xml ausente no DOCX");
-  return entry.asText();
-}
-
-function readAllText(xml: string): string {
-  return xml
-    .replace(/<w:tab\b[^>]*\/>/g, "\t")
-    .replace(/<w:(br|cr)\b[^>]*\/>/g, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, "&");
-}
-
-function paragraphTexts(xml: string): string[] {
-  const result: string[] = [];
-  const regex = /<w:p\b[^>]*\/>|<w:p\b[^>]*>([\s\S]*?)<\/w:p>/g;
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(xml)) !== null) {
-    result.push(readAllText(match[1] ?? ""));
-  }
-  return result;
+function files(kit: Uint8Array): string[] {
+  return Object.keys(unzipSync(kit));
 }
 
 function getZipEntry(zipBytes: Uint8Array, entryPath: string): Uint8Array {
-  const entry = new PizZip(zipBytes).file(entryPath);
+  const entry = unzipSync(zipBytes)[entryPath];
   if (!entry) throw new Error(`Entrada ausente no ZIP: ${entryPath}`);
-  return entry.asUint8Array();
+  return entry;
 }
 
 function readZipText(zipBytes: Uint8Array, entryPath: string): string {
-  const entry = new PizZip(zipBytes).file(entryPath);
-  if (!entry) throw new Error(`Entrada ausente no ZIP: ${entryPath}`);
-  return entry.asText();
+  return new TextDecoder().decode(getZipEntry(zipBytes, entryPath));
 }
 
 function hasZipFile(zipBytes: Uint8Array, entryPath: string): boolean {
-  return new PizZip(zipBytes).file(entryPath) !== null;
+  return unzipSync(zipBytes)[entryPath] !== undefined;
+}
+
+function readGuide(kit: Uint8Array): string {
+  return readZipText(kit, "LEIA-PRIMEIRO.md");
+}
+
+function allManifestAssetPathsExist(kit: Uint8Array): boolean {
+  const manifest = JSON.parse(readZipText(kit, "manifest.json")) as KitManifestView;
+  const entries = unzipSync(kit);
+  return manifest.files
+    .filter((entry) => entry.kind === "asset")
+    .every((entry) => entries[entry.path] !== undefined);
+}
+
+function escapeCitizenPlaceholderLines(answer: string): string {
+  return answer
+    .split("\n")
+    .map((line) =>
+      PLACEHOLDER_LINE.test(line.trim()) ? line.replace("[[", "\\[\\[") : line,
+    )
+    .join("\n");
+}
+
+function reconstructExpected(template: string, draft: IdeaDraftV1): string {
+  const answers = buildAnexoIAnswers(draft);
+  return template
+    .split("\n")
+    .map((line) => {
+      const match = line.trim().match(PLACEHOLDER_LINE);
+      if (!match) return line;
+      const key = `q${match[1]}`;
+      if (Number(match[1]) < 1 || Number(match[1]) > 105 || !(key in answers)) return line;
+      return escapeCitizenPlaceholderLines(answers[key] ?? "");
+    })
+    .join("\n");
+}
+
+function answerAfterQuestion(markdown: string, question: number): string {
+  const lines = markdown.split("\n");
+  const heading = `**Pergunta ${question}.`;
+  const index = lines.findIndex((line) => line.startsWith(heading));
+  if (index < 0) throw new Error(`Pergunta não encontrada: ${question}`);
+  for (let i = index + 1; i < lines.length; i += 1) {
+    if (lines[i].trim() !== "") return lines[i];
+  }
+  return "";
+}
+
+function filledAnexoIMarkdown(kit: Uint8Array): string {
+  return readZipText(kit, "anexo_I_preenchido.md");
 }
 
 function extractSection(markdown: string, startHeading: string, endHeading?: string): string {
@@ -144,14 +184,18 @@ function containsKeyDeep(value: unknown, targetKey: string): boolean {
 
 interface KitManifestFileView {
   path: string;
+  name: string;
+  kind: string;
   role: string;
   sha256: string;
   bytes: number;
   sourceSha256?: string;
+  publicPath?: string;
 }
 
 interface KitManifestView {
   schemaVersion: string;
+  manifestVersion?: number;
   sourceSha256?: string;
   sourceVersion?: string;
   sequence: unknown;
@@ -167,43 +211,62 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("createFilledAnexoI", () => {
-  it("preserva Unicode, quebras e XML sem apagar instruções ou perguntas de protocolo", () => {
+describe("createFilledAnexoIMarkdown", () => {
+  it("preserva linhas externas às respostas e trata markup como texto", () => {
+    const draft = createKitReadyDraft({
+      concept: {
+        ...createKitReadyDraft().concept,
+        q73: [
+          "Trecho com markup do cidadão:",
+          "",
+          "```txt",
+          "const exemplo = true;",
+          "```",
+          "",
+          "---",
+          "<script>alert('x')</script> & <bairro> 😀",
+          "crase `inline` e fim.",
+        ].join("\n"),
+      },
+    });
+    const output = createFilledAnexoIMarkdown(templateText, draft);
+    expect(output).toContain("**9.** Siga o passo a passo");
+    expect(output).toBe(reconstructExpected(templateText, draft));
+    expect(output).toContain(draft.concept.q73);
+    expect(output).not.toContain("[[q");
+  });
+
+  it("mantém [[qN]] digitado pelo cidadão como texto sem expandi-lo", () => {
+    const draft = createKitReadyDraft({
+      concept: {
+        ...createKitReadyDraft().concept,
+        q74: "Antes do marcador.\n[[q5]]\nDepois do marcador.",
+      },
+    });
+    const output = createFilledAnexoIMarkdown(templateText, draft);
+    const lines = output.split("\n");
+    expect(lines).toContain("\\[\\[q5]]");
+    expect(lines).not.toContain("[[q5]]");
+    expect(output).toContain("Antes do marcador.\n\\[\\[q5]]\nDepois do marcador.");
+    expect(output).not.toMatch(/^\[\[q\d+\]\]$/m);
+  });
+
+  it("preserva Unicode, quebras de linha e conteúdo semelhante a markup como texto", () => {
     const draft = createKitReadyDraft();
+    draft.concept.q72 = 'Literatura & cultura <bairro> "aspas" 😀\nLinha dois';
     draft.concept.q73 = "Leitura & cultura <bairro>\nLinha 2 😀";
-    const docx = createFilledAnexoI(templateBytes, draft);
-    const xml = readDocumentXml(docx);
-    expect(readAllText(xml)).toContain("Leitura & cultura <bairro>\nLinha 2 😀");
-    expect(readAllText(xml)).toContain("Instruções para uma ferramenta");
-    expect(readAllText(xml)).toContain("Pergunta 999.");
-    expect(readAllText(xml)).not.toContain("[[q");
+    const output = createFilledAnexoIMarkdown(templateText, draft);
+    expect(output).toBe(reconstructExpected(templateText, draft));
+    expect(output).toContain(draft.concept.q72);
+    expect(output).toContain(draft.concept.q73);
+    expect(output).toContain("Instruções para uma ferramenta");
+    expect(output).toContain("Pergunta 999.");
+    expect(output).toContain("https://codaqui.dev/escritores-do-futuro/mapa/");
+    expect(output).not.toMatch(/google\.com\/maps|mymaps\.google/i);
+    expect(output).not.toContain("[[q");
   });
 
-  it("produz XML válido, escapa HTML como texto, mantém link OSM e é determinístico entre segundos", async () => {
-    const draft = createKitReadyDraft();
-    const payload = '<script>alert("x")</script><b>negrito</b> "aspas" & \'apos\' 😀\nLinha dois';
-    draft.concept.q72 = payload;
-    const first = createFilledAnexoI(templateBytes, draft);
-    await new Promise((resolve) => setTimeout(resolve, 1050));
-    const second = createFilledAnexoI(templateBytes, draft);
-    const xml = readDocumentXml(first);
-
-    expect(XMLValidator.validate(xml)).toBe(true);
-    expect(xml).not.toContain("<script>");
-    expect(xml).not.toContain("<b>negrito</b>");
-    expect(xml).toContain("&lt;b&gt;negrito&lt;/b&gt;");
-    expect(paragraphTexts(xml)).toContain(payload);
-    expect(readAllText(xml)).toContain("https://codaqui.dev/escritores-do-futuro/mapa/");
-    expect(readAllText(xml)).not.toMatch(/google\.com\/maps|mymaps\.google/i);
-    expect(sha256Hex(first)).toBe(sha256Hex(second));
-
-    const kitFirst = await buildKit(draft, createRealAssets());
-    await new Promise((resolve) => setTimeout(resolve, 1050));
-    const kitSecond = await buildKit(draft, createRealAssets());
-    expect(sha256Hex(kitFirst)).toBe(sha256Hex(kitSecond));
-  });
-
-  it("insere todas as respostas aplicáveis em q1–q105 nos espaços oficiais e preserva parágrafos não-resposta", () => {
+  it("insere todas as respostas aplicáveis em q1–q105 nos espaços oficiais e preserva as demais linhas", () => {
     const base = createKitReadyDraft();
     const concept = { ...base.concept } as ConceptData;
     for (let n = 72; n <= 79; n += 1) {
@@ -238,56 +301,72 @@ describe("createFilledAnexoI", () => {
       },
     };
 
-    const rendered = createFilledAnexoI(templateBytes, draft);
-    const xml = readDocumentXml(rendered);
-    expect(XMLValidator.validate(xml)).toBe(true);
+    const output = createFilledAnexoIMarkdown(templateText, draft);
+    expect(output).toBe(reconstructExpected(templateText, draft));
 
-    const templateParagraphs = paragraphTexts(readDocumentXml(templateBytes));
-    const renderedParagraphs = paragraphTexts(xml);
-    expect(renderedParagraphs).toHaveLength(templateParagraphs.length);
+    const templatePlaceholders = templateText.split("\n").filter((line) => PLACEHOLDER_LINE.test(line.trim()));
+    expect(templatePlaceholders).toHaveLength(105);
+    expect(output).not.toContain("[[q");
 
     const selectedQuestions = new Set([1, 24]);
-
-    let tagCount = 0;
-    for (let index = 0; index < templateParagraphs.length; index += 1) {
-      const tagMatch = templateParagraphs[index].match(/^\[\[q(\d+)\]\]$/);
-      if (!tagMatch) {
-        expect(renderedParagraphs[index]).toBe(templateParagraphs[index]);
-        continue;
-      }
-      tagCount += 1;
-      const n = Number(tagMatch[1]);
-      let expected = "";
+    for (let n = 1; n <= 105; n += 1) {
+      const firstLine = answerAfterQuestion(output, n);
+      let expected: string | null = null;
       if (n >= 72 && n <= 79) {
-        expected = concept[`q${n}` as keyof ConceptData];
-      } else if (n >= 80 && n <= 105) {
-        expected = communication[`q${n}` as keyof CommunicationData];
+        expected = `Conceito marcador ${n} & <lugar>`;
+      } else if (n >= 80 && n <= 99) {
+        expected = `Divulgação marcador ${n} <p> & texto`;
+      } else if (n === 100) {
+        expected = "Jornada opcional 100 preenchida";
+      } else if (n === 101) {
+        expected = "Jornada opcional 101 preenchida";
       } else if (n === 71) {
         expected = "Regra comum opcional respondida na pergunta 71";
       } else if (selectedQuestions.has(n)) {
-        expected = draft.execution.answers[String(n)];
+        expected =
+          n === 1
+            ? "Atividade escolhida da pergunta 1 & <detalhe>"
+            : base.execution.answers["24"];
       }
-      expect(renderedParagraphs[index]).toBe(expected);
-      expect(renderedParagraphs[index - 1]).toBe(templateParagraphs[index - 1]);
+      if (expected === null) {
+        expect(firstLine).toMatch(/^_{5,}$/);
+      } else {
+        expect(firstLine).toBe(expected);
+      }
     }
-    expect(tagCount).toBe(105);
 
-    const allText = readAllText(xml);
-    expect(allText).not.toContain(unselectedMarker);
-    expect(allText).not.toContain(contactMarker);
-    expect(allText).not.toContain("OBRA NAO DEVE SAIR COM hasWorks FALSO");
-    expect(allText).not.toContain("[[q");
-    expect(allText).toContain("Pergunta 999.");
+    expect(output).not.toContain(unselectedMarker);
+    expect(output).not.toContain(contactMarker);
+    expect(output).not.toContain("OBRA NAO DEVE SAIR COM hasWorks FALSO");
+    expect(output).toContain("Pergunta 999.");
+    expect(Object.keys(model.questions)).toHaveLength(999);
 
     for (let n = 993; n <= 999; n += 1) {
-      const headingIndex = renderedParagraphs.findIndex((p) => p.startsWith(`Pergunta ${n}.`));
-      expect(headingIndex).toBeGreaterThanOrEqual(0);
-      expect(renderedParagraphs[headingIndex + 1]).toMatch(/^_{5,}$/);
+      expect(answerAfterQuestion(output, n)).toMatch(/^_{5,}$/);
     }
-    expect(Object.keys(model.questions)).toHaveLength(999);
   });
 
-  it("preenche q30–53 somente quando hasWorks === true e usa string vazia para não respondidas", () => {
+  it("é determinístico entre segundos e independente de markup do cidadão", async () => {
+    const draft = createKitReadyDraft({
+      concept: {
+        ...createKitReadyDraft().concept,
+        q72: 'Nome <b> & "aspas" 😀\nsegunda linha',
+      },
+    });
+    const first = createFilledAnexoIMarkdown(templateText, draft);
+    await new Promise((resolve) => setTimeout(resolve, 1050));
+    const second = createFilledAnexoIMarkdown(templateText, draft);
+    expect(sha256Hex(new TextEncoder().encode(first))).toBe(
+      sha256Hex(new TextEncoder().encode(second)),
+    );
+
+    const kitFirst = await buildKit(draft, createRealAssets());
+    await new Promise((resolve) => setTimeout(resolve, 1050));
+    const kitSecond = await buildKit(draft, createRealAssets());
+    expect(sha256Hex(kitFirst)).toBe(sha256Hex(kitSecond));
+  });
+
+  it("preenche q30–53 somente quando hasWorks === true e usa linha em branco para não respondidas", () => {
     const answers: Record<string, string> = { "30": "Reforma da praça coberta", "53": "Manutenção mensal" };
     const withWorks = createKitReadyDraft({
       execution: {
@@ -296,13 +375,14 @@ describe("createFilledAnexoI", () => {
         answers: { ...createKitReadyDraft().execution.answers, ...answers },
       },
     });
-    const xmlWithWorks = readDocumentXml(createFilledAnexoI(templateBytes, withWorks));
-    const parasWithWorks = paragraphTexts(xmlWithWorks);
-
+    const outputWithWorks = createFilledAnexoIMarkdown(templateText, withWorks);
     for (let n = 30; n <= 53; n += 1) {
-      const headingIndex = parasWithWorks.findIndex((p) => p.startsWith(`Pergunta ${n}.`));
-      expect(headingIndex).toBeGreaterThanOrEqual(0);
-      expect(parasWithWorks[headingIndex + 1]).toBe(answers[String(n)] ?? "");
+      const expected = answers[String(n)];
+      if (expected) {
+        expect(answerAfterQuestion(outputWithWorks, n)).toBe(expected);
+      } else {
+        expect(answerAfterQuestion(outputWithWorks, n)).toMatch(/^_{5,}$/);
+      }
     }
 
     const withoutWorks = createKitReadyDraft({
@@ -312,10 +392,9 @@ describe("createFilledAnexoI", () => {
         answers: { ...createKitReadyDraft().execution.answers, ...answers },
       },
     });
-    const parasWithoutWorks = paragraphTexts(readDocumentXml(createFilledAnexoI(templateBytes, withoutWorks)));
+    const outputWithoutWorks = createFilledAnexoIMarkdown(templateText, withoutWorks);
     for (let n = 30; n <= 53; n += 1) {
-      const headingIndex = parasWithoutWorks.findIndex((p) => p.startsWith(`Pergunta ${n}.`));
-      expect(parasWithoutWorks[headingIndex + 1]).toBe("");
+      expect(answerAfterQuestion(outputWithoutWorks, n)).toMatch(/^_{5,}$/);
     }
   });
 
@@ -328,10 +407,9 @@ describe("createFilledAnexoI", () => {
         justification: "Justificativa legada que nao e a resposta da pergunta 71",
       },
     });
-    const paras = paragraphTexts(readDocumentXml(createFilledAnexoI(templateBytes, draft)));
-    const idx71 = paras.findIndex((p) => p.startsWith("Pergunta 71."));
-    expect(paras[idx71 + 1]).toBe("");
-    expect(paras.join("\n")).not.toContain("Justificativa legada que nao e a resposta da pergunta 71");
+    const output = createFilledAnexoIMarkdown(templateText, draft);
+    expect(answerAfterQuestion(output, 71)).toMatch(/^_{5,}$/);
+    expect(output).not.toContain("Justificativa legada que nao e a resposta da pergunta 71");
   });
 
   it("falha com erro genérico sem conteúdo das respostas quando o modelo é inválido", () => {
@@ -339,7 +417,7 @@ describe("createFilledAnexoI", () => {
     const secretAnswer = draft.concept.q73;
     let caught: unknown;
     try {
-      createFilledAnexoI(new Uint8Array([1, 2, 3, 4]), draft);
+      createFilledAnexoIMarkdown("", draft);
     } catch (error) {
       caught = error;
     }
@@ -353,8 +431,8 @@ describe("createFilledAnexoI", () => {
 describe("buildContinuationGuide", () => {
   it("guia separa preenchimento, revisão e Iniciar sem criar passagem JSON", async () => {
     const kit = await buildKit(createKitReadyDraft(), createRealAssets());
-    const guide = readZipText(kit, "LEIA-PRIMEIRO.md");
-    expect(guide).toMatch(/somente.*anexo_I_preenchido\.docx.*03_anexo_II/is);
+    const guide = readGuide(kit);
+    expect(guide).toMatch(/somente.*anexo_I_preenchido\.md.*03_anexo_II/is);
     expect(guide).toMatch(/sem comando/i);
     expect(guide).toMatch(/confira.*Anexo II/i);
     expect(guide).toMatch(/Iniciar/);
@@ -369,6 +447,7 @@ describe("buildContinuationGuide", () => {
 
     expect(guide).not.toContain("passagem-inicial.json");
     expect(guide).not.toContain("passagem-inicial");
+    expect(guide).not.toMatch(/\.docx/i);
 
     const headings = [
       "## Etapa 1",
@@ -385,9 +464,9 @@ describe("buildContinuationGuide", () => {
     }
 
     const stage1 = extractSection(guide, "## Etapa 1", "## Etapa 2");
-    expect(stage1).toContain("anexo_I_preenchido.docx");
+    expect(stage1).toContain("anexo_I_preenchido.md");
     expect(stage1).toContain("03_anexo_II_procedimentos_e_exigencias_legais.md");
-    expect(stage1).toMatch(/somente.*anexo_I_preenchido\.docx.*03_anexo_II/is);
+    expect(stage1).toMatch(/somente.*anexo_I_preenchido\.md.*03_anexo_II/is);
     expect(stage1).toMatch(/sem comando/i);
     expect(stage1).toMatch(/Anexo III/);
     expect(stage1).toMatch(/não anexe[^.\n]*LEIA-PRIMEIRO\.md|LEIA-PRIMEIRO\.md[^.\n]*não (é|seja) anex/i);
@@ -407,7 +486,7 @@ describe("buildContinuationGuide", () => {
 
     const stage3 = extractSection(guide, "## Etapa 3", "## Etapa 4");
     expect(stage3).toContain("Iniciar");
-    expect(stage3).toContain("anexo_I_preenchido.docx");
+    expect(stage3).toContain("anexo_I_preenchido.md");
     expect(stage3).toMatch(/Anexo II (revisado|já revisado)/i);
     expect(stage3).toContain("anexo_III_regras_comuns.md");
     expect(stage3).toContain("anexo_III_caderno_documentos_01_a_05_e_07.md");
@@ -484,6 +563,15 @@ describe("buildContinuationGuide", () => {
 });
 
 describe("buildKit", () => {
+  it("entrega Markdown, TXT e assets com nomes coerentes", async () => {
+    const kit = await buildKit(createKitReadyDraft(), createRealAssets());
+    expect(files(kit)).toContain("anexo_I_preenchido.md");
+    expect(files(kit).some((name) => name.endsWith(".docx"))).toBe(false);
+    expect(readGuide(kit)).toMatch(/arquivo_de_passagem_01\.txt/);
+    expect(allManifestAssetPathsExist(kit)).toBe(true);
+    expect(readManifest(kit).manifestVersion).toBe(2);
+  });
+
   it("monta ZIP com entradas exatas, nomes originais, cadernos únicos e anexos byte-idênticos às edições web", async () => {
     const base = createKitReadyDraft();
     const draft: IdeaDraftV1 = {
@@ -499,8 +587,8 @@ describe("buildKit", () => {
       },
       files: [
         {
-          name: "anexo_falso_importado.docx",
-          publicPath: "https://evil.example/anexo_falso_importado.docx",
+          name: "anexo_falso_importado.md",
+          publicPath: "https://evil.example/anexo_falso_importado.md",
           sourceSha256: "0".repeat(64),
           sha256: "0".repeat(64),
           kind: "caderno",
@@ -513,23 +601,26 @@ describe("buildKit", () => {
     expect(kit).toBeInstanceOf(Uint8Array);
     expect(kit.byteLength).toBeGreaterThan(100_000);
 
-    const zip = new PizZip(kit);
-    const names = Object.keys(zip.files);
-    expect(names.filter((name) => name.endsWith("/") || zip.files[name].dir)).toEqual([]);
+    const names = files(kit);
+    expect(names.filter((name) => name.endsWith("/"))).toEqual([]);
 
     const documents = selectKitDocuments(draft.execution);
     const expectedNames = [
       ...ROOT_FILES,
       ...documents.map((doc) => `anexos/${doc.name}`),
+      ...["anexo_III_regras_comuns_image1.jpeg", "anexo_III_regras_comuns_image2.png", "anexo_III_regras_comuns_image3.png"].map(
+        (asset) => `anexos/assets/${asset}`,
+      ),
     ];
     expect(new Set(names)).toEqual(new Set(expectedNames));
     expect(names).toHaveLength(expectedNames.length);
     expect(names.slice(0, ROOT_FILES.length)).toEqual([...ROOT_FILES]);
 
     expect(hasZipFile(kit, "passagem-inicial.json")).toBe(false);
-    expect(hasZipFile(kit, "anexos/caderno_falso.docx")).toBe(false);
-    expect(hasZipFile(kit, "anexos/anexo_falso_importado.docx")).toBe(false);
-    expect(hasZipFile(kit, "anexos/02_anexo_I_rascunho_da_ideia.docx")).toBe(false);
+    expect(hasZipFile(kit, "anexos/caderno_falso.md")).toBe(false);
+    expect(hasZipFile(kit, "anexos/anexo_falso_importado.md")).toBe(false);
+    expect(hasZipFile(kit, "anexos/02_anexo_I_rascunho_da_ideia.md")).toBe(false);
+    expect(names.some((name) => name.endsWith(".docx"))).toBe(false);
 
     for (const doc of documents) {
       const entryPath = `anexos/${doc.name}`;
@@ -542,10 +633,20 @@ describe("buildKit", () => {
     expect(names.filter((name) => name === "anexos/anexo_III_caderno_documentos_08_e_09.md")).toHaveLength(1);
     expect(names.some((name) => name.endsWith("08_e_09.md"))).toBe(true);
 
-    const filledDocxXml = readDocumentXml(getZipEntry(kit, "anexo_I_preenchido.docx"));
-    expect(XMLValidator.validate(filledDocxXml)).toBe(true);
-    expect(readAllText(filledDocxXml)).toContain(draft.concept.q72);
-    expect(readAllText(filledDocxXml)).not.toContain("[[q");
+    for (const assetName of [
+      "anexo_III_regras_comuns_image1.jpeg",
+      "anexo_III_regras_comuns_image2.png",
+      "anexo_III_regras_comuns_image3.png",
+    ]) {
+      const delivered = getZipEntry(kit, `anexos/assets/${assetName}`);
+      const originalOnDisk = diskBytesForPublicPath(`/escritores-do-futuro/anexos/assets/${assetName}`);
+      expect(Buffer.from(delivered).equals(Buffer.from(originalOnDisk))).toBe(true);
+    }
+
+    const filledMarkdown = filledAnexoIMarkdown(kit);
+    expect(filledMarkdown).toContain(draft.concept.q72);
+    expect(filledMarkdown).not.toContain("[[q");
+    expect(filledMarkdown).toContain("**Pergunta 999. ");
 
     const ideaJson = JSON.parse(readZipText(kit, "ideia.json")) as IdeaDraftV1;
     expect(ideaJson.schemaVersion).toBe(IDEA_SCHEMA_VERSION);
@@ -553,26 +654,20 @@ describe("buildKit", () => {
     expect(ideaJson.concept).toEqual(draft.concept);
     expect(ideaJson.files).toEqual(documents);
 
-    const guideFromKit = readZipText(kit, "LEIA-PRIMEIRO.md");
+    const guideFromKit = readGuide(kit);
     expect(guideFromKit).toBe(buildContinuationGuide(draft, documents));
-    expect(guideFromKit).not.toContain("anexo_falso_importado.docx");
+    expect(guideFromKit).not.toContain("anexo_falso_importado.md");
     expect(guideFromKit).not.toContain("evil.example");
   });
 
-  it("aceita assets indexados por publicPath ou por Map", async () => {
+  it("aceita assets indexados por publicPath", async () => {
     const draft = createKitReadyDraft();
     const byPublicPath = await buildKit(draft, createRealAssets("publicPath"));
-    expect(hasZipFile(byPublicPath, "anexo_I_preenchido.docx")).toBe(true);
-
-    const mapAssets: KitAssets = {
-      template: templateBytes,
-      documents: new Map<string, Uint8Array>(Object.entries(createRealAssets("name").documents as Record<string, Uint8Array>)),
-    };
-    const fromMap = await buildKit(draft, mapAssets);
-    expect(readZipText(fromMap, "LEIA-PRIMEIRO.md")).toBe(readZipText(byPublicPath, "LEIA-PRIMEIRO.md"));
+    expect(hasZipFile(byPublicPath, "anexo_I_preenchido.md")).toBe(true);
+    expect(hasZipFile(byPublicPath, "anexos/assets/anexo_III_regras_comuns_image1.jpeg")).toBe(true);
   });
 
-  it("manifest.json traz versão, papéis, sequência de uso, sourceSha256 e hashes SHA-256 da entrega conferíveis", async () => {
+  it("manifest.json traz versão 2, papéis, sequência de uso, assets e hashes SHA-256 da entrega conferíveis", async () => {
     const draft = createKitReadyDraft({
       execution: {
         ...createKitReadyDraft().execution,
@@ -581,20 +676,20 @@ describe("buildKit", () => {
       },
     });
     const kit = await buildKit(draft, createRealAssets());
-    const zip = new PizZip(kit);
     const manifest = readManifest(kit);
 
     expect(manifest.schemaVersion).toBe(IDEA_SCHEMA_VERSION);
+    expect(manifest.manifestVersion).toBe(2);
     expect(manifest.sourceVersion).toBe(draft.sourceVersion);
     expect(manifest.sourceSha256).toBe(model.sourceSha256);
     expect(Array.isArray(manifest.sequence)).toBe(true);
     const sequenceText = (manifest.sequence as unknown[]).join("\n");
-    expect(sequenceText).toContain("anexo_I_preenchido.docx");
+    expect(sequenceText).toContain("anexo_I_preenchido.md");
     expect(sequenceText).toContain("Iniciar");
     expect(sequenceText).toContain("Continuar");
     expect(sequenceText).toContain("arquivo_de_passagem");
 
-    const zipEntryNames = Object.keys(zip.files);
+    const zipEntryNames = files(kit);
     expect(manifest.files).toHaveLength(zipEntryNames.length - 1);
     expect(manifest.files.some((entry) => entry.path === "manifest.json")).toBe(false);
 
@@ -626,9 +721,24 @@ describe("buildKit", () => {
       (doc) => doc.name === "03_anexo_II_procedimentos_e_exigencias_legais.md",
     );
     expect(anexoIIEntry?.sourceSha256).toBe(anexoIICatalog?.sourceSha256);
-    // Transição Markdown: o sync copia a fonte byte a byte, então a entrega
-    // pública tem o mesmo SHA-256 da canônica (o patch de mapa já está no .md).
     expect(anexoIIEntry?.sourceSha256).toBe(anexoIIEntry?.sha256);
+
+    const regrasEntry = manifest.files.find(
+      (item) => item.path === "anexos/anexo_III_regras_comuns.md",
+    );
+    const regrasCatalog = model.documents.find(
+      (doc) => doc.name === "anexo_III_regras_comuns.md",
+    );
+    expect(regrasCatalog?.assetPaths.length).toBeGreaterThan(0);
+    for (const ref of regrasCatalog?.assetPaths ?? []) {
+      const key = assetKeyFromRef(ref);
+      const assetEntry = manifest.files.find((item) => item.path === `anexos/${key}`);
+      expect(assetEntry, `asset ausente no manifesto: ${key}`).toBeDefined();
+      expect(assetEntry?.kind).toBe("asset");
+      expect(assetEntry?.sha256).toBe(
+        sha256Hex(diskBytesForPublicPath(`/escritores-do-futuro/anexos/${key}`)),
+      );
+    }
   });
 
   it("conceituacao.md reúne ideia, público, local, resultado, parceiros e pontos em aberto como texto", async () => {
@@ -636,7 +746,7 @@ describe("buildKit", () => {
     const draft = createKitReadyDraft({
       concept: {
         ...base.concept,
-        q73: "Problema com XML <tag> & acento çã e emoji 😀\nem duas linhas",
+        q73: "Problema com markup <tag> & acento çã e emoji 😀\nem duas linhas",
       },
       location: {
         ...base.location,
@@ -771,10 +881,10 @@ describe("buildKit", () => {
     expect(geo.status).toBe("unknown");
     expect("crs" in geo).toBe(false);
 
-    const anexoXml = readDocumentXml(getZipEntry(kit, "anexo_I_preenchido.docx"));
-    const idx75 = paragraphTexts(anexoXml).findIndex((p) => p.startsWith("Pergunta 75."));
-    expect(paragraphTexts(anexoXml)[idx75 + 1]).toContain("Ainda não sei o local");
-    expect(paragraphTexts(anexoXml)[idx75 + 1]).toContain("Ainda vou escolher entre duas praças");
+    const filled = filledAnexoIMarkdown(kit);
+    const answer75 = answerAfterQuestion(filled, 75);
+    expect(answer75).toContain("Ainda não sei o local");
+    expect(answer75).toContain("Ainda vou escolher entre duas praças");
   });
 
   it("unknown limpa geometry/point/matrícula/imóvel em local.geojson e review summary preservando notas no q75 (I2/C2)", () => {
@@ -822,7 +932,7 @@ describe("buildKit", () => {
     expect(summary).not.toContain("-51.9386");
   });
 
-  it("DOCX q75 em unknown com q75 já composto carrega incerteza e todas as notas parciais deduplicadas (C2)", async () => {
+  it("Markdown q75 em unknown com q75 já composto carrega incerteza e todas as notas parciais deduplicadas (C2)", async () => {
     const location = {
       ...createKitReadyDraft().location,
       status: "unknown" as const,
@@ -848,10 +958,7 @@ describe("buildKit", () => {
     });
     expect(getKitReadiness(draft).ready).toBe(true);
     const kit = await buildKit(draft, createRealAssets());
-    const anexoXml = readDocumentXml(getZipEntry(kit, "anexo_I_preenchido.docx"));
-    const texts = paragraphTexts(anexoXml);
-    const idx75 = texts.findIndex((p) => p.startsWith("Pergunta 75."));
-    const answer75 = texts[idx75 + 1];
+    const answer75 = answerAfterQuestion(filledAnexoIMarkdown(kit), 75);
     expect(answer75).toContain("Ainda não sei o local");
     expect(answer75).toContain("Entre o centro e a zona leste");
     expect(answer75).toContain("Rua das Flores");
@@ -888,7 +995,11 @@ describe("buildKit", () => {
 
     let localBuildError: unknown;
     try {
-      await buildKit(createKitReadyDraft(), { template: new Uint8Array([1, 2, 3]), documents: {} });
+      await buildKit(createKitReadyDraft(), {
+        templateMarkdown: "",
+        documents: new Map(),
+        assets: new Map(),
+      });
     } catch (error) {
       localBuildError = error;
     }
@@ -911,13 +1022,25 @@ describe("buildKit", () => {
     expect((caught as Error).message).not.toContain(draft.concept.q73);
   });
 
-  it("falha com mensagem limpa quando falta um DOCX nos assets carregados, sem buscar URLs do rascunho", async () => {
+  it("falha com mensagem limpa quando falta um anexo ou asset nos assets carregados, sem buscar URLs do rascunho", async () => {
     const draft = createKitReadyDraft();
-    const partialAssets: KitAssets = { template: templateBytes, documents: {} };
+    const partialAssets: KitAssets = {
+      templateMarkdown: templateText,
+      documents: new Map(),
+      assets: new Map(),
+    };
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
 
     await expect(buildKit(draft, partialAssets)).rejects.toThrow(/ausente|carregad|anexo/i);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const documentsOnly: KitAssets = {
+      templateMarkdown: templateText,
+      documents: createRealAssets().documents,
+      assets: new Map(),
+    };
+    await expect(buildKit(draft, documentsOnly)).rejects.toThrow(/asset|imagem/i);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -945,10 +1068,10 @@ function municipalDraftLocationBase(): LocationData {
 }
 
 describe("loadKitAssets", () => {
-  it("carrega modelo e DOCX somente pelos caminhos públicos canônicos do manifesto, com deduplicação", async () => {
+  it("carrega modelo, anexos e assets somente pelos caminhos públicos canônicos do manifesto, com deduplicação", async () => {
     const docs = selectKitDocuments(createKitReadyDraft().execution);
     const inputDocs: KitDocumentRef[] = [
-      { ...docs[0], publicPath: "https://evil.example/nao-usar.docx" },
+      { ...docs[0], publicPath: "https://evil.example/nao-usar.md" },
       docs[0],
       ...docs.slice(1),
     ];
@@ -967,23 +1090,31 @@ describe("loadKitAssets", () => {
     const assets = await loadKitAssets(inputDocs, fetcher);
     expect(fetchedUrls[0]).toBe(ANEXO_I_TEMPLATE_PUBLIC_PATH);
     expect(new Set(fetchedUrls).size).toBe(fetchedUrls.length);
-    expect(fetchedUrls).toHaveLength(docs.length + 1);
+    const regrasCatalog = model.documents.find((doc) => doc.name === "anexo_III_regras_comuns.md");
+    expect(fetchedUrls).toHaveLength(docs.length + 1 + (regrasCatalog?.assetPaths.length ?? 0));
     for (const url of fetchedUrls) {
       expect(url.startsWith("/escritores-do-futuro/")).toBe(true);
       expect(url).not.toContain("evil.example");
     }
 
+    for (const ref of regrasCatalog?.assetPaths ?? []) {
+      const key = assetKeyFromRef(ref);
+      expect(assets.assets.get(key)?.byteLength).toBeGreaterThan(0);
+      expect(fetchedUrls).toContain(`/escritores-do-futuro/anexos/${key}`);
+    }
+
     const draft = createKitReadyDraft();
     const kit = await buildKit(draft, assets);
-    expect(hasZipFile(kit, "anexo_I_preenchido.docx")).toBe(true);
-    expect(readZipText(kit, "LEIA-PRIMEIRO.md")).toContain("anexo_III_regras_comuns.docx");
+    expect(hasZipFile(kit, "anexo_I_preenchido.md")).toBe(true);
+    expect(readGuide(kit)).toContain("anexo_III_regras_comuns.md");
+    expect(hasZipFile(kit, "anexos/assets/anexo_III_regras_comuns_image1.jpeg")).toBe(true);
   });
 
   it("rejeita nome fora do catálogo antes de qualquer fetch e nunca usa publicPath fornecido", async () => {
     const fetcher = vi.fn<KitAssetFetcher>();
     const forged: KitDocumentRef = {
-      name: "../fora-do-catalogo.docx",
-      publicPath: "https://evil.example/forged.docx",
+      name: "../fora-do-catalogo.md",
+      publicPath: "https://evil.example/forged.md",
       sourceSha256: "0".repeat(64),
       sha256: "0".repeat(64),
       kind: "caderno",

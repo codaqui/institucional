@@ -45,9 +45,9 @@ import { ReviewStep } from "./ReviewStep";
 
 const MUNICIPAL_DATASET = municipalData as unknown as MunicipalDataset;
 
-const ANEXO_I_WEB_PATH = "/escritores-do-futuro/anexos/02_anexo_I_rascunho_da_ideia.docx";
+const ANEXO_I_WEB_PATH = "/escritores-do-futuro/anexos/02_anexo_I_rascunho_da_ideia.md";
 const ANEXO_II_WEB_PATH =
-  "/escritores-do-futuro/anexos/03_anexo_II_procedimentos_e_exigencias_legais.docx";
+  "/escritores-do-futuro/anexos/03_anexo_II_procedimentos_e_exigencias_legais.md";
 const NEW_IDEA_CONFIRMATION_ID = "new-idea-confirmation";
 const NEW_IDEA_CONFIRM_DESC_ID = "new-idea-confirm-desc";
 
@@ -784,12 +784,12 @@ function EscritoresFuturoOnboardingFlow() {
           <Box component="ul" sx={{ listStyle: "none", p: 0, m: 0 }}>
             <Box component="li">
               <Box component="a" href={ANEXO_I_WEB_PATH} download sx={STANDALONE_LINK_SX}>
-                Baixar edição web do Anexo I (DOCX)
+                Baixar edição web do Anexo I (Markdown)
               </Box>
             </Box>
             <Box component="li">
               <Box component="a" href={ANEXO_II_WEB_PATH} download sx={STANDALONE_LINK_SX}>
-                Baixar edição web do Anexo II (DOCX)
+                Baixar edição web do Anexo II (Markdown)
               </Box>
             </Box>
             <Box component="li">

@@ -193,6 +193,28 @@ describe("selectKitDocuments", () => {
   });
 });
 
+describe("catálogo de documentos Markdown", () => {
+  it("publica 32 anexos .md com bytes, hashes iguais à fonte e assetPaths dos assets referenciados", () => {
+    expect(model.documents).toHaveLength(32);
+    for (const doc of model.documents) {
+      expect(doc.name).toMatch(/\.md$/);
+      expect(doc.publicPath).toBe(`/escritores-do-futuro/anexos/${doc.name}`);
+      expect(doc.bytes).toBeGreaterThan(0);
+      expect(doc.sourceSha256).toBe(doc.sha256);
+      for (const ref of doc.assetPaths ?? []) {
+        expect(ref).toMatch(/^\.\/assets\/[^/]+$/);
+      }
+    }
+    const regras = model.documents.find((doc) => doc.name === "anexo_III_regras_comuns.md");
+    expect(regras?.assetPaths.length).toBeGreaterThan(0);
+    expect(regras?.assetPaths).toEqual([
+      "./assets/anexo_III_regras_comuns_image1.jpeg",
+      "./assets/anexo_III_regras_comuns_image2.png",
+      "./assets/anexo_III_regras_comuns_image3.png",
+    ]);
+  });
+});
+
 describe("createEmptyIdea", () => {
   it("cria rascunho vazio versionado com timestamps, UUID local, sourceVersion e listas próprias", () => {
     const now = "2026-12-18T15:30:00.000Z";

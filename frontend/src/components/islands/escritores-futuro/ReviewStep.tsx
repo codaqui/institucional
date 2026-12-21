@@ -71,7 +71,7 @@ const GENERATED_KIT_FILES: readonly { name: string; description: string }[] = [
     description: "Rascunho estruturado completo, usado também como backup e retomada futura.",
   },
   {
-    name: "anexo_I_preenchido.docx",
+    name: "anexo_I_preenchido.md",
     description:
       "Anexo I preenchido na ordem oficial, com instruções incorporadas para a IA e perguntas de protocolo em branco.",
   },
@@ -92,56 +92,12 @@ const KIND_LABEL: Record<KitDocumentKind, string> = {
   caderno: "Anexo III — caderno",
 };
 
-export interface KnownAnnexSize {
-  name: string;
-  bytes: number;
-}
-
-// Snapshot transitório dos bytes públicos atuais (Markdown canônico);
-// a Task 3 passa a ler `bytes` do catálogo e remove esta tabela manual.
-export const KNOWN_ANNEX_BYTES: Readonly<Record<string, KnownAnnexSize>> = {
-"13cd799bf5fee61cd1761641c36fc626d387b33f803dcffa89110b898307df63": { name: "02_anexo_I_rascunho_da_ideia.md", bytes: 288746 },
-  "9a23cdc8d6a87e12af1f99957a2bb84c4a597757596a59fc0b9dc16606cc007c": { name: "03_anexo_II_procedimentos_e_exigencias_legais.md", bytes: 537686 },
-  "f0a05cb6a9f2f6061754658eec6b41b422fee56395978c95d51602c37d08dc47": { name: "anexo_III_caderno_documento_06.md", bytes: 246994 },
-  "cc84c59217431f5bc19a1add439b8e2a02b72989e800866d8daa5b413de99a39": { name: "anexo_III_caderno_documento_10.md", bytes: 143803 },
-  "f3b48cfd8d8917409caf89d00a1da6572ea8f032c46581e221d962cf377983c3": { name: "anexo_III_caderno_documento_11.md", bytes: 29223 },
-  "2e53d7662ae0b02aec146ac17c1684a1e078c9576056ab920b9d6d41b0db7d2c": { name: "anexo_III_caderno_documento_12.md", bytes: 23798 },
-  "bd73343f18670183afacda8fae66d3c0a72512e3f729198af2f90e1deadb2464": { name: "anexo_III_caderno_documento_13.md", bytes: 51276 },
-  "b1ebf38e108a503ece50afe48e895e74f42be625b5462d2c996fc45537ae7c42": { name: "anexo_III_caderno_documento_18.md", bytes: 160049 },
-  "c786bc1a54ed12e7e4733fddb8aa542fd81796c7b9a69f7870a232b5975aca29": { name: "anexo_III_caderno_documento_21.md", bytes: 43782 },
-  "1fbe834f8f6039d621f986f866bb13283e648a8bb6e33a7cace810484babf7b1": { name: "anexo_III_caderno_documento_24.md", bytes: 237920 },
-  "83f8ba3f3f45164ce7920a29bae4d7db9ea31aeb506490999fe89ba5070dbd7c": { name: "anexo_III_caderno_documento_31.md", bytes: 192240 },
-  "62dd5ee2145dbe77fed0a7f1bdfa888a16070cb7fe9bfcb49eef3524a73301bb": { name: "anexo_III_caderno_documento_32.md", bytes: 46306 },
-  "2422ea442602887ce72b8488c798135db8d497fdd33aaf6cd04813c61513e51d": { name: "anexo_III_caderno_documento_36.md", bytes: 172552 },
-  "05be2a7458d998a176257491faea89a99bdaa4facc1335504847274a0622141f": { name: "anexo_III_caderno_documento_37.md", bytes: 170569 },
-  "8cf1d488837627081d7734dbf8d7f9e6074b0bf90f9a8fa072a2fecab8bf08d0": { name: "anexo_III_caderno_documento_48.md", bytes: 255671 },
-  "b675e9cf8fecab04c11caf099465881fdcd6130a6f9bdf94a727c0582728cf97": { name: "anexo_III_caderno_documento_49.md", bytes: 284601 },
-  "2816d5b2277bbfc4414e62d76774e50ac460821d0c50458e64a9e397ae46cc24": { name: "anexo_III_caderno_documento_50.md", bytes: 198982 },
-  "35b9a0ec57a04e6925f0f681effd1a6073f2f49d162214db9a6df83da39ed633": { name: "anexo_III_caderno_documento_51.md", bytes: 222343 },
-  "a9fea123b0cb1fb90949abb73d3351b64fac768140da2cd59597e9c341737186": { name: "anexo_III_caderno_documento_52.md", bytes: 30972 },
-  "3644a9eb55d5c5703ab6297cf9f8b343971a31bbc487ce6d371ff096455ddc4f": { name: "anexo_III_caderno_documento_53.md", bytes: 31680 },
-  "b2b10b96224c393d3ff434db86bdbe999479bff21a4e2c4219cad52734998466": { name: "anexo_III_caderno_documentos_01_a_05_e_07.md", bytes: 302779 },
-  "19eefc1d1d4d203d873a1bc331c294f824a1dbf3b46f33fbc3632581a5c8a7cf": { name: "anexo_III_caderno_documentos_08_e_09.md", bytes: 108886 },
-  "ee836f0b524c9e0b823e30fd6a9b625cbe4cb83888a93f0a97d4b620836b10d4": { name: "anexo_III_caderno_documentos_14_a_17.md", bytes: 88988 },
-  "676082738a61cc318746ad95369dd66e327d52843d2907b6e988b4305bc54998": { name: "anexo_III_caderno_documentos_19_e_20.md", bytes: 158523 },
-  "ca14925f8df2d5da1aa85992b2657dfab743a1c6829e754fe78b3e7ca2c4e854": { name: "anexo_III_caderno_documentos_22_e_23.md", bytes: 346051 },
-  "6d2870dac9257731604ed818207cb28f1facc4343073262fa0fd4c8f68cfe7e5": { name: "anexo_III_caderno_documentos_25_e_26.md", bytes: 211394 },
-  "f4599842d2a8cc6b403f3949e3ea7e8f8795c175baef408d5b8d5781dbbb8a6a": { name: "anexo_III_caderno_documentos_27_a_29.md", bytes: 81413 },
-  "31c55f214d6ac943f77cbb71260c37ca2c3af465e52dcb6080091d0bd35d3dc1": { name: "anexo_III_caderno_documentos_30_33_46_e_47.md", bytes: 157606 },
-  "9bc3fcdd4ae889ac89f3c5cfe895cc52b6375751894c9a46f3a905182cb3e451": { name: "anexo_III_caderno_documentos_34_e_35.md", bytes: 49975 },
-  "9a0cb8fa3c0fda4ec81d875983082ed5621ca64eaf5f081f8d0fd3d776396455": { name: "anexo_III_caderno_documentos_38_a_41.md", bytes: 392925 },
-  "b7ac4c92b6bff8289519ed141d9501df1470fb8bf4d778b4bc731123814be84f": { name: "anexo_III_caderno_documentos_42_a_45.md", bytes: 173405 },
-  "535096489136f3589f089d1fc72b952fbcb9ff4b9ababc22c8f59405e6b61872": { name: "anexo_III_regras_comuns.md", bytes: 306170 },
-};
-
 const CATALOG_DOCUMENT_BY_SHA256 = new Map(model.documents.map((doc) => [doc.sha256, doc]));
 
-const ESTIMATED_SIZE_BY_NAME: ReadonlyMap<string, number> = new Map(
-  Object.values(KNOWN_ANNEX_BYTES).map((entry) => [entry.name, entry.bytes]),
-);
-
-const TEMPLATE_ANEXO_I_BYTES = 100_139;
-const ESTIMATED_UNMAPPED_DOCX_BYTES = 60_000;
+// Bytes reais do modelo público anexo_I_modelo.md (referência da estimativa do
+// documento preenchido; o tamanho exato do ZIP só se confirma ao gerar o pacote).
+const TEMPLATE_ANEXO_I_BYTES = 282_968;
+const ESTIMATED_UNMAPPED_ANNEX_BYTES = 60_000;
 
 const LOCATION_SOURCE_LABEL: Record<NonNullable<IdeaDraftV1["location"]["source"]>, string> = {
   manual: "Informado manualmente",
@@ -186,19 +142,14 @@ export function estimateKitSizes(
   let estimatedExtraAnnexBytes = 0;
 
   for (const document of uniqueByName(documents)) {
-    const knownEntry = KNOWN_ANNEX_BYTES[document.sha256];
     const catalogEntry = CATALOG_DOCUMENT_BY_SHA256.get(document.sha256);
     const isMeasured =
-      knownEntry !== undefined &&
-      knownEntry.name === document.name &&
-      catalogEntry !== undefined &&
-      catalogEntry.name === document.name;
+      catalogEntry !== undefined && catalogEntry.name === document.name;
 
-    if (isMeasured && knownEntry) {
-      knownAnnexBytes += knownEntry.bytes;
+    if (isMeasured && catalogEntry) {
+      knownAnnexBytes += catalogEntry.bytes;
     } else {
-      estimatedExtraAnnexBytes +=
-        ESTIMATED_SIZE_BY_NAME.get(document.name) ?? ESTIMATED_UNMAPPED_DOCX_BYTES;
+      estimatedExtraAnnexBytes += ESTIMATED_UNMAPPED_ANNEX_BYTES;
     }
   }
 

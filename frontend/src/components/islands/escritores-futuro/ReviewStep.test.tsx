@@ -22,7 +22,6 @@ import { createKitReadyDraft } from "../../../test/fixtures/escritores-futuro";
 import { renderWithMui } from "../../../test/render-mui";
 import CommunicationStep from "./CommunicationStep";
 import ReviewStep, {
-  KNOWN_ANNEX_BYTES,
   estimateKitSizes,
   type ReviewStepProps,
 } from "./ReviewStep";
@@ -347,7 +346,7 @@ describe("ReviewStep", () => {
       "LEIA-PRIMEIRO.md",
       "conceituacao.md",
       "ideia.json",
-      "anexo_I_preenchido.docx",
+      "anexo_I_preenchido.md",
       "local.geojson",
       "manifest.json",
     ]) {
@@ -535,29 +534,28 @@ describe("ReviewStep", () => {
     expect(screen.getByText("Fallback quando answers 71 está só com espaços.")).toBeTruthy();
   });
 
-  it("confere tamanhos da tabela com statSync de public/publicPath e sha256 do catálogo atual", () => {
+  it("confere bytes do catálogo com statSync de public/publicPath e sha256 do catálogo atual", () => {
     expect(new Set(model.documents.map((doc) => doc.sha256)).size).toBe(model.documents.length);
-    expect(Object.keys(KNOWN_ANNEX_BYTES)).toHaveLength(model.documents.length);
 
     for (const catalogDoc of model.documents) {
-      const entry = KNOWN_ANNEX_BYTES[catalogDoc.sha256];
-      expect(entry, `entrada ausente para ${catalogDoc.name}`).toBeDefined();
-      expect(entry.name).toBe(catalogDoc.name);
-
+      expect(catalogDoc.bytes).toBeGreaterThan(0);
       const diskPath = join(process.cwd(), "public", catalogDoc.publicPath);
-      expect(statSync(diskPath).size).toBe(entry.bytes);
+      expect(statSync(diskPath).size).toBe(catalogDoc.bytes);
       expect(createHash("sha256").update(readFileSync(diskPath)).digest("hex")).toBe(catalogDoc.sha256);
     }
   });
 
-  it("só conta bytes conhecidos com sha256 conferido e rotula bytes antes da compressão", () => {
+  it("só conta bytes conhecidos com sha256 conferido no catálogo e rotula bytes antes da compressão", () => {
     const draft = createKitReadyDraft();
     const documents = draft.files;
     const draftJsonBytes = new TextEncoder().encode(serializeDraft(draft)).byteLength;
     const baseSizes = estimateKitSizes(draft, documents);
 
+    const catalogBytesFor = (sha256: string, name: string): number =>
+      model.documents.find((doc) => doc.sha256 === sha256 && doc.name === name)?.bytes ?? 0;
+
     expect(baseSizes.knownBytes).toBe(draftJsonBytes + documents.reduce(
-      (sum, doc) => sum + KNOWN_ANNEX_BYTES[doc.sha256].bytes,
+      (sum, doc) => sum + catalogBytesFor(doc.sha256, doc.name),
       0,
     ));
 
@@ -567,7 +565,7 @@ describe("ReviewStep", () => {
       index === lastIndex ? { ...doc, sha256: "0".repeat(64) } : doc,
     );
     const mismatchSizes = estimateKitSizes(draft, oneMismatch);
-    expect(mismatchSizes.knownBytes).toBe(baseSizes.knownBytes - KNOWN_ANNEX_BYTES[staleDoc.sha256].bytes);
+    expect(mismatchSizes.knownBytes).toBe(baseSizes.knownBytes - catalogBytesFor(staleDoc.sha256, staleDoc.name));
     expect(mismatchSizes.estimatedZipBytes).toBeGreaterThanOrEqual(mismatchSizes.knownBytes);
 
     const allStaleHashes = documents.map((doc) => ({ ...doc, sha256: "f".repeat(64) }));
@@ -576,10 +574,10 @@ describe("ReviewStep", () => {
     expect(allStaleSizes.estimatedZipBytes).toBeGreaterThan(allStaleSizes.knownBytes);
 
     const wrongName = documents.map((doc, index) =>
-      index === 0 ? { ...doc, name: "nome_divergente.docx" } : doc,
+      index === 0 ? { ...doc, name: "nome_divergente.md" } : doc,
     );
     expect(estimateKitSizes(draft, wrongName).knownBytes).toBe(
-      baseSizes.knownBytes - KNOWN_ANNEX_BYTES[documents[0].sha256].bytes,
+      baseSizes.knownBytes - catalogBytesFor(documents[0].sha256, documents[0].name),
     );
 
     renderReviewStep(draft, { documents });

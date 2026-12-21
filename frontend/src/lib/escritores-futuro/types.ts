@@ -104,6 +104,30 @@ export interface IdeaDraftV1 {
   files: KitDocumentRef[];
 }
 
+export interface KitManifestFileEntry {
+  path: string;
+  name: string;
+  role: string;
+  kind: string;
+  sha256: string;
+  bytes: number;
+  sourceSha256?: string;
+  publicPath?: string;
+  required?: boolean;
+}
+
+export interface KitManifest {
+  schemaVersion: IdeaDraftV1["schemaVersion"];
+  manifestVersion: 2;
+  proposalId: string;
+  sourceVersion: string;
+  sourceSha256: string;
+  hashAlgorithm: "SHA-256";
+  hashScope: string;
+  sequence: string[];
+  files: KitManifestFileEntry[];
+}
+
 export type MissingFieldKind = "question" | "instrument-selection" | "instrument-answer";
 
 export interface MissingField {

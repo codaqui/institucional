@@ -1,16 +1,13 @@
-import Docxtemplater from "docxtemplater";
-import PizZip from "pizzip";
-
 import model from "../../data/escritores-futuro/anexo-i.generated.json";
 import { instrumentRules } from "./instrument-rules";
 import { composeLocationQ75 } from "./location";
 import type { CommunicationData, ConceptData, IdeaDraftV1 } from "./types";
 
-const FIXED_ZIP_DATE = new Date("2000-01-01T00:00:00.000Z");
-
 const INSTRUMENT_QUESTION_NUMBERS: ReadonlySet<number> = new Set(
   model.instruments.map((instrument) => instrument.questionNumber),
 );
+
+const PLACEHOLDER_LINE = /^\[\[q(\d+)\]\]$/;
 
 function toAnswerText(value: unknown): string {
   return typeof value === "string" ? value.replace(/\r\n?/g, "\n") : "";
@@ -62,60 +59,36 @@ export function buildAnexoIAnswers(draft: IdeaDraftV1): Record<string, string> {
   return answers;
 }
 
-export function createFilledAnexoI(
-  template: Uint8Array,
+// Uma linha da resposta idêntica ao marcador estrutural [[qN]] é escapada
+// preservando o texto (o Markdown renderiza "\[\[qN]]" como "[[qN]]"), para o
+// conteúdo digitado pelo cidadão não imitar um espaço de resposta não preenchido.
+function escapeStructuralPlaceholderLines(answer: string): string {
+  return answer
+    .split("\n")
+    .map((line) =>
+      PLACEHOLDER_LINE.test(line.trim()) ? line.replace("[[", "\\[\\[") : line,
+    )
+    .join("\n");
+}
+
+export function createFilledAnexoIMarkdown(
+  template: string,
   draft: IdeaDraftV1,
-): Uint8Array {
-  if (!(template instanceof Uint8Array) || template.byteLength === 0) {
+): string {
+  if (typeof template !== "string" || template.length === 0) {
     throw new Error("Modelo do Anexo I inválido ou vazio.");
   }
 
-  let zip: PizZip;
-  try {
-    zip = new PizZip(template);
-  } catch {
-    throw new Error("Modelo do Anexo I inválido: arquivo ZIP/DOCX corrompido.");
-  }
-
-  if (!zip.file("word/document.xml")) {
-    throw new Error("Modelo do Anexo I inválido: word/document.xml ausente.");
-  }
-
-  try {
-    const doc = new Docxtemplater(zip, {
-      delimiters: { start: "[[", end: "]]" },
-      linebreaks: true,
-      stripInvalidXMLChars: true,
-      nullGetter: () => "",
-    });
-    doc.render(buildAnexoIAnswers(draft));
-    zip = doc.getZip();
-  } catch {
-    throw new Error("Não foi possível preencher o modelo do Anexo I.");
-  }
-
-  const entryNames = Object.keys(zip.files);
-  for (const name of entryNames) {
-    const entry = zip.files[name];
-    if (entry.dir) continue;
-    zip.file(name, entry.asUint8Array(), {
-      date: FIXED_ZIP_DATE,
-      createFolders: false,
-      compression: "DEFLATE",
-    });
-  }
-  for (const name of entryNames) {
-    if (!zip.files[name]?.dir) continue;
-    zip.file(name, "", {
-      dir: true,
-      date: FIXED_ZIP_DATE,
-      createFolders: false,
-    });
-  }
-
-  return zip.generate({
-    type: "uint8array",
-    compression: "DEFLATE",
-    platform: "DOS",
-  });
+  const answers = buildAnexoIAnswers(draft);
+  return template
+    .split("\n")
+    .map((line) => {
+      const match = line.trim().match(PLACEHOLDER_LINE);
+      if (!match) return line;
+      const question = Number(match[1]);
+      if (question < 1 || question > 105) return line;
+      const answer = answers[`q${question}`];
+      return escapeStructuralPlaceholderLines(answer ?? "");
+    })
+    .join("\n");
 }

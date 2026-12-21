@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import PizZip from "pizzip";
+import { unzipSync } from "fflate";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -722,7 +722,7 @@ describe("EscritoresFuturoOnboarding", () => {
     expect(downloadBlob).not.toHaveBeenCalled();
 
     vi.mocked(buildKit).mockImplementationOnce(async () => {
-      throw new Error("Modelo do Anexo I inválido: word/document.xml ausente.");
+      throw new Error("Modelo do Anexo I inválido ou vazio.");
     });
     await user.click(screen.getByRole("button", { name: /baixar kit completo/i }));
     const localAlert = await screen.findByText(/montar o kit com os dados atuais do rascunho/i);
@@ -772,8 +772,7 @@ describe("EscritoresFuturoOnboarding", () => {
 
     await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     const [zipBytes] = vi.mocked(downloadBlob).mock.calls[0];
-    const zip = new PizZip(zipBytes);
-    const ideaJson = JSON.parse(zip.file("ideia.json")!.asText()) as IdeaDraftV1;
+    const ideaJson = JSON.parse(new TextDecoder().decode(unzipSync(zipBytes)["ideia.json"])) as IdeaDraftV1;
     expect(ideaJson.concept.q72).toBe("Título alterado durante geração do kit");
     expect(await screen.findByText(/Kit baixado\. Seu rascunho continua salvo/i)).toBeInTheDocument();
   }, 30_000);
