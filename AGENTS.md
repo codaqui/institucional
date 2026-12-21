@@ -46,7 +46,7 @@ Decisão implementada vira ADR; comportamento atual fica em `docs/modules/`; hip
 | `backend/` | API NestJS 11, TypeORM, PostgreSQL 18, Stripe e autenticação GitHub/JWT |
 | `blog/`, `trilhas/` | Conteúdo canônico copiado para o frontend no build |
 | `comunidades/` | Branding e conteúdo canônico dos tenants |
-| `escritores-do-futuro/` | Fonte canônica dos DOCX da minuta; edições web em `frontend/public/escritores-do-futuro/` e JSONs correspondentes são gerados no sync/build |
+| `escritores-do-futuro/` | Fonte canônica Markdown da minuta (os DOCX originais ficam byte-idênticos em `migracao/docx-original/`, fora do fluxo, aguardando revisão humana); edições web em `frontend/public/escritores-do-futuro/` e JSONs correspondentes são gerados no sync/build |
 | `static/` | Snapshots gerados por workflows; não editar manualmente |
 | `scripts/` | Syncs e validações executados na raiz |
 | `docs/` | ADRs, documentação viva e planos |
@@ -76,7 +76,7 @@ Use `make help` e [DEVELOPMENT.md](DEVELOPMENT.md) para dev server, infra, migra
 
 ## 4. Regras críticas
 
-1. **Conteúdo:** edite `blog/` e `trilhas/` na raiz, nunca as cópias em `frontend/src/content/`; edite comunidades em `comunidades/`, nunca nos symlinks de `src-tenants/`; os DOCX-base são canônicos em `escritores-do-futuro/` — as edições web em `frontend/public/escritores-do-futuro/` e `anexo-i.generated.json`/`imoveis-municipais.generated.json` são gerados pelo sync, nunca editados à mão.
+1. **Conteúdo:** edite `blog/` e `trilhas/` na raiz, nunca as cópias em `frontend/src/content/`; edite comunidades em `comunidades/`, nunca nos symlinks de `src-tenants/`; os Markdown-base são canônicos em `escritores-do-futuro/` (os DOCX originais arquivados em `migracao/docx-original/` só podem ser removidos após a revisão humana registrada no `document-manifest.json`) — as edições web em `frontend/public/escritores-do-futuro/` e `anexo-i.generated.json`/`imoveis-municipais.generated.json` são gerados pelo sync, nunca editados à mão.
 2. **Tenants:** `frontend/tenants.config.mjs` e os matrices de `deploy-astro.yml`/`pr-check.yml` devem mudar juntos. Build codaqui não define `TENANT`; nunca use `TENANT=codaqui`.
 3. **Proxy:** mantenha a allow-list de `frontend/src/lib/api-proxy-paths.ts` estreita e cheque colisões com páginas estáticas. Nunca use o prefixo amplo `/admin/`.
 4. **API no cliente:** use `resolveApiUrl(import.meta.env.SITE)` e `authFetch`; não consuma `API_URL` cru.

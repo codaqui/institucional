@@ -1,7 +1,7 @@
 <!-- AGENT-INDEX
 purpose: Substituir integralmente o fluxo DOCX do Escritores do Futuro por Markdown público e portátil.
 audience: AI agents, maintainers, revisores jurídicos
-status: desenho aprovado e plano concluído; aguardando execução
+status: desenho aprovado; migração executada em develop em 2026-12-21 (conversão, ativação do Markdown canônico, kit Markdown com fflate e remoção das dependências DOCX); verificação ponta a ponta em navegador, homologação externa em duas LLMs e a revisão humana dos originais arquivados permanecem pendentes
 sections:
   - Intenção
   - Objetivos e limites

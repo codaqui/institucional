@@ -218,18 +218,25 @@ Módulo público local em `/escritores-do-futuro/` (onboarding + ZIP para LLM ex
 `/escritores-do-futuro/mapa/` (mapa OSM + lista + GeoJSON). Não usa backend nem chaves de IA.
 Documentação viva completa: [docs/modules/escritores-do-futuro/README.md](docs/modules/escritores-do-futuro/README.md).
 
-- **Fonte canônica e sync:** os DOCX-base e PNGs estão em `escritores-do-futuro/` (raiz) e são preservados
-  byte a byte. Nunca edite `frontend/public/escritores-do-futuro/anexos/*.docx`,
-  `frontend/public/escritores-do-futuro/modelos/anexo_I_modelo.docx` nem
+- **Fonte canônica e sync:** os Markdown-base da minuta (decreto, Anexos I e II, regras comuns,
+  29 cadernos, `assets/` e PNGs `qr_*.png`) estão em `escritores-do-futuro/` (raiz) e são
+  preservados byte a byte. Os DOCX originais (33) ficam byte-idênticos em
+  `escritores-do-futuro/migracao/docx-original/`, fora do fluxo ativo, e só podem ser removidos
+  após a revisão humana registrada em `escritores-do-futuro/document-manifest.json`
+  (`humanReviewStatus: "pending"`). Nunca edite `frontend/public/escritores-do-futuro/anexos/*.md`,
+  `frontend/public/escritores-do-futuro/modelos/anexo_I_modelo.md` nem
   `frontend/src/data/escritores-futuro/*.generated.json`: são saídas do sync.
   ```bash
   # da raiz do monorepo (ou `cd frontend && npm run sync:content`, que também copia snapshots/conteúdo)
   node frontend/scripts/sync-escritores-futuro.mjs
   ```
-  Os patches de edição web substituem apenas links de Google My Maps por
-  `https://codaqui.dev/escritores-do-futuro/mapa/` (texto + relacionamento de hyperlink). Correspondência
-  literal ausente ou caderno referenciado ausente aborta o build. O manifesto guarda `sourceSha256`
-  (fonte) e `sha256` (edição web entregue).
+  O sync apenas valida e copia bytes: a orientação de mapa (link e texto OpenStreetMap nas
+  edições web) e as adaptações normativas de formato já estão gravadas nos Markdowns canônicos
+  (histórico em `document-manifest.json`). A validação exige orientação OSM literal nos três
+  arquivos de edição web, ausência total de Google My Maps nos anexos ativos, assets relativos
+  `./assets/` existentes e nenhum DOCX ativo na raiz canônica; qualquer divergência aborta o
+  build antes de gravar saídas. No catálogo, `sourceSha256` e `sha256` são o hash dos bytes
+  Markdown canônicos entregues.
 - **Ingestão GeoJSON municipal (build-time, sem fetch externo em runtime):**
   - Coloque a base oficial em `escritores-do-futuro/dados/imoveis-municipais.geojson` antes do build/sync.
     Sem esse arquivo, o resultado é `status: "unpublished"`, `features: []` e aviso literal

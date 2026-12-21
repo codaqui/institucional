@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, test } from "vitest";
 
@@ -595,5 +595,72 @@ describe("syncEscritoresFuturo", () => {
     expect(pkg.scripts["sync:content"].endsWith("node scripts/sync-escritores-futuro.mjs")).toBe(true);
     expect(pkg.scripts.predev).toContain("sync:content");
     expect(pkg.scripts.prebuild).toContain("sync:content");
+  });
+});
+
+describe("contrato público Markdown", () => {
+  const generatedModelPath = join(frontendDir, "src", "data", "escritores-futuro", "anexo-i.generated.json");
+  const publicPagePath = join(frontendDir, "src", "pages", "escritores-do-futuro", "index.astro");
+
+  it("publica somente links Markdown e mantém fallback sem JS", () => {
+    const model = JSON.parse(readFileSync(generatedModelPath, "utf8"));
+    const staticDocumentLinks = model.documents.map((doc) => doc.publicPath);
+
+    expect(staticDocumentLinks).toHaveLength(32);
+    expect(staticDocumentLinks.every((href) => href.endsWith(".md"))).toBe(true);
+    expect(staticDocumentLinks.some((href) => href.endsWith(".docx"))).toBe(false);
+
+    // O fallback sem JavaScript da página é HTML estático renderizado a partir
+    // desses mesmos links (nenhuma URL .docx pode aparecer na superfície).
+    const page = readFileSync(publicPagePath, "utf8");
+    expect(page).toContain("document.publicPath");
+    expect(page).not.toMatch(/\.docx/i);
+    expect(page).toContain('href="/escritores-do-futuro/mapa/"');
+  });
+
+  it("mantém originais arquivados e revisão humana pendente", () => {
+    const archivedOriginals = readdirSync(archiveDir).filter((name) => name.endsWith(".docx"));
+    expect(archivedOriginals).toHaveLength(33);
+
+    // Registro histórico congelado da migração: a revisão humana nunca é
+    // declarada concluída sem nome, data e evidência reais.
+    const manifest = JSON.parse(readFileSync(join(sourceDir, "document-manifest.json"), "utf8"));
+    expect(manifest.humanReviewStatus).toBe("pending");
+    expect(manifest.review.log).toEqual([]);
+  });
+
+  it("não tem imports nem dependências de DOCX/XML no código permanente", () => {
+    const pkg = JSON.parse(readFileSync(join(frontendDir, "package.json"), "utf8"));
+    for (const name of ["docxtemplater", "pizzip", "fast-xml-parser"]) {
+      expect(pkg.dependencies ?? {}, `dependência ${name} removida`).not.toHaveProperty(name);
+      expect(pkg.devDependencies ?? {}, `devDependência ${name} removida`).not.toHaveProperty(name);
+    }
+    expect(pkg.dependencies).toHaveProperty("fflate");
+
+    // Busca estrutural em src/ e scripts/: o código permanente não importa nem
+    // instancia bibliotecas de DOCX/XML (o registro histórico de migração em
+    // escritores-do-futuro/ pode mencionar DOCX e fica fora desta varredura).
+    const importRe = new RegExp(
+      String.raw`(?:import[\s\S]{0,200}?from\s*|import\s*\(\s*|require\(\s*)["'](?:docxtemplater|pizzip|fast-xml-parser)["']`,
+    );
+    const constructorRe = /\bnew\s+(?:PizZip|XMLParser|Docxtemplater)\s*\(/;
+    const offenders = [];
+    const scanDir = (dir) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const fullPath = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          scanDir(fullPath);
+          continue;
+        }
+        if (!/\.(?:mjs|ts|tsx|astro)$/.test(entry.name)) continue;
+        const content = readFileSync(fullPath, "utf8");
+        if (importRe.test(content) || constructorRe.test(content)) {
+          offenders.push(relative(frontendDir, fullPath));
+        }
+      }
+    };
+    scanDir(join(frontendDir, "src"));
+    scanDir(join(frontendDir, "scripts"));
+    expect(offenders).toEqual([]);
   });
 });

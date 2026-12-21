@@ -1,7 +1,7 @@
 <!-- AGENT-INDEX
 purpose: Desenhar o onboarding local e o kit jurídico portátil do programa Escritores do Futuro.
 audience: AI agents, maintainers, designers, revisores jurídicos
-status: implementado e revisado em develop; homologação externa em duas LLMs pendente
+status: implementado e revisado em develop; homologação externa em duas LLMs pendente. ATENÇÃO: o kit neste desenho foi especificado em DOCX e, em 2026-12-21, foi substituído integralmente por Markdown (ver ../../specs/2026-12-18-escritores-do-futuro-markdown-design.md e o módulo vivo em ../../../docs/modules/escritores-do-futuro/README.md); os DOCX originais estão arquivados em escritores-do-futuro/migracao/docx-original/ aguardando revisão humana.
 sections:
   - Intenção
   - Objetivos e limites
@@ -17,9 +17,10 @@ sections:
   - Verificação
   - Decisões do desenho e trabalho do implementador
 related-docs:
-  - ../../../escritores-do-futuro/01_decreto_programa_escritores_do_futuro.docx
-  - ../../../escritores-do-futuro/02_anexo_I_rascunho_da_ideia.docx
-  - ../../../escritores-do-futuro/03_anexo_II_procedimentos_e_exigencias_legais.docx
+  - ../../../escritores-do-futuro/01_decreto_programa_escritores_do_futuro.md
+  - ../../../escritores-do-futuro/02_anexo_I_rascunho_da_ideia.md
+  - ../../../escritores-do-futuro/03_anexo_II_procedimentos_e_exigencias_legais.md
+  - ../../specs/2026-12-18-escritores-do-futuro-markdown-design.md — migração do kit e dos anexos para Markdown (estado atual do formato)
   - ../../../PRODUCT.md
   - ../../../frontend/src/styles/tokens.css
 agent-protocol:
@@ -72,7 +73,9 @@ O site organiza a ideia e prepara a continuidade. Não executa uma LLM, não ger
 
 A fonte do projeto está em `escritores-do-futuro/` e ainda não possui implementação no portal. O Anexo I contém 999 perguntas e organiza o trabalho em cinco passos. A ideia aparece nas perguntas 72–79, depois das perguntas 1–71 sobre instrumentos e obras. As perguntas 80–99 tratam de divulgação; 100–105, da jornada do programa proposto; 993–999, de contato e protocolo.
 
-O fluxo documental atual exige transferir DOCX entre conversas, usar comandos `Iniciar` e `Continuar` e, em algumas instruções, uma janela de contexto de pelo menos um milhão de tokens. O mapa aponta para Google My Maps. O Anexo III já é dividido em regras comuns e cadernos, com três arquivos obrigatórios e cadernos adicionais vinculados aos instrumentos respondidos.
+O fluxo documental exigia, na época deste desenho, transferir DOCX entre conversas, usar comandos `Iniciar` e `Continuar` e, em algumas instruções, uma janela de contexto de pelo menos um milhão de tokens. O mapa apontava para Google My Maps. O Anexo III já era dividido em regras comuns e cadernos, com três arquivos obrigatórios e cadernos adicionais vinculados aos instrumentos respondidos.
+
+**Estado atual (2026-12-21):** os documentos circulam em Markdown (mesmo nome-base com extensão `.md`), o mapa aponta para `https://codaqui.dev/escritores-do-futuro/mapa/` e os comandos, a ordem das conversas e a entrega única permanecem — ver a spec de migração para Markdown e o módulo vivo. Os requisitos de janela de contexto, leitura integral e geração de arquivos não mudaram.
 
 O decreto exige acesso universal, linguagem simples, formatos abertos, compatibilidade móvel, preservação de versões, proteção de dados e lista acessível dos imóveis. O mapa oficial deve conter dados municipais que não pertencem ao OSM: matrícula, serventia, cadastro imobiliário, classificação, uso, ocupação, restrições e atualização.
 
@@ -211,6 +214,8 @@ O rascunho usa armazenamento local versionado, com migração explícita ou desc
 
 ## Kit portátil entre provedores de LLM
 
+> **Estado atual (2026-12-21):** o formato de entrega deste kit mudou de DOCX para Markdown. O Anexo I preenchido é `anexo_I_preenchido.md`, os anexos entram como `anexos/<nome-original>.md` e o ZIP usa `fflate`. A lista abaixo preserva o desenho original (DOCX) como registro histórico; para o contrato vigente, com os mesmos nomes em `.md`, consulte a spec de migração para Markdown e o módulo vivo.
+
 Nome sugerido: `escritores-do-futuro-<slug>-<data>.zip`.
 
 ```text
@@ -252,7 +257,7 @@ A LLM deve preservar as decisões do cidadão, marcar dados assumidos, abrir e c
 
 ## Documentos-fonte e build
 
-- `escritores-do-futuro/` permanece a fonte canônica e byte-idêntica dos documentos-base. O decreto não será alterado: é uma minuta e seus endereços e QR Codes oficiais dependem de processo próprio.
+- `escritores-do-futuro/` permanece a fonte canônica e byte-idêntica dos documentos-base — hoje em Markdown; os DOCX originais estão arquivados em `migracao/docx-original/` aguardando revisão humana. O decreto não será alterado: é uma minuta e seus endereços e QR Codes oficiais dependem de processo próprio.
 - Um script de sincronização cria **edições web derivadas** dos Anexos I, II e das regras comuns do Anexo III. As únicas substituições procedurais desta etapa são os links de Google My Maps por `https://codaqui.dev/escritores-do-futuro/mapa/`, com texto de orientação correspondente. As demais instruções, inclusive comandos e entrega única, permanecem intactas.
 - Cada patch usa correspondência literal e falha o build quando a fonte muda. O manifesto guarda `sourceSha256` e `sha256`, deixando claro qual documento é fonte e qual é a edição web entregue. Não há alteração de DOCX durante o download.
 - Um modelo estruturado completo do Anexo I alimenta perguntas, exemplos, mapeamento de campos e geração do DOCX preenchido, incluindo introdução, instruções para LLM e Passos 4–5 em branco.

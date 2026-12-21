@@ -11,7 +11,7 @@ related_targets: ["frontend/src/pages/escritores-do-futuro/mapa.astro"]
 - Modo: Operate.
 - Público: cidadãos sem conhecimento jurídico ou experiência prévia com o programa.
 - Tarefa: conceituar uma ideia, escolher local e instrumentos, revisar e baixar o kit completo para o provedor de LLM escolhido.
-- Conteúdo: documentos de `escritores-do-futuro/`; dados reais ou indisponibilidade explícita.
+- Conteúdo: documentos Markdown de `escritores-do-futuro/` (32 edições web `.md` servidas por links estáticos que funcionam sem JavaScript); dados reais ou indisponibilidade explícita.
 - Restrições: sem login, backend ou IA integrada; acessível, móvel, privado e com formatos abertos.
 - Decisão escolhida: Capítulos da proposta, esboço `.impeccable/mocks/decision/capitulos.html`.
 
