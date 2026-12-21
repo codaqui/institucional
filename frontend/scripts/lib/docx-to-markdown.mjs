@@ -8,7 +8,7 @@ import { join, relative, resolve } from "node:path";
 import PizZip from "pizzip";
 import { XMLParser } from "fast-xml-parser";
 
-import { MAP_GUIDANCE_PROFILES, OSM_MAP_URL } from "./escritores-docx.mjs";
+import { MAP_GUIDANCE_PROFILES, OSM_MAP_URL } from "./escritores-markdown.mjs";
 
 export { MAP_GUIDANCE_PROFILES, OSM_MAP_URL };
 

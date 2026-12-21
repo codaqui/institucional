@@ -220,6 +220,6 @@ describe("createKitReadyDraft", () => {
     expect(overridden.proposalId).toBe("99999999-8888-4777-8666-555555555555");
     expect(overridden.concept.q73).toBe(fresh.concept.q73);
     expect(getKitReadiness(overridden).ready).toBe(true);
-    expect(overridden.files.map((file) => file.name)).toContain("anexo_III_caderno_documentos_14_a_17.docx");
+    expect(overridden.files.map((file) => file.name)).toContain("anexo_III_caderno_documentos_14_a_17.md");
   });
 });

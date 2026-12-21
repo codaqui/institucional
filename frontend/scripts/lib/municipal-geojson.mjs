@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import proj4 from "proj4";
 
-import { sha256Hex } from "./escritores-docx.mjs";
+import { sha256Hex } from "./escritores-markdown.mjs";
 import {
   createEmptyMunicipalDataset,
   normalizeMunicipalDataset,

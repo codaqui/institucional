@@ -329,10 +329,12 @@ function documentRole(document: KitDocumentRef): string {
   if (document.kind === "regras-comuns") {
     return "Regras comuns do Anexo III: anexar nas conversas de montagem (Iniciar e Continuar), nunca na Etapa 1";
   }
-  if (document.name === "anexo_III_caderno_documentos_01_a_05_e_07.docx") {
+  // Transição Markdown: os nomes do catálogo usam .md; .docx é o fallback antigo.
+  const cadernoBase = document.name.replace(/\.(docx|md)$/, "");
+  if (cadernoBase === "anexo_III_caderno_documentos_01_a_05_e_07") {
     return "Caderno obrigatório dos Documentos 1 a 5 e 7: anexar com Iniciar na abertura do Anexo III";
   }
-  if (document.name === "anexo_III_caderno_documento_06.docx") {
+  if (cadernoBase === "anexo_III_caderno_documento_06") {
     return "Caderno do Documento 6: primeiro conjunto das conversas seguintes indicado pelo arquivo de passagem";
   }
   return "Caderno de instrumento selecionado: anexar somente nas conversas em que o arquivo de passagem indicar";
@@ -386,8 +388,9 @@ export async function buildKit(
     "anexo_III_regras_comuns.docx";
   const cadernoObrigatorioName =
     documents.find(
-      (doc) => doc.name === "anexo_III_caderno_documentos_01_a_05_e_07.docx",
-    )?.name ?? "anexo_III_caderno_documentos_01_a_05_e_07.docx";
+      // Transição Markdown: o catálogo publica .md; o .docx é o fallback antigo.
+      (doc) => /^anexo_III_caderno_documentos_01_a_05_e_07\.(docx|md)$/.test(doc.name),
+    )?.name ?? "anexo_III_caderno_documentos_01_a_05_e_07.md";
 
   const sequence = [
     "Leitura humana e conferência: leia LEIA-PRIMEIRO.md (não anexar) e conceituacao.md (consulta que não substitui o Anexo I); confira manifest.json, local.geojson e guarde ideia.json para backup/retomada.",

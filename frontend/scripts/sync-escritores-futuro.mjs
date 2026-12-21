@@ -5,13 +5,18 @@ import { fileURLToPath } from "node:url";
 import {
   ANEXO_I_FILENAME,
   ANEXO_II_FILENAME,
+  CADERNO_NAME_RE,
+  DECRETO_FILENAME,
   MANDATORY_ANEXO_III_FILES,
+  MAP_GUIDANCE_LEGACY_SNIPPETS,
+  MAP_GUIDANCE_PROFILES,
+  OSM_MAP_URL,
   REGRAS_COMUNS_FILENAME,
   buildAnexoIModel,
+  collectRelativeAssetRefs,
   compileAnexoITemplate,
-  createWebEdition,
   sha256Hex,
-} from "./lib/escritores-docx.mjs";
+} from "./lib/escritores-markdown.mjs";
 import {
   prepareMunicipalDataset,
   writeMunicipalDatasetOutputs,
@@ -19,11 +24,53 @@ import {
 
 const DEFAULT_ROOT_DIR = resolve(import.meta.dirname, "..", "..");
 
+const PUBLIC_BASE = "escritores-do-futuro";
+const MY_MAPS_PATTERNS = [/google\.com\/maps/i, /mymaps/i, /mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4/i];
+const ASSET_REF_PREFIX = "../";
+const ASSET_CANONICAL_PREFIX = "assets/";
+
 function compareByName(a, b) {
   return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
 }
 
+function countOccurrences(haystack, needle) {
+  return haystack.split(needle).length - 1;
+}
+
+function assertNoMyMaps(content, label) {
+  for (const pattern of MY_MAPS_PATTERNS) {
+    if (pattern.test(content)) {
+      throw new Error(`My Maps não permitido em ${label}: restou URL de Google Maps no anexo ativo`);
+    }
+  }
+}
+
+function assertMapGuidance(content, label) {
+  const matchingProfiles = MAP_GUIDANCE_PROFILES.filter(
+    (profile) =>
+      countOccurrences(content, profile.introNew) === 1 &&
+      countOccurrences(content, profile.postNew) === 1,
+  );
+  if (matchingProfiles.length !== 1) {
+    throw new Error(
+      `Orientação de mapa ausente ou ambígua em ${label}: texto de orientação esperado não encontrado`,
+    );
+  }
+  if (!content.includes(OSM_MAP_URL)) {
+    throw new Error(`Link do mapa público ausente em ${label}: ${OSM_MAP_URL}`);
+  }
+  for (const snippet of MAP_GUIDANCE_LEGACY_SNIPPETS) {
+    if (content.includes(snippet)) {
+      throw new Error(`Orientação antiga de mapa em ${label}: restou trecho "${snippet}"`);
+    }
+  }
+}
+
 /**
+ * Sincroniza os Markdowns canônicos do Escritores do Futuro para o frontend.
+ * O sync apenas valida e copia bytes: patches de mapa e adaptações normativas
+ * já estão gravados nos arquivos-fonte (document-manifest.json).
+ *
  * @param {{ rootDir?: string, frontendDir?: string, municipalPropertyMap?: import("../src/lib/escritores-futuro/geojson.ts").MunicipalPropertyMap }} [options]
  */
 export function syncEscritoresFuturo({
@@ -33,32 +80,54 @@ export function syncEscritoresFuturo({
 } = {}) {
   const sourceDir = join(rootDir, "escritores-do-futuro");
 
+  const rootEntries = readdirSync(sourceDir);
+  const activeDocx = rootEntries
+    .filter((name) => name.toLowerCase().endsWith(".docx"))
+    .sort();
+  if (activeDocx.length > 0) {
+    throw new Error(
+      `DOCX ativo na fonte canônica (${activeDocx.join(", ")}): arquive os originais em ` +
+        `escritores-do-futuro/migracao/docx-original/ e edite os Markdown canônicos.`,
+    );
+  }
+  if (!existsSync(join(sourceDir, DECRETO_FILENAME))) {
+    throw new Error(`Documento-fonte ausente: ${DECRETO_FILENAME}`);
+  }
+
   const readSource = (name) => {
     const filePath = join(sourceDir, name);
     if (!existsSync(filePath)) {
       throw new Error(`Documento-fonte ausente: ${name}`);
     }
-    return readFileSync(filePath);
+    const content = readFileSync(filePath, "utf8");
+    if (content.length === 0) {
+      throw new Error(`Documento-fonte vazio: ${name}`);
+    }
+    return content;
   };
 
-  const sourceBuffers = new Map();
-  const rememberSource = (name, buffer) => {
-    sourceBuffers.set(name, buffer);
-    return buffer;
+  const cadernoNames = rootEntries.filter((name) => CADERNO_NAME_RE.test(name)).sort();
+
+  const sourceContents = new Map();
+  const rememberSource = (name, content) => {
+    sourceContents.set(name, content);
+    return content;
   };
 
   const anexoISource = rememberSource(ANEXO_I_FILENAME, readSource(ANEXO_I_FILENAME));
   const anexoIISource = rememberSource(ANEXO_II_FILENAME, readSource(ANEXO_II_FILENAME));
   const regrasSource = rememberSource(REGRAS_COMUNS_FILENAME, readSource(REGRAS_COMUNS_FILENAME));
 
-  const webEditions = new Map([
-    [ANEXO_I_FILENAME, createWebEdition(anexoISource, ANEXO_I_FILENAME)],
-    [ANEXO_II_FILENAME, createWebEdition(anexoIISource, ANEXO_II_FILENAME)],
-    [REGRAS_COMUNS_FILENAME, createWebEdition(regrasSource, REGRAS_COMUNS_FILENAME)],
-  ]);
+  for (const mandatoryName of MANDATORY_ANEXO_III_FILES) {
+    rememberSource(mandatoryName, readSource(mandatoryName));
+  }
+  for (const name of cadernoNames) {
+    rememberSource(name, readSource(name));
+  }
 
-  const modeloBuffer = createWebEdition(compileAnexoITemplate(anexoISource), ANEXO_I_FILENAME);
+  // Modelo estrutural do Anexo I: falha antes de qualquer escrita.
   const model = buildAnexoIModel(anexoISource);
+  const modeloMarkdown = compileAnexoITemplate(anexoISource);
 
   for (const item of model.instruments) {
     if (!existsSync(join(sourceDir, item.caderno))) {
@@ -66,41 +135,62 @@ export function syncEscritoresFuturo({
     }
   }
 
-  const cadernoNames = readdirSync(sourceDir)
-    .filter((name) => /^anexo_III_caderno[a-z0-9_]*\.docx$/.test(name))
-    .sort();
+  const activeNames = [ANEXO_I_FILENAME, ANEXO_II_FILENAME, REGRAS_COMUNS_FILENAME, ...cadernoNames];
+  const webEditionNames = new Set([ANEXO_I_FILENAME, ANEXO_II_FILENAME, REGRAS_COMUNS_FILENAME]);
 
-  for (const mandatoryName of MANDATORY_ANEXO_III_FILES) {
-    readSource(mandatoryName);
+  // Validação por documento ativo: My Maps, orientação OSM e assets relativos.
+  const assetPathsByDocument = new Map();
+  const canonicalAssetPaths = new Map();
+  for (const name of activeNames) {
+    const content = sourceContents.get(name);
+    assertNoMyMaps(content, name);
+    if (webEditionNames.has(name)) {
+      assertMapGuidance(content, name);
+    }
+
+    const assetPaths = collectRelativeAssetRefs(content);
+    for (const ref of assetPaths) {
+      if (!ref.startsWith(`${ASSET_REF_PREFIX}${ASSET_CANONICAL_PREFIX}`)) {
+        throw new Error(
+          `Referência de asset inválida em ${name}: ${ref} (use ${ASSET_REF_PREFIX}${ASSET_CANONICAL_PREFIX}<arquivo>)`,
+        );
+      }
+      const canonicalRelative = ref.slice(ASSET_REF_PREFIX.length);
+      if (!/^assets\/[^/]+$/.test(canonicalRelative)) {
+        throw new Error(`Referência de asset inválida em ${name}: ${ref}`);
+      }
+      const canonicalPath = join(sourceDir, canonicalRelative);
+      if (!existsSync(canonicalPath)) {
+        throw new Error(`Asset ausente em ${name}: ${ref}`);
+      }
+      canonicalAssetPaths.set(canonicalRelative, canonicalPath);
+    }
+    assetPathsByDocument.set(name, assetPaths);
   }
 
-  for (const name of cadernoNames) {
-    rememberSource(name, readSource(name));
-  }
-
-  const publicBuffers = new Map();
-  const documents = [];
-  const publicEntries = [
-    [ANEXO_I_FILENAME, "anexo-i"],
-    [ANEXO_II_FILENAME, "anexo-ii"],
-    [REGRAS_COMUNS_FILENAME, "regras-comuns"],
-    ...cadernoNames.map((name) => [name, "caderno"]),
-  ];
-
-  for (const [name, kind] of publicEntries) {
-    const buffer = webEditions.get(name) ?? sourceBuffers.get(name);
-    publicBuffers.set(name, buffer);
-    const publicUrl = `/escritores-do-futuro/anexos/${name}`;
-    documents.push({
+  // Catálogo de documentos: cópia byte a byte da fonte canônica.
+  const documents = activeNames.map((name) => {
+    const buffer = Buffer.from(sourceContents.get(name), "utf8");
+    const hash = sha256Hex(buffer);
+    const kind = webEditionNames.has(name)
+      ? name === ANEXO_I_FILENAME
+        ? "anexo-i"
+        : name === ANEXO_II_FILENAME
+          ? "anexo-ii"
+          : "regras-comuns"
+      : "caderno";
+    return {
       name,
-      path: publicUrl,
-      publicPath: publicUrl,
-      sourceSha256: sha256Hex(sourceBuffers.get(name)),
-      sha256: sha256Hex(buffer),
+      path: `/escritores-do-futuro/anexos/${name}`,
+      publicPath: `/escritores-do-futuro/anexos/${name}`,
+      sourceSha256: hash,
+      sha256: hash,
+      bytes: buffer.byteLength,
+      assetPaths: assetPathsByDocument.get(name),
       kind,
       required: MANDATORY_ANEXO_III_FILES.includes(name),
-    });
-  }
+    };
+  });
   documents.sort(compareByName);
 
   const sourceVersion = sha256Hex(
@@ -118,26 +208,37 @@ export function syncEscritoresFuturo({
     propertyMap: municipalPropertyMap,
   });
 
-  const anexosDir = join(frontendDir, "public", "escritores-do-futuro", "anexos");
-  const modelosDir = join(frontendDir, "public", "escritores-do-futuro", "modelos");
+  const publicEscritoresDir = join(frontendDir, "public", PUBLIC_BASE);
+  const anexosDir = join(publicEscritoresDir, "anexos");
+  const assetsDir = join(publicEscritoresDir, "assets");
+  const modelosDir = join(publicEscritoresDir, "modelos");
   const modelPath = join(frontendDir, "src", "data", "escritores-futuro", "anexo-i.generated.json");
 
-  rmSync(anexosDir, { recursive: true, force: true });
+  // Gravação: tudo validado acima; nenhuma saída parcial em caso de falha.
   mkdirSync(anexosDir, { recursive: true });
-  for (const [name, buffer] of publicBuffers) {
-    writeFileSync(join(anexosDir, name), buffer);
+  for (const entry of readdirSync(anexosDir)) {
+    if (entry.endsWith(".md")) rmSync(join(anexosDir, entry));
+  }
+  for (const name of activeNames) {
+    writeFileSync(join(anexosDir, name), sourceContents.get(name), "utf8");
+  }
+
+  rmSync(assetsDir, { recursive: true, force: true });
+  mkdirSync(assetsDir, { recursive: true });
+  for (const [canonicalRelative, canonicalPath] of [...canonicalAssetPaths.entries()].sort()) {
+    writeFileSync(join(publicEscritoresDir, canonicalRelative), readFileSync(canonicalPath));
   }
 
   mkdirSync(modelosDir, { recursive: true });
-  writeFileSync(join(modelosDir, "anexo_I_modelo.docx"), modeloBuffer);
+  writeFileSync(join(modelosDir, "anexo_I_modelo.md"), modeloMarkdown, "utf8");
 
   mkdirSync(dirname(modelPath), { recursive: true });
   writeFileSync(modelPath, `${JSON.stringify(fullModel, null, 2)}\n`);
 
   const municipalPaths = writeMunicipalDatasetOutputs(municipalPrepared, { frontendDir });
 
-  for (const [name, originalBuffer] of sourceBuffers) {
-    if (sha256Hex(readFileSync(join(sourceDir, name))) !== sha256Hex(originalBuffer)) {
+  for (const [name, content] of sourceContents) {
+    if (sha256Hex(readFileSync(join(sourceDir, name))) !== sha256Hex(Buffer.from(content, "utf8"))) {
       throw new Error(`Fonte canônica alterada durante o sync: ${name}`);
     }
   }
@@ -156,6 +257,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     frontendDir: resolve(DEFAULT_ROOT_DIR, "frontend"),
   });
   console.log(
-    `sync-escritores-futuro: ${result.documentCount} documentos em anexos/, modelo em ${result.modelPath} e ${result.municipalFeatureCount} imóveis municipais em ${result.municipalGeojsonPath}`,
+    `sync-escritores-futuro: ${result.documentCount} documentos Markdown em anexos/, modelo em ${result.modelPath} e ${result.municipalFeatureCount} imóveis municipais em ${result.municipalGeojsonPath}`,
   );
 }

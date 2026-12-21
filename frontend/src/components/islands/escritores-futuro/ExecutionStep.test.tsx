@@ -334,7 +334,7 @@ describe("ExecutionStep", () => {
 
   it("mostra caderno de cada escolha e deduplica caderno agrupado compartilhado", async () => {
     const { draftRef } = renderExecutionStep({ actionTags: ["inovacao"], participantTags: ["empresa"] });
-    const sharedCaderno = "anexo_III_caderno_documentos_14_a_17.docx";
+    const sharedCaderno = "anexo_III_caderno_documentos_14_a_17.md";
     const definition7 = getInstrumentDefinition("q7-subvencao");
     const definition8 = getInstrumentDefinition("q8-bonus");
     expect(definition7?.caderno).toBe(sharedCaderno);
@@ -367,7 +367,7 @@ describe("ExecutionStep", () => {
       selectedInstruments: ["q24-colaboracao"],
       answers: { "24": "Atividade já respondida" },
     });
-    expect(screen.getAllByText("anexo_III_caderno_documento_31.docx")).toHaveLength(1);
+    expect(screen.getAllByText("anexo_III_caderno_documento_31.md")).toHaveLength(1);
   });
 
   it("agrupa obras 30–53 em bloco próprio com openQuestions sem tratá-las como instrumentos", async () => {

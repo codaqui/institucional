@@ -12,38 +12,44 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import Docxtemplater from "docxtemplater";
-import { XMLParser } from "fast-xml-parser";
-import PizZip from "pizzip";
 import { afterEach, describe, expect, it, test } from "vitest";
 
 import {
+  ANEXO_I_FILENAME,
+  ANEXO_II_FILENAME,
+  MANDATORY_ANEXO_III_FILES,
+  OSM_MAP_URL,
+  REGRAS_COMUNS_FILENAME,
   buildAnexoIModel,
   compileAnexoITemplate,
-} from "./lib/escritores-docx.mjs";
+} from "./lib/escritores-markdown.mjs";
 import { syncEscritoresFuturo } from "./sync-escritores-futuro.mjs";
 
 const frontendDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const rootDir = resolve(frontendDir, "..");
 const sourceDir = join(rootDir, "escritores-do-futuro");
+const archiveDir = join(sourceDir, "migracao", "docx-original");
 
-const ANEXO_I = "02_anexo_I_rascunho_da_ideia.docx";
-const ANEXO_II = "03_anexo_II_procedimentos_e_exigencias_legais.docx";
-const REGRAS_COMUNS = "anexo_III_regras_comuns.docx";
-const ANEXO_I_PATH = join(sourceDir, ANEXO_I);
-const WEB_EDITION_NAMES = [
-  "02_anexo_I_rascunho_da_ideia.docx",
-  "03_anexo_II_procedimentos_e_exigencias_legais.docx",
-  "anexo_III_regras_comuns.docx",
-];
-const MANDATORY_NAMES = [
-  "anexo_III_regras_comuns.docx",
-  "anexo_III_caderno_documentos_01_a_05_e_07.docx",
-  "anexo_III_caderno_documento_06.docx",
-];
-const OSM_MAP_URL = "https://codaqui.dev/escritores-do-futuro/mapa/";
+const ANEXO_I_PATH = join(sourceDir, ANEXO_I_FILENAME);
+const DECRETO_NAME = "01_decreto_programa_escritores_do_futuro.md";
 const MY_MAPS_URL =
   "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing";
+const WEB_EDITION_NAMES = [ANEXO_I_FILENAME, ANEXO_II_FILENAME, REGRAS_COMUNS_FILENAME];
+
+const MAP_GUIDANCE = {
+  [ANEXO_I_FILENAME]: [
+    "Antes de responder, consulte o mapa público no OpenStreetMap (mapa-base aberto) e, apenas quando publicados oficialmente nesta página, os dados cadastrais municipais de imóveis: ",
+    "Use o mapa-base do OpenStreetMap para explorar o território e escolher onde a sua ideia pode acontecer. Dados municipais de matrícula, uso e ocupação só aparecem quando a base oficial estiver publicada; caso ainda não estejam, preencha manualmente endereço, bairro, ponto de referência ou coordenadas do local sem inventar matrícula.",
+  ],
+  [ANEXO_II_FILENAME]: [
+    "Antes de responder, consulte o mapa público no OpenStreetMap (mapa-base aberto) e, apenas quando publicados oficialmente nesta página, os dados cadastrais municipais de imóveis: ",
+    ". Use o mapa para apoiar a escolha do local da ideia e, quando a base municipal oficial estiver publicada, para consultar dados cadastrais publicados. Enquanto a base municipal não estiver publicada, informe manualmente endereço, bairro, ponto de referência ou coordenadas; não preencha matrícula sem fonte oficial.",
+  ],
+  [REGRAS_COMUNS_FILENAME]: [
+    "Mapa público no OpenStreetMap (mapa-base aberto) e, apenas quando publicados oficialmente nesta página, dados cadastrais municipais de imóveis: ",
+    ". Use-o para consultar contexto geográfico do OpenStreetMap e, somente quando a base municipal oficial estiver publicada, dados cadastrais de imóveis. Se a base ainda não estiver publicada, oriente preenchimento manual de endereço, bairro, referência ou coordenadas, sem presumir matrícula nem situação de cartório.",
+  ],
+};
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -62,6 +68,10 @@ function sha256(input) {
   return createHash("sha256").update(input).digest("hex");
 }
 
+function readCanonical(name) {
+  return readFileSync(join(sourceDir, name));
+}
+
 function publicDocumentPath(targetFrontendDir, name) {
   return join(targetFrontendDir, "public", "escritores-do-futuro", "anexos", name);
 }
@@ -72,96 +82,8 @@ function templatePublicPath(targetFrontendDir) {
     "public",
     "escritores-do-futuro",
     "modelos",
-    "anexo_I_modelo.docx",
+    "anexo_I_modelo.md",
   );
-}
-
-function toDocxBuffer(docxOrPath) {
-  return typeof docxOrPath === "string" ? readFileSync(docxOrPath) : docxOrPath;
-}
-
-function readZipEntryText(docxOrPath, entry) {
-  const zip = new PizZip(toDocxBuffer(docxOrPath));
-  const file = zip.file(entry);
-  return file ? file.asText() : "";
-}
-
-function countUniquePlaceholders(docxOrPath) {
-  const xml = readZipEntryText(docxOrPath, "word/document.xml");
-  const matches = xml.match(/\[\[q\d+\]\]/g) || [];
-  return new Set(matches).size;
-}
-
-function hasPlaceholder(docxOrPath, questionNumber) {
-  const xml = readZipEntryText(docxOrPath, "word/document.xml");
-  return xml.includes(`[[q${questionNumber}]]`);
-}
-
-function containsGoogleMaps(docxOrPath) {
-  const zip = new PizZip(toDocxBuffer(docxOrPath));
-  for (const name of Object.keys(zip.files)) {
-    if (name.endsWith("/") || (!name.endsWith(".xml") && !name.endsWith(".rels"))) continue;
-    const content = zip.file(name).asText();
-    if (/google\.com\/maps|mymaps\.google|maps\.google\.|mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4/i.test(content)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function containsText(docxOrPath, text) {
-  const escaped = text.replace(/&/g, "&amp;");
-  const xml = readZipEntryText(docxOrPath, "word/document.xml");
-  return xml.includes(text) || xml.includes(escaped);
-}
-
-function readAllDocumentText(docxOrPath) {
-  const xml = readZipEntryText(docxOrPath, "word/document.xml");
-  return xml
-    .replace(/<w:tab\s*\/>/g, "\t")
-    .replace(/<w:br\s*\/>/g, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, "&");
-}
-
-function replaceDocxEntry(docxBuffer, entryName, transform) {
-  const zip = new PizZip(docxBuffer);
-  const entry = zip.file(entryName);
-  assert.ok(entry, `entrada ${entryName} deve existir no DOCX`);
-  zip.file(entryName, transform(entry.asText()), { date: entry.date });
-  return zip.generate({ type: "nodebuffer", compression: "DEFLATE" });
-}
-
-function stripUnderscoreLinesAfter(xml, questionNumber) {
-  const pRegex = /<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g;
-  const paragraphs = [];
-  let match;
-  while ((match = pRegex.exec(xml)) !== null) {
-    paragraphs.push({ start: match.index, end: match.index + match[0].length, raw: match[0] });
-  }
-  const qIndex = paragraphs.findIndex(
-    (p) =>
-      p.raw.includes(`Pergunta ${questionNumber}`) ||
-      (p.raw.includes("Pergunta") && p.raw.includes(`>${questionNumber}<`)),
-  );
-  assert.ok(qIndex >= 0, `Pergunta ${questionNumber} localizada na fixture`);
-  let removeStart = paragraphs[qIndex].end;
-  let removeEnd = removeStart;
-  let cursor = paragraphs[qIndex].end;
-  while (cursor < xml.length) {
-    const next = paragraphs.find((p) => p.start === cursor);
-    if (!next) break;
-    const text = next.raw.replace(/<[^>]+>/g, "").trim();
-    if (!/^_{5,}$/.test(text)) break;
-    removeEnd = next.end;
-    cursor = next.end;
-  }
-  assert.ok(removeEnd > removeStart, `espaços de resposta da pergunta ${questionNumber} removidos`);
-  return xml.slice(0, removeStart) + xml.slice(removeEnd);
 }
 
 function makeSourceFixture(mutate) {
@@ -175,33 +97,64 @@ function makeSourceFixture(mutate) {
   };
 }
 
-function syncWithFixtureSemMapa() {
-  const fixture = makeSourceFixture((dir) => {
-    const anexoIIPath = join(dir, "03_anexo_II_procedimentos_e_exigencias_legais.docx");
-    const patchedWithoutTarget = replaceDocxEntry(
-      readFileSync(anexoIIPath),
-      "word/_rels/document.xml.rels",
-      (rels) => rels.replaceAll(MY_MAPS_URL.replace(/&/g, "&amp;"), "https://example.com/outro-mapa"),
-    );
-    writeFileSync(anexoIIPath, patchedWithoutTarget);
-  });
-  return syncEscritoresFuturo(fixture);
+function stripResponseLinesAfter(markdown, questionNumber) {
+  const lines = markdown.split("\n");
+  const qIndex = lines.findIndex((line) =>
+    new RegExp(`^\\*\\*Pergunta ${questionNumber}\\. `).test(line),
+  );
+  assert.ok(qIndex >= 0, `Pergunta ${questionNumber} localizada na fixture`);
+  let cursor = qIndex + 1;
+  let removed = 0;
+  while (cursor < lines.length && (lines[cursor] === "" || /^_{5,}$/.test(lines[cursor].trim()))) {
+    if (/^_{5,}$/.test(lines[cursor].trim())) removed += 1;
+    lines.splice(cursor, 1);
+  }
+  assert.ok(removed > 0, `espaços de resposta da pergunta ${questionNumber} removidos`);
+  return lines.join("\n");
+}
+
+function countPlaceholders(markdown) {
+  const matches = markdown.match(/\[\[q\d+\]\]/g) || [];
+  return new Set(matches).size;
+}
+
+function hasPlaceholder(markdown, questionNumber) {
+  return markdown.includes(`[[q${questionNumber}]]`);
+}
+
+function allReferencedAssetsExist(targetFrontendDir, documents) {
+  const publicRoot = join(targetFrontendDir, "public");
+  for (const doc of documents) {
+    for (const ref of doc.assetPaths) {
+      const url = new URL(ref, `https://codaqui.dev${doc.publicPath}`);
+      const resolved = join(publicRoot, url.pathname);
+      if (!existsSync(resolved)) return false;
+    }
+  }
+  return true;
 }
 
 describe("compileAnexoITemplate", () => {
   test("preserva a fonte, cria 105 placeholders e mantém 993–999 em branco", () => {
-    const before = sha256(readFileSync(ANEXO_I_PATH));
-    const template = compileAnexoITemplate(readFileSync(ANEXO_I_PATH));
-    assert.equal(sha256(readFileSync(ANEXO_I_PATH)), before);
-    assert.equal(countUniquePlaceholders(template), 105);
+    const before = sha256(readCanonical(ANEXO_I_FILENAME));
+    const source = readFileSync(ANEXO_I_PATH, "utf8");
+    const underscoreLinesBefore = (source.match(/^_{5,}$/gm) || []).length;
+
+    const template = compileAnexoITemplate(source);
+
+    assert.equal(sha256(readCanonical(ANEXO_I_FILENAME)), before);
+    assert.equal(countPlaceholders(template), 105);
     assert.equal(hasPlaceholder(template, 993), false);
+    assert.equal(hasPlaceholder(template, 999), false);
+    assert.match(template, /Pergunta 999\. Você colocou esta página/);
+    assert.match(template, /\n\*{0,2}Pergunta 72\. Dê um nome à sua ideia\./);
+    assert.equal((template.match(/^_{5,}$/gm) || []).length, underscoreLinesBefore - 105);
   });
 
   test("insere cada delimitador q1–q105 exatamente uma vez no primeiro espaço de resposta", () => {
-    const source = readFileSync(ANEXO_I_PATH);
+    const source = readFileSync(ANEXO_I_PATH, "utf8");
     const template = compileAnexoITemplate(source);
-    const xml = readZipEntryText(template, "word/document.xml");
-    const allTags = xml.match(/\[\[q\d+\]\]/g) || [];
+    const allTags = template.match(/\[\[q\d+\]\]/g) || [];
     expect(allTags).toHaveLength(105);
 
     for (let n = 1; n <= 105; n++) {
@@ -209,169 +162,65 @@ describe("compileAnexoITemplate", () => {
     }
     for (let n = 993; n <= 999; n++) {
       expect(hasPlaceholder(template, n)).toBe(false);
-      expect(readAllDocumentText(template)).toContain(`Pergunta ${n}.`);
+      expect(template).toContain(`Pergunta ${n}.`);
     }
 
-    const text = readAllDocumentText(template);
-    expect(text).toContain("Pergunta 72. Dê um nome à sua ideia.");
-    expect(text).toContain("Instruções para uma ferramenta");
+    expect(template).toContain("Pergunta 72. Dê um nome à sua ideia.");
+    expect(template).toContain("Instruções para uma ferramenta");
 
     // Cada delimitador deve aparecer depois do enunciado correspondente e antes do próximo.
     const positions = [];
     for (let n = 1; n <= 105; n++) {
-      const tagIndex = xml.indexOf(`[[q${n}]]`);
+      const tagIndex = template.indexOf(`[[q${n}]]`);
       expect(tagIndex).toBeGreaterThan(-1);
+      const questionIndex = template.indexOf(`Pergunta ${n}.`);
+      expect(tagIndex).toBeGreaterThan(questionIndex);
       positions.push(tagIndex);
     }
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
   });
 
-  test("é determinístico e compatível com Docxtemplater sem corromper XML, Unicode ou quebras", () => {
-    const source = readFileSync(ANEXO_I_PATH);
-    const sourceHashBefore = sha256(source);
+  test("é determinístico e só substitui o primeiro espaço de resposta de cada pergunta", () => {
+    const source = readFileSync(ANEXO_I_PATH, "utf8");
     const first = compileAnexoITemplate(source);
     const second = compileAnexoITemplate(source);
-    expect(sha256(source)).toBe(sourceHashBefore);
-    expect(sha256(first)).toBe(sha256(second));
+    expect(first).toBe(second);
 
-    const zip = new PizZip(first);
-    const doc = new Docxtemplater(zip, {
-      delimiters: { start: "[[", end: "]]" },
-      linebreaks: true,
-    });
-    const data = {};
-    for (let n = 1; n <= 105; n++) data[`q${n}`] = "";
-    data.q73 = "Leitura & cultura <bairro>\nLinha 2 😀";
-    doc.render(data);
-    const rendered = doc.getZip().generate({ type: "nodebuffer", compression: "DEFLATE" });
-    const text = readAllDocumentText(rendered);
-    expect(text).toContain("Leitura & cultura <bairro>\nLinha 2 😀");
-    expect(text).toContain("Pergunta 999.");
-    expect(text).toContain("Instruções para uma ferramenta");
-    expect(text).not.toContain("[[q");
-  });
+    const sourceLines = source.split("\n");
+    const templateLines = first.split("\n");
+    expect(templateLines).toHaveLength(sourceLines.length);
 
-  test("preserva verbatim o texto decodificado de todos os parágrafos fora dos espaços de resposta", () => {
-    const faithfulParser = new XMLParser({
-      ignoreAttributes: false,
-      preserveOrder: true,
-      trimValues: false,
-      parseTagValue: false,
-    });
-
-    function inlineText(nodes) {
-      if (!Array.isArray(nodes)) return "";
-      let out = "";
-      for (const item of nodes) {
-        if (!item || typeof item !== "object") continue;
-        if ("#text" in item) {
-          out += String(item["#text"] ?? "");
-          continue;
-        }
-        if (item["w:tab"]) {
-          out += "\t";
-          continue;
-        }
-        if (item["w:br"] || item["w:cr"]) {
-          out += "\n";
-          continue;
-        }
-        if (item["w:t"]) {
-          out += inlineText(item["w:t"]);
-          continue;
-        }
-        for (const [key, value] of Object.entries(item)) {
-          if (key === ":@" || key.endsWith("Pr")) continue;
-          out += inlineText(value);
-        }
-      }
-      return out;
+    const changed = [];
+    for (let index = 0; index < sourceLines.length; index++) {
+      if (sourceLines[index] !== templateLines[index]) changed.push(index);
+    }
+    expect(changed).toHaveLength(105);
+    const replacedTags = changed.map((index) => templateLines[index]);
+    expect(new Set(replacedTags).size).toBe(105);
+    for (const index of changed) {
+      expect(templateLines[index]).toMatch(/^\[\[q\d+\]\]$/);
+      expect(sourceLines[index]).toMatch(/^_{5,}$/);
     }
 
-    function paragraphTexts(docxBuffer) {
-      const xml = readZipEntryText(docxBuffer, "word/document.xml");
-      const parsed = faithfulParser.parse(xml);
-      const texts = [];
-      function visit(node) {
-        if (!node || typeof node !== "object") return;
-        if (Array.isArray(node)) {
-          node.forEach(visit);
-          return;
-        }
-        for (const [key, value] of Object.entries(node)) {
-          if (key === ":@") continue;
-          if (key === "w:p") {
-            const list = Array.isArray(value) ? value : [value];
-            texts.push(inlineText(list));
-          }
-          visit(value);
-        }
-      }
-      visit(parsed);
-      return texts;
-    }
-
-    const source = readFileSync(ANEXO_I_PATH);
-    const sourceTexts = paragraphTexts(source);
-    const replacedByNumber = new Map();
-    sourceTexts.forEach((text, index) => {
-      const match = text.trim().match(/^Pergunta\s+(\d+)\.\s*\S/);
-      if (!match) return;
-      const n = Number(match[1]);
-      if (n < 1 || n > 105) return;
-      const nextText = (sourceTexts[index + 1] ?? "").trim();
-      if (/^_{5,}$/.test(nextText)) replacedByNumber.set(index + 1, n);
-    });
-    expect(replacedByNumber.size).toBe(105);
-
-    const expectedCompiled = sourceTexts.map((text, index) =>
-      replacedByNumber.has(index) ? `[[q${replacedByNumber.get(index)}]]` : text,
+    expect(first).toContain(
+      "**9.** Siga o passo a passo logo antes da pergunta 998 para assinar sua resposta.",
     );
-    const sourceNonResponse = sourceTexts.filter((_, index) => !replacedByNumber.has(index));
-
-    const template = compileAnexoITemplate(source);
-    const compiledTexts = paragraphTexts(template);
-    expect(compiledTexts).toHaveLength(sourceTexts.length);
-    expect(compiledTexts.filter((_, index) => !replacedByNumber.has(index))).toEqual(sourceNonResponse);
-    expect(compiledTexts).toEqual(expectedCompiled);
-
-    const zip = new PizZip(template);
-    const doc = new Docxtemplater(zip, {
-      delimiters: { start: "[[", end: "]]" },
-      linebreaks: true,
-    });
-    const data = {};
-    for (let n = 1; n <= 105; n++) data[`q${n}`] = `Resposta única ${n} & <bairro> 😀`;
-    doc.render(data);
-    const rendered = doc.getZip().generate({ type: "nodebuffer", compression: "DEFLATE" });
-    const renderedTexts = paragraphTexts(rendered);
-    expect(renderedTexts).toHaveLength(sourceTexts.length);
-    expect(renderedTexts.filter((_, index) => !replacedByNumber.has(index))).toEqual(sourceNonResponse);
-
-    const text9 = "9. Siga o passo a passo logo antes da pergunta 998 para assinar sua resposta.";
-    expect(sourceNonResponse).toContain(text9);
-    expect(compiledTexts).toContain(text9);
-    expect(renderedTexts).toContain(text9);
-    const prefix2 = "2. Arquivo do Anexo III recebido junto";
-    expect(sourceNonResponse.some((t) => t.startsWith(prefix2))).toBe(true);
-    expect(compiledTexts.some((t) => t.startsWith(prefix2))).toBe(true);
-    expect(renderedTexts.some((t) => t.startsWith(prefix2))).toBe(true);
+    expect(first).toContain("**2. Arquivo do** Anexo III recebido junto");
+    expect(first).not.toContain("[[q993]]");
   });
 
-  test("falha em DOCX inválido ou pergunta sem espaço de resposta", () => {
-    expect(() => compileAnexoITemplate(Buffer.from("não é zip"))).toThrow(/DOCX/i);
-    const withoutSpace = replaceDocxEntry(
-      readFileSync(ANEXO_I_PATH),
-      "word/document.xml",
-      (xml) => stripUnderscoreLinesAfter(xml, 73),
-    );
+  test("falha em Markdown inválido ou pergunta sem espaço de resposta", () => {
+    expect(() => compileAnexoITemplate("não é o Anexo I")).toThrow(/Anexo I|Pergunta/i);
+    expect(() => compileAnexoITemplate(Buffer.from("docx"))).toThrow(/Markdown/i);
+
+    const withoutSpace = stripResponseLinesAfter(readFileSync(ANEXO_I_PATH, "utf8"), 73);
     expect(() => compileAnexoITemplate(withoutSpace)).toThrow(/resposta/i);
   });
 });
 
 describe("buildAnexoIModel", () => {
-  it("extrai 999 perguntas no mapa, 46 instrumentos com cadernos e o hash da fonte", () => {
-    const source = readFileSync(ANEXO_I_PATH);
+  it("extrai 999 perguntas no mapa, 46 instrumentos com cadernos .md e o hash da fonte", () => {
+    const source = readFileSync(ANEXO_I_PATH, "utf8");
     const model = buildAnexoIModel(source);
 
     expect(Object.keys(model.questions)).toHaveLength(999);
@@ -380,43 +229,45 @@ describe("buildAnexoIModel", () => {
     expect(model.questions[73].prompt).toContain("Que problema");
     expect(model.questions[993].prompt.length).toBeGreaterThan(0);
     expect(model.questions[999].prompt).toContain("PDF");
+    expect(model.questions[105].step).toBe(3);
+    expect(model.questions[993].step).toBe(4);
     expect(model.questions[106].inAnexoI).toBe(false);
     expect(model.questions[992].inAnexoI).toBe(false);
 
     expect(model.instruments).toHaveLength(46);
     expect(new Set(model.instruments.map((item) => item.id)).size).toBe(46);
     expect(new Set(model.instruments.map((item) => item.questionNumber)).size).toBe(46);
+    expect(new Set(model.instruments.map((item) => item.caderno)).size).toBe(27);
     for (const item of model.instruments) {
       expect(typeof item.id).toBe("string");
       expect(item.id.length).toBeGreaterThan(0);
       expect(Number.isInteger(item.questionNumber)).toBe(true);
       expect(item.title.length).toBeGreaterThan(0);
       expect(item.prompt.length).toBeGreaterThan(0);
-      expect(item.caderno).toMatch(/^anexo_III_caderno.*\.docx$/);
+      expect(item.caderno).toMatch(/^anexo_III_caderno.*\.md$/);
+      expect(item.caderno).not.toMatch(/\.docx$/);
       expect(existsSync(join(sourceDir, item.caderno))).toBe(true);
     }
 
     const subvencao = model.instruments.find((item) => item.questionNumber === 7);
     expect(subvencao.title).toBe("Subvenção econômica");
-    expect(subvencao.caderno).toBe("anexo_III_caderno_documentos_14_a_17.docx");
+    expect(subvencao.caderno).toBe("anexo_III_caderno_documentos_14_a_17.md");
     expect(model.sourceSha256).toBe(sha256(source));
     expect("documents" in model).toBe(false);
     expect("sourceVersion" in model).toBe(false);
   });
 
-  it("rejeita DOCX sem uma das perguntas obrigatórias do Anexo I", () => {
-    const broken = replaceDocxEntry(readFileSync(ANEXO_I_PATH), "word/document.xml", (xml) => {
-      const pRegex = /<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g;
-      return xml.replace(pRegex, (p) =>
-        p.includes(">Pergunta 999") || (p.includes("Pergunta") && p.includes(">999<")) ? "" : p,
-      );
-    });
+  it("rejeita Markdown sem uma das perguntas obrigatórias do Anexo I", () => {
+    const broken = readFileSync(ANEXO_I_PATH, "utf8").replace(
+      /^\*\*Pergunta 999\.[^\n]*\n?/m,
+      "",
+    );
     expect(() => buildAnexoIModel(broken)).toThrow(/999|Pergunta/i);
   });
 });
 
 describe("syncEscritoresFuturo", () => {
-  it("edições web substituem My Maps inclusive no relacionamento do hyperlink e a orientação textual (I1)", () => {
+  it("copia Markdown sem reescrever, publica assets e mantém originais arquivados", () => {
     const beforeHashes = new Map(
       readdirSync(sourceDir, { withFileTypes: true })
         .filter((entry) => entry.isFile())
@@ -425,66 +276,90 @@ describe("syncEscritoresFuturo", () => {
     const tempFrontend = makeTempDir("escritores-public-");
     const result = syncEscritoresFuturo({ rootDir, frontendDir: tempFrontend });
 
-    const introConsulte =
-      "Antes de responder, consulte o mapa público no OpenStreetMap (mapa-base aberto) e, apenas quando publicados oficialmente nesta página, os dados cadastrais municipais de imóveis: ";
-    const postAnexoI =
-      "Use o mapa-base do OpenStreetMap para explorar o território e escolher onde a sua ideia pode acontecer. Dados municipais de matrícula, uso e ocupação só aparecem quando a base oficial estiver publicada; caso ainda não estejam, preencha manualmente endereço, bairro, ponto de referência ou coordenadas do local sem inventar matrícula.";
-    const postAnexoII =
-      ". Use o mapa para apoiar a escolha do local da ideia e, quando a base municipal oficial estiver publicada, para consultar dados cadastrais publicados. Enquanto a base municipal não estiver publicada, informe manualmente endereço, bairro, ponto de referência ou coordenadas; não preencha matrícula sem fonte oficial.";
-    const introRegras =
-      "Mapa público no OpenStreetMap (mapa-base aberto) e, apenas quando publicados oficialmente nesta página, dados cadastrais municipais de imóveis: ";
-    const postRegras =
-      ". Use-o para consultar contexto geográfico do OpenStreetMap e, somente quando a base municipal oficial estiver publicada, dados cadastrais de imóveis. Se a base ainda não estiver publicada, oriente preenchimento manual de endereço, bairro, referência ou coordenadas, sem presumir matrícula nem situação de cartório.";
+    expect(result.documentCount).toBe(32);
 
-    const expectedGuidance = new Map([
-      [ANEXO_I, [introConsulte, postAnexoI]],
-      [ANEXO_II, [introConsulte, postAnexoII]],
-      [REGRAS_COMUNS, [introRegras, postRegras]],
-    ]);
+    const model = JSON.parse(readFileSync(result.modelPath, "utf8"));
+    expect(model.documents).toHaveLength(32);
 
-    for (const name of [ANEXO_I, ANEXO_II, REGRAS_COMUNS]) {
-      const output = publicDocumentPath(tempFrontend, name);
-      assert.equal(existsSync(output), true);
-      assert.equal(containsGoogleMaps(output), false);
-      assert.equal(containsText(output, OSM_MAP_URL), true);
-      const rels = readZipEntryText(output, "word/_rels/document.xml.rels");
-      expect(rels).toContain(`Target="${OSM_MAP_URL}"`);
-      expect(rels).not.toMatch(/google\.com\/maps/i);
-
-      const xml = readZipEntryText(output, "word/document.xml");
-      expect(xml).toContain(`<w:t xml:space="preserve">${OSM_MAP_URL}</w:t>`);
-      const text = readAllDocumentText(output);
-      for (const expected of expectedGuidance.get(name) ?? []) {
-        expect(text, `${name} deve conter orientação literal`).toContain(expected);
-        expect(containsText(output, expected), `${name} run literal`).toBe(true);
-      }
-      expect(text).not.toContain("registrados em cartório, com a matrícula");
-      expect(text).not.toContain("matrícula do imóvel");
-      expect(text).not.toContain("Use-o para conferir a matrícula");
+    const names = model.documents.map((doc) => doc.name);
+    expect(new Set(names).size).toBe(32);
+    for (const name of names) {
+      expect(name).toMatch(/\.md$/);
+      expect(name).not.toMatch(/\.docx$/);
     }
 
+    // Decreto canônico fica fora do catálogo e fora do público.
+    expect(names).not.toContain(DECRETO_NAME);
+    expect(existsSync(publicDocumentPath(tempFrontend, DECRETO_NAME))).toBe(false);
+
+    // Originais DOCX arquivados, fora do público e fora da raiz canônica.
+    const archived = readdirSync(archiveDir).filter((name) => name.endsWith(".docx"));
+    expect(archived).toHaveLength(33);
+    expect(readdirSync(sourceDir).filter((name) => name.endsWith(".docx"))).toEqual([]);
+    expect(existsSync(join(sourceDir, DECRETO_NAME))).toBe(true);
+
+    for (const doc of model.documents) {
+      const canonical = readCanonical(doc.name);
+      const published = readFileSync(publicDocumentPath(tempFrontend, doc.name));
+      expect(doc.path).toBe(`/escritores-do-futuro/anexos/${doc.name}`);
+      expect(publicDocumentPath(tempFrontend, doc.name)).toBe(join(tempFrontend, "public", doc.path));
+      assert.ok(published.equals(canonical), `${doc.name} deve ser cópia byte a byte da fonte`);
+      expect(doc.sourceSha256).toBe(sha256(canonical));
+      expect(doc.sha256).toBe(doc.sourceSha256);
+      expect(doc.bytes).toBe(canonical.byteLength);
+      expect(Array.isArray(doc.assetPaths)).toBe(true);
+      expect(existsSync(result.modelPath)).toBe(true);
+    }
+
+    // Todos os assets relativos publicados e byte a byte com a fonte canônica.
+    expect(allReferencedAssetsExist(tempFrontend, model.documents)).toBe(true);
+    for (const doc of model.documents) {
+      for (const ref of doc.assetPaths) {
+        expect(ref).toMatch(/^\.\.\/assets\//);
+        const url = new URL(ref, `https://codaqui.dev${doc.publicPath}`);
+        const published = readFileSync(join(tempFrontend, "public", url.pathname));
+        const canonical = readFileSync(join(sourceDir, ref.replace(/^\.\.\//, "")));
+        assert.ok(published.equals(canonical), `asset ${ref} deve ser cópia byte a byte`);
+      }
+    }
+
+    // Modelo público com somente q1–q105, derivado do Anexo I canônico.
     const modeloPath = templatePublicPath(tempFrontend);
-    const modeloText = readAllDocumentText(modeloPath);
-    expect(modeloText).toContain(introConsulte);
-    expect(modeloText).toContain(postAnexoI);
-    expect(modeloText).not.toContain("registrados em cartório, com a matrícula");
-    expect(modeloText).not.toContain("matrícula do imóvel");
-    expect(readZipEntryText(modeloPath, "word/document.xml")).toContain(
-      `<w:t xml:space="preserve">${OSM_MAP_URL}</w:t>`,
-    );
+    assert.equal(existsSync(modeloPath), true);
+    const modelo = readFileSync(modeloPath, "utf8");
+    const expectedModelo = compileAnexoITemplate(readFileSync(ANEXO_I_PATH, "utf8"));
+    expect(modelo).toBe(expectedModelo);
+    expect(countPlaceholders(modelo)).toBe(105);
+    expect(hasPlaceholder(modelo, 993)).toBe(false);
+    expect(modelo).toContain(OSM_MAP_URL);
+    expect(modelo).not.toMatch(/google\.com\/maps|mymaps/i);
+
+    // Orientação OSM literal nos três documentos de edição web, My Maps em nenhum ativo.
+    for (const name of WEB_EDITION_NAMES) {
+      const published = readFileSync(publicDocumentPath(tempFrontend, name), "utf8");
+      const guidance = MAP_GUIDANCE[name];
+      expect(published, `${name} deve conter a URL OSM`).toContain(OSM_MAP_URL);
+      for (const sentence of guidance) {
+        expect(published, `${name} deve conter orientação literal`).toContain(sentence);
+      }
+      expect(published).not.toContain("registrados em cartório, com a matrícula");
+      expect(published).not.toContain("matrícula do imóvel");
+      expect(published).not.toContain("Use-o para conferir a matrícula");
+    }
+    for (const doc of model.documents) {
+      const published = readFileSync(publicDocumentPath(tempFrontend, doc.name), "utf8");
+      expect(published, `${doc.name} não deve conter My Maps`).not.toMatch(
+        /google\.com\/maps|mymaps/i,
+      );
+      expect(published).not.toContain(MY_MAPS_URL);
+    }
 
     for (const [name, hash] of beforeHashes) {
       expect(sha256(readFileSync(join(sourceDir, name)))).toBe(hash);
     }
-
-    expect(result.documentCount).toBeGreaterThan(0);
-    expect(existsSync(result.modelPath)).toBe(true);
-    expect(result.modelPath).toBe(
-      join(tempFrontend, "src", "data", "escritores-futuro", "anexo-i.generated.json"),
-    );
   });
 
-  it("mantém nomes originais, três documentos obrigatórios, cadernos intactos e hashes fiéis", () => {
+  it("mantém nomes originais, três documentos obrigatórios, 29 cadernos e o decreto fora do catálogo", () => {
     const tempFrontend = makeTempDir("escritores-manifest-");
     const { modelPath, documentCount } = syncEscritoresFuturo({ rootDir, frontendDir: tempFrontend });
     const model = JSON.parse(readFileSync(modelPath, "utf8"));
@@ -492,48 +367,35 @@ describe("syncEscritoresFuturo", () => {
     expect(Object.keys(model.questions)).toHaveLength(999);
     expect(model.instruments).toHaveLength(46);
     expect(model.documents).toHaveLength(documentCount);
-    expect(model.sourceSha256).toBe(sha256(readFileSync(ANEXO_I_PATH)));
+    expect(documentCount).toBe(32);
+    expect(model.sourceSha256).toBe(sha256(readCanonical(ANEXO_I_FILENAME)));
     expect(model.sourceVersion).toMatch(/^[0-9a-f]{64}$/);
 
     const required = model.documents.filter((doc) => doc.required);
-    expect(required.map((doc) => doc.name).sort()).toEqual([...MANDATORY_NAMES].sort());
+    expect(required.map((doc) => doc.name).sort()).toEqual([...MANDATORY_ANEXO_III_FILES].sort());
 
     const cadernoNamesOnDisk = readdirSync(sourceDir).filter((name) =>
-      /^anexo_III_caderno.*\.docx$/.test(name),
+      /^anexo_III_caderno.*\.md$/.test(name),
     );
-    expect(cadernoNamesOnDisk.length).toBe(29);
+    expect(cadernoNamesOnDisk).toHaveLength(29);
     const anexosDir = join(tempFrontend, "public", "escritores-do-futuro", "anexos");
-    const generatedNames = readdirSync(anexosDir).sort();
-    expect(generatedNames).toEqual(
-      [...WEB_EDITION_NAMES, ...cadernoNamesOnDisk].sort(),
-    );
+    const generatedNames = readdirSync(anexosDir).filter((name) => name.endsWith(".md")).sort();
+    expect(generatedNames).toEqual([...WEB_EDITION_NAMES, ...cadernoNamesOnDisk].sort());
 
-    for (const doc of model.documents) {
-      const publicPath = publicDocumentPath(tempFrontend, doc.name);
-      const sourcePath = join(sourceDir, doc.name);
-      expect(doc.path).toBe(`/escritores-do-futuro/anexos/${doc.name}`);
-      expect(publicPath).toBe(join(tempFrontend, "public", doc.path));
-      expect(doc.sourceSha256).toBe(sha256(readFileSync(sourcePath)));
-      expect(doc.sha256).toBe(sha256(readFileSync(publicPath)));
-      if (doc.kind === "caderno") {
-        expect(readFileSync(publicPath).equals(readFileSync(sourcePath))).toBe(true);
-      }
-    }
+    const byKind = model.documents.reduce((acc, doc) => {
+      acc[doc.kind] = (acc[doc.kind] ?? 0) + 1;
+      return acc;
+    }, {});
+    expect(byKind).toEqual({ "anexo-i": 1, "anexo-ii": 1, "regras-comuns": 1, caderno: 29 });
 
-    const modeloPath = templatePublicPath(tempFrontend);
-    expect(existsSync(modeloPath)).toBe(true);
-    const modelo = readFileSync(modeloPath);
-    expect(countUniquePlaceholders(modelo)).toBe(105);
-    expect(hasPlaceholder(modelo, 993)).toBe(false);
-    expect(containsGoogleMaps(modelo)).toBe(false);
-    expect(containsText(modelo, OSM_MAP_URL)).toBe(true);
-    expect(readAllDocumentText(modelo)).toContain(
-      "9. Siga o passo a passo logo antes da pergunta 998 para assinar sua resposta.",
+    const modelo = readFileSync(templatePublicPath(tempFrontend), "utf8");
+    expect(modelo).toContain(
+      "**9.** Siga o passo a passo logo antes da pergunta 998 para assinar sua resposta.",
     );
-    expect(readAllDocumentText(modelo)).toContain("2. Arquivo do Anexo III recebido junto");
+    expect(modelo).toContain("**2. Arquivo do** Anexo III recebido junto");
   });
 
-  it("é idempotente e calcula sourceVersion agregada das fontes", () => {
+  it("é idempotente e recalcula sourceVersion agregada quando um caderno muda", () => {
     const tempFrontend = makeTempDir("escritores-idempotent-");
     const first = syncEscritoresFuturo({ rootDir, frontendDir: tempFrontend });
     const firstJson = readFileSync(first.modelPath, "utf8");
@@ -552,90 +414,79 @@ describe("syncEscritoresFuturo", () => {
     expect(second.documentCount).toBe(first.documentCount);
 
     const fixture = makeSourceFixture((dir) => {
-      const target = join(dir, "anexo_III_caderno_documento_10.docx");
-      const updated = replaceDocxEntry(
-        readFileSync(target),
-        "docProps/core.xml",
-        (xml) => xml.replace("<", "<!-- versão alterada --><"),
-      );
-      writeFileSync(target, updated);
+      const target = join(dir, "anexo_III_caderno_documento_10.md");
+      writeFileSync(target, `${readFileSync(target, "utf8")}\n`, "utf8");
     });
     const fixtureResult = syncEscritoresFuturo(fixture);
     const fixtureModel = JSON.parse(readFileSync(fixtureResult.modelPath, "utf8"));
     expect(fixtureModel.sourceVersion).not.toBe(firstModel.sourceVersion);
     expect(fixtureModel.sourceSha256).toBe(firstModel.sourceSha256);
+    expect(fixtureResult.documentCount).toBe(32);
   });
 
-  test("patch ausente, DOCX inválido ou pergunta sem espaço interrompe o build", () => {
-    assert.throws(() => syncWithFixtureSemMapa(), /patch|mapa|resposta/i);
-
-    const badZip = makeSourceFixture((dir) => {
-      writeFileSync(join(dir, "03_anexo_II_procedimentos_e_exigencias_legais.docx"), Buffer.from("corrompido"));
+  test("falha com DOCX ativo, My Maps ou link de asset ausente", () => {
+    const docxAtivo = makeSourceFixture((dir) => {
+      cpSync(
+        join(archiveDir, "anexo_III_caderno_documento_52.docx"),
+        join(dir, "anexo_III_caderno_documento_52.docx"),
+      );
     });
-    assert.throws(() => syncEscritoresFuturo(badZip), /patch|mapa|resposta|DOCX|inválid/i);
+    assert.throws(() => syncEscritoresFuturo(docxAtivo), /DOCX/i);
+    expect(existsSync(join(docxAtivo.frontendDir, "public", "escritores-do-futuro", "anexos"))).toBe(
+      false,
+    );
 
-    const noSpace = makeSourceFixture((dir) => {
-      const anexoIPath = join(dir, "02_anexo_I_rascunho_da_ideia.docx");
+    const comMyMaps = makeSourceFixture((dir) => {
+      const target = join(dir, "anexo_III_caderno_documento_11.md");
+      writeFileSync(target, `${readFileSync(target, "utf8")}\n${MY_MAPS_URL}\n`, "utf8");
+    });
+    assert.throws(() => syncEscritoresFuturo(comMyMaps), /My Maps|maps\.google/i);
+
+    const assetAusente = makeSourceFixture((dir) => {
+      rmSync(join(dir, "assets", "anexo_III_regras_comuns_image2.png"));
+    });
+    assert.throws(() => syncEscritoresFuturo(assetAusente), /asset/i);
+
+    const linkQuebrado = makeSourceFixture((dir) => {
+      const target = join(dir, REGRAS_COMUNS_FILENAME);
       writeFileSync(
-        anexoIPath,
-        replaceDocxEntry(readFileSync(anexoIPath), "word/document.xml", (xml) =>
-          stripUnderscoreLinesAfter(xml, 75),
+        target,
+        readFileSync(target, "utf8").replace(
+          "anexo_III_regras_comuns_image2.png",
+          "anexo_III_regras_comuns_image_inexistente.png",
         ),
+        "utf8",
       );
     });
-    assert.throws(() => syncEscritoresFuturo(noSpace), /patch|mapa|resposta/i);
+    assert.throws(() => syncEscritoresFuturo(linkQuebrado), /asset/i);
+    expect(
+      existsSync(join(linkQuebrado.frontendDir, "public", "escritores-do-futuro", "anexos")),
+    ).toBe(false);
+  });
 
-    const missingCaderno = makeSourceFixture((dir) => {
-      rmSync(join(dir, "anexo_III_caderno_documento_31.docx"));
-    });
-    assert.throws(() => syncEscritoresFuturo(missingCaderno), /caderno|ausente/i);
-
-    for (const name of WEB_EDITION_NAMES) {
-      const missingRelsPatch = makeSourceFixture((dir) => {
-        const file = join(dir, name);
-        writeFileSync(
-          file,
-          replaceDocxEntry(readFileSync(file), "word/_rels/document.xml.rels", (rels) =>
-            rels.replace(/https:\/\/www\.google\.com\/maps\/d\/edit\?[^"]+/, OSM_MAP_URL),
-          ),
-        );
-      });
-      assert.throws(
-        () => syncEscritoresFuturo(missingRelsPatch),
-        /patch|mapa|resposta/i,
-        `deve falhar quando o patch de mapa falta no rels de ${name}`,
-      );
-    }
-
+  test("falha em drift de orientação, pergunta sem resposta, caderno ausente ou Anexo I inválido", () => {
     const guidanceDriftByFile = {
-      [ANEXO_I]: [
-        ["registrados em cartório, com a matrícula", "registrados no cartório, com a matrícula"],
-        ["Use-o para escolher onde a sua ideia", "Use-o para localizar onde a sua ideia"],
+      [ANEXO_I_FILENAME]: [
+        ["Use o mapa-base do OpenStreetMap para explorar o território", "Use o mapa-base do OpenStreetMap para explorar a região"],
       ],
-      [ANEXO_II]: [
-        ["registrados em cartório, com a matrícula", "registrados no cartório, com a matrícula"],
-        ["Ele ajuda a escolher onde a sua ideia", "Ele serve para escolher onde a sua ideia"],
+      [ANEXO_II_FILENAME]: [
+        [". Use o mapa para apoiar a escolha do local da ideia", ". Use o mapa para escolher o local da ideia"],
       ],
-      [REGRAS_COMUNS]: [
-        ["Mapa georreferenciado de todos os imóveis", "Mapa completo de todos os imóveis"],
-        ["Use-o para conferir a matrícula", "Use-o para ver a matrícula"],
+      [REGRAS_COMUNS_FILENAME]: [
+        ["Mapa público no OpenStreetMap (mapa-base aberto)", "Mapa público no OpenStreetMap (mapa aberto)"],
       ],
     };
     for (const name of WEB_EDITION_NAMES) {
       for (const [from, to] of guidanceDriftByFile[name] ?? []) {
         const driftFixture = makeSourceFixture((dir) => {
           const file = join(dir, name);
-          writeFileSync(
-            file,
-            replaceDocxEntry(readFileSync(file), "word/document.xml", (xml) => {
-              assert.ok(xml.includes(from), `fixture contém trecho de origem ${from}`);
-              return xml.replace(from, to);
-            }),
-          );
+          const content = readFileSync(file, "utf8");
+          assert.ok(content.includes(from), `fixture contém trecho de origem ${from}`);
+          writeFileSync(file, content.replace(from, to), "utf8");
         });
         assert.throws(
           () => syncEscritoresFuturo(driftFixture),
-          /patch|mapa|orienta/i,
+          /orienta|mapa/i,
           `deve falhar em source drift de orientação (${from}) em ${name}`,
         );
         assert.equal(
@@ -645,16 +496,32 @@ describe("syncEscritoresFuturo", () => {
         );
       }
     }
-  });
 
-  it("falha sem deixar saídas parciais quando a fonte está inválida", () => {
-    const fixture = makeSourceFixture((dir) => {
-      const target = join(dir, REGRAS_COMUNS);
-      writeFileSync(target, Buffer.from("arquivo quebrado"));
+    const semResposta = makeSourceFixture((dir) => {
+      const anexoIPath = join(dir, ANEXO_I_FILENAME);
+      writeFileSync(
+        anexoIPath,
+        stripResponseLinesAfter(readFileSync(anexoIPath, "utf8"), 75),
+        "utf8",
+      );
     });
-    expect(() => syncEscritoresFuturo(fixture)).toThrow();
-    expect(existsSync(join(fixture.frontendDir, "public", "escritores-do-futuro", "anexos"))).toBe(false);
-    expect(existsSync(templatePublicPath(fixture.frontendDir))).toBe(false);
+    assert.throws(() => syncEscritoresFuturo(semResposta), /resposta/i);
+
+    const missingCaderno = makeSourceFixture((dir) => {
+      rmSync(join(dir, "anexo_III_caderno_documento_31.md"));
+    });
+    assert.throws(() => syncEscritoresFuturo(missingCaderno), /caderno|ausente/i);
+
+    const anexoIInvalido = makeSourceFixture((dir) => {
+      writeFileSync(join(dir, ANEXO_I_FILENAME), Buffer.from("corrompido"));
+    });
+    assert.throws(() => syncEscritoresFuturo(anexoIInvalido), /Anexo I|Markdown|Pergunta|UTF-8/i);
+
+    for (const fixture of [semResposta, missingCaderno, anexoIInvalido]) {
+      expect(existsSync(join(fixture.frontendDir, "public", "escritores-do-futuro", "anexos"))).toBe(
+        false,
+      );
+    }
   });
 
   it("está integrado ao sync:content (predev/prebuild) do frontend", () => {

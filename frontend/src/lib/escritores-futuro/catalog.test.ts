@@ -11,9 +11,9 @@ import { instrumentRules } from "./instrument-rules";
 import type { ActionTag, ParticipantTag } from "./types";
 
 const REQUIRED_ALWAYS_NAMES = [
-  "anexo_III_regras_comuns.docx",
-  "anexo_III_caderno_documentos_01_a_05_e_07.docx",
-  "anexo_III_caderno_documento_06.docx",
+  "anexo_III_regras_comuns.md",
+  "anexo_III_caderno_documentos_01_a_05_e_07.md",
+  "anexo_III_caderno_documento_06.md",
 ];
 
 describe("instrumentRules", () => {
@@ -49,7 +49,7 @@ describe("instrumentRules", () => {
     expect(definition).toBeDefined();
     expect(definition?.instrumentId).toBe("q24-colaboracao");
     expect(definition?.questionNumber).toBe(24);
-    expect(definition?.caderno).toBe("anexo_III_caderno_documento_31.docx");
+    expect(definition?.caderno).toBe("anexo_III_caderno_documento_31.md");
     expect(definition?.title).toContain("Termo de colaboração");
     expect(definition?.prompt.length).toBeGreaterThan(0);
     expect(definition?.prompt).not.toContain("Pergunta 106");
@@ -129,7 +129,7 @@ describe("selectKitDocuments", () => {
     const draft = createKitReadyDraft();
     draft.execution.selectedInstruments = ["q7-subvencao", "q8-bonus"];
     expect(selectKitDocuments(draft.execution).map((file) => file.name)
-      .filter((name) => name === "anexo_III_caderno_documentos_14_a_17.docx")).toHaveLength(1);
+      .filter((name) => name === "anexo_III_caderno_documentos_14_a_17.md")).toHaveLength(1);
   });
 
   it("inclui sempre os três obrigatórios do Anexo III e a edição web do Anexo II, sem o Anexo I em branco", () => {
@@ -138,10 +138,10 @@ describe("selectKitDocuments", () => {
     const names = docs.map((file) => file.name);
 
     expect(names).toHaveLength(4);
-    for (const name of [...REQUIRED_ALWAYS_NAMES, "03_anexo_II_procedimentos_e_exigencias_legais.docx"]) {
+    for (const name of [...REQUIRED_ALWAYS_NAMES, "03_anexo_II_procedimentos_e_exigencias_legais.md"]) {
       expect(names).toContain(name);
     }
-    expect(names).not.toContain("02_anexo_I_rascunho_da_ideia.docx");
+    expect(names).not.toContain("02_anexo_I_rascunho_da_ideia.md");
 
     for (const requiredName of REQUIRED_ALWAYS_NAMES) {
       expect(docs.find((file) => file.name === requiredName)?.required).toBe(true);
@@ -178,7 +178,7 @@ describe("selectKitDocuments", () => {
     expect(second).toEqual(first);
     const names = second.map((doc) => doc.name);
     expect(new Set(names).size).toBe(names.length);
-    expect(names.filter((name) => name === "anexo_III_caderno_documentos_30_33_46_e_47.docx")).toHaveLength(1);
+    expect(names.filter((name) => name === "anexo_III_caderno_documentos_30_33_46_e_47.md")).toHaveLength(1);
   });
 
   it("não adiciona caderno para obras (30–53) ou regra comum (71)", () => {
@@ -222,7 +222,7 @@ describe("createEmptyIdea", () => {
     expect(draft.location.point).toBeNull();
     expect(draft.openQuestions).toEqual([]);
     expect(draft.files.map((file) => file.name).sort()).toEqual(
-      [...REQUIRED_ALWAYS_NAMES, "03_anexo_II_procedimentos_e_exigencias_legais.docx"].sort(),
+      [...REQUIRED_ALWAYS_NAMES, "03_anexo_II_procedimentos_e_exigencias_legais.md"].sort(),
     );
 
     draft.concept.q72 = "Mutado";

@@ -15,7 +15,8 @@ import {
   DECRETO_FILENAME,
   detectPendingPhysicalPresentationRules,
 } from "./lib/docx-to-markdown.mjs";
-import { REGRAS_COMUNS_FILENAME } from "./lib/escritores-docx.mjs";
+
+const REGRAS_COMUNS_DOCX_FILENAME = "anexo_III_regras_comuns.docx";
 
 function sha256Hex(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
@@ -94,7 +95,7 @@ export function runMigration(options) {
   }));
 
   const regrasResult = results.find(
-    ({ result }) => result.documentName === REGRAS_COMUNS_FILENAME,
+    ({ result }) => result.documentName === REGRAS_COMUNS_DOCX_FILENAME,
   )?.result;
   const pendingPhysicalPresentationRules = regrasResult
     ? detectPendingPhysicalPresentationRules(regrasResult.markdown)
@@ -148,13 +149,15 @@ export function runMigration(options) {
 function main() {
   const scriptsDir = dirname(fileURLToPath(import.meta.url));
   const rootDir = resolve(scriptsDir, "..", "..");
-  const sourceDir = join(rootDir, "escritores-do-futuro");
-  const migracaoDir = join(sourceDir, "migracao");
+  const canonicalDir = join(rootDir, "escritores-do-futuro");
+  const sourceDir = join(canonicalDir, "migracao", "docx-original");
+  const migracaoDir = join(canonicalDir, "migracao");
   const summary = runMigration({
     sourceDir,
     markdownDir: join(migracaoDir, "markdown"),
     assetsDir: join(migracaoDir, "assets"),
     manifestPath: join(migracaoDir, "document-manifest.json"),
+    qrDir: canonicalDir,
   });
   console.log(
     `Migração concluída: ${summary.documents} documentos, 0 divergências não autorizadas.`,

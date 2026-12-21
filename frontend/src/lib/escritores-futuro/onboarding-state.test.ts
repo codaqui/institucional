@@ -178,12 +178,12 @@ describe("atualizações de campos (setConcept, setCommunication, setLocation, s
     };
     expect(selected.draft.files).toEqual(selectKitDocuments(expectedExecution));
     expect(selected.draft.files.map((file) => file.name)).toContain(
-      "anexo_III_caderno_documentos_14_a_17.docx",
+      "anexo_III_caderno_documentos_14_a_17.md",
     );
     expect(
       selected.draft.files
         .map((file) => file.name)
-        .filter((name) => name === "anexo_III_caderno_documentos_14_a_17.docx"),
+        .filter((name) => name === "anexo_III_caderno_documentos_14_a_17.md"),
     ).toHaveLength(1);
     expect(selected.draft.execution.answers["24"]).toBe(state.draft.execution.answers["24"]);
 

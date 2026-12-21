@@ -386,7 +386,7 @@ describe("buildContinuationGuide", () => {
 
     const stage1 = extractSection(guide, "## Etapa 1", "## Etapa 2");
     expect(stage1).toContain("anexo_I_preenchido.docx");
-    expect(stage1).toContain("03_anexo_II_procedimentos_e_exigencias_legais.docx");
+    expect(stage1).toContain("03_anexo_II_procedimentos_e_exigencias_legais.md");
     expect(stage1).toMatch(/somente.*anexo_I_preenchido\.docx.*03_anexo_II/is);
     expect(stage1).toMatch(/sem comando/i);
     expect(stage1).toMatch(/Anexo III/);
@@ -409,8 +409,8 @@ describe("buildContinuationGuide", () => {
     expect(stage3).toContain("Iniciar");
     expect(stage3).toContain("anexo_I_preenchido.docx");
     expect(stage3).toMatch(/Anexo II (revisado|já revisado)/i);
-    expect(stage3).toContain("anexo_III_regras_comuns.docx");
-    expect(stage3).toContain("anexo_III_caderno_documentos_01_a_05_e_07.docx");
+    expect(stage3).toContain("anexo_III_regras_comuns.md");
+    expect(stage3).toContain("anexo_III_caderno_documentos_01_a_05_e_07.md");
     expect(stage3).toContain("um milhão de tokens");
 
     const stage4 = extractSection(guide, "## Etapa 4", "## Etapa 5");
@@ -476,10 +476,10 @@ describe("buildContinuationGuide", () => {
     expect(new Set(listedNames).size).toBe(listedNames.length);
     expect(
       fileListLines.filter((line) =>
-        line.startsWith("- `anexos/anexo_III_caderno_documentos_08_e_09.docx`"),
+        line.startsWith("- `anexos/anexo_III_caderno_documentos_08_e_09.md`"),
       ),
     ).toHaveLength(1);
-    expect(canonical.filter((doc) => doc.name === "anexo_III_caderno_documentos_08_e_09.docx")).toHaveLength(1);
+    expect(canonical.filter((doc) => doc.name === "anexo_III_caderno_documentos_08_e_09.md")).toHaveLength(1);
   });
 });
 
@@ -539,8 +539,8 @@ describe("buildKit", () => {
       expect(sha256Hex(delivered)).toBe(doc.sha256);
     }
 
-    expect(names.filter((name) => name === "anexos/anexo_III_caderno_documentos_08_e_09.docx")).toHaveLength(1);
-    expect(names.some((name) => name.endsWith("08_e_09.docx"))).toBe(true);
+    expect(names.filter((name) => name === "anexos/anexo_III_caderno_documentos_08_e_09.md")).toHaveLength(1);
+    expect(names.some((name) => name.endsWith("08_e_09.md"))).toBe(true);
 
     const filledDocxXml = readDocumentXml(getZipEntry(kit, "anexo_I_preenchido.docx"));
     expect(XMLValidator.validate(filledDocxXml)).toBe(true);
@@ -620,13 +620,15 @@ describe("buildKit", () => {
     }
 
     const anexoIIEntry = manifest.files.find(
-      (item) => item.path === "anexos/03_anexo_II_procedimentos_e_exigencias_legais.docx",
+      (item) => item.path === "anexos/03_anexo_II_procedimentos_e_exigencias_legais.md",
     );
     const anexoIICatalog = model.documents.find(
-      (doc) => doc.name === "03_anexo_II_procedimentos_e_exigencias_legais.docx",
+      (doc) => doc.name === "03_anexo_II_procedimentos_e_exigencias_legais.md",
     );
     expect(anexoIIEntry?.sourceSha256).toBe(anexoIICatalog?.sourceSha256);
-    expect(anexoIIEntry?.sourceSha256).not.toBe(anexoIIEntry?.sha256);
+    // Transição Markdown: o sync copia a fonte byte a byte, então a entrega
+    // pública tem o mesmo SHA-256 da canônica (o patch de mapa já está no .md).
+    expect(anexoIIEntry?.sourceSha256).toBe(anexoIIEntry?.sha256);
   });
 
   it("conceituacao.md reúne ideia, público, local, resultado, parceiros e pontos em aberto como texto", async () => {

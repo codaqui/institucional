@@ -18,13 +18,14 @@ const scriptsDir = dirname(fileURLToPath(import.meta.url));
 const frontendDir = resolve(scriptsDir, "..");
 const rootDir = resolve(frontendDir, "..");
 const sourceDir = join(rootDir, "escritores-do-futuro");
+const docxOriginalDir = join(sourceDir, "migracao", "docx-original");
 
 const ANEXO_I = "02_anexo_I_rascunho_da_ideia.docx";
 const ANEXO_II = "03_anexo_II_procedimentos_e_exigencias_legais.docx";
 const REGRAS_COMUNS = "anexo_III_regras_comuns.docx";
 const DECRETO = "01_decreto_programa_escritores_do_futuro.docx";
 const CADERNO_49 = "anexo_III_caderno_documento_49.docx";
-const ALL_DOCX = readdirSync(sourceDir).filter((name) => name.endsWith(".docx"));
+const ALL_DOCX = readdirSync(docxOriginalDir).filter((name) => name.endsWith(".docx"));
 
 const MY_MAPS_URL =
   "https://www.google.com/maps/d/edit?mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4&usp=sharing";
@@ -51,7 +52,7 @@ function makeWorkspace() {
 
 function convertFixture(documentName) {
   const { markdownDir, assetsDir } = makeWorkspace();
-  const source = readFileSync(join(sourceDir, documentName));
+  const source = readFileSync(join(docxOriginalDir, documentName));
   return convertDocxBuffer(source, {
     documentName,
     assetsDir,
@@ -321,7 +322,7 @@ describe("migração completa e manifesto", () => {
   test("converte os 33 DOCX sem divergência não autorizada", () => {
     const { markdownDir, assetsDir } = makeWorkspace();
     const results = ALL_DOCX.map((name) => {
-      const source = readFileSync(join(sourceDir, name));
+      const source = readFileSync(join(docxOriginalDir, name));
       return convertDocxBuffer(source, {
         documentName: name,
         assetsDir,
@@ -343,7 +344,7 @@ describe("migração completa e manifesto", () => {
     const { base, markdownDir, assetsDir } = makeWorkspace();
     const manifestPath = join(base, "migracao", "document-manifest.json");
     runMigration({
-      sourceDir,
+      sourceDir: docxOriginalDir,
       markdownDir,
       assetsDir,
       manifestPath,
@@ -392,7 +393,7 @@ describe("migração completa e manifesto", () => {
     const { base, markdownDir, assetsDir } = makeWorkspace();
     const manifestPath = join(base, "migracao", "document-manifest.json");
     const summary = runMigration({
-      sourceDir,
+      sourceDir: docxOriginalDir,
       markdownDir,
       assetsDir,
       manifestPath,

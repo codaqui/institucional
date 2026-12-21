@@ -10,12 +10,26 @@ import type {
   LocationSource,
 } from "./types";
 
-const ANEXO_II_FALLBACK_NAME = "03_anexo_II_procedimentos_e_exigencias_legais.docx";
-const REGRAS_COMUNS_FALLBACK_NAME = "anexo_III_regras_comuns.docx";
-const CADERNO_OBRIGATORIO_NAME = "anexo_III_caderno_documentos_01_a_05_e_07.docx";
-const CADERNO_06_NAME = "anexo_III_caderno_documento_06.docx";
+// Transição Markdown: o catálogo publica .md; .docx permanece aceito até a
+// Task 3 remover os artefatos DOCX transitórios. Os nomes-base abaixo combinam
+// com as duas extensões para o guia citar o arquivo que realmente está no ZIP.
+const ANEXO_II_BASE_NAME = "03_anexo_II_procedimentos_e_exigencias_legais";
+const REGRAS_COMUNS_BASE_NAME = "anexo_III_regras_comuns";
+const CADERNO_OBRIGATORIO_BASE_NAME = "anexo_III_caderno_documentos_01_a_05_e_07";
+const CADERNO_06_BASE_NAME = "anexo_III_caderno_documento_06";
 
-const SAFE_DOCX_NAME = /^(?!\.)(?!.*\.\.)[a-zA-Z0-9][a-zA-Z0-9_.-]*\.docx$/;
+const SAFE_ANNEX_NAME = /^(?!\.)(?!.*\.\.)[a-zA-Z0-9][a-zA-Z0-9_.-]*\.(docx|md)$/;
+
+function annexBaseName(name: string): string {
+  return name.replace(/\.(docx|md)$/, "");
+}
+
+function findAnnexByBaseName(
+  documents: readonly KitDocumentRef[],
+  baseName: string,
+): KitDocumentRef | undefined {
+  return documents.find((doc) => annexBaseName(doc.name) === baseName);
+}
 
 const QUESTION_PROMPT_BY_NUMBER: ReadonlyMap<number, string> = new Map(
   Object.values(model.questions)
@@ -51,7 +65,7 @@ function uniqueSafeDocuments(documents: readonly KitDocumentRef[]): KitDocumentR
     if (document.kind !== "anexo-ii" && document.kind !== "regras-comuns" && document.kind !== "caderno") {
       continue;
     }
-    if (!SAFE_DOCX_NAME.test(document.name)) continue;
+    if (!SAFE_ANNEX_NAME.test(document.name)) continue;
     if (seen.has(document.name)) continue;
     seen.add(document.name);
     result.push(document);
@@ -72,10 +86,10 @@ function describeDocument(document: KitDocumentRef): string {
   if (document.kind === "regras-comuns") {
     return "Anexo III — arquivo das regras comuns da montagem. Não anexe na Etapa 1; anexe a partir da conversa de Iniciar";
   }
-  if (document.name === CADERNO_OBRIGATORIO_NAME) {
+  if (annexBaseName(document.name) === CADERNO_OBRIGATORIO_BASE_NAME) {
     return "Anexo III — caderno dos documentos obrigatórios (Documentos 1, 2, 3, 4, 5 e 7). Não anexe na Etapa 1; anexe na abertura com Iniciar";
   }
-  if (document.name === CADERNO_06_NAME) {
+  if (annexBaseName(document.name) === CADERNO_06_BASE_NAME) {
     return "Anexo III — caderno do Documento 6. É o primeiro conjunto das conversas seguintes, indicado pelo arquivo de passagem";
   }
   const numbers = DOCUMENT_NUMBERS_BY_CADERNO.get(document.name) ?? [];
@@ -94,10 +108,13 @@ export function buildContinuationGuide(
 ): string {
   const docs = uniqueSafeDocuments(documents);
   const anexoIIName =
-    docs.find((doc) => doc.kind === "anexo-ii")?.name ?? ANEXO_II_FALLBACK_NAME;
+    findAnnexByBaseName(docs, ANEXO_II_BASE_NAME)?.name ?? `${ANEXO_II_BASE_NAME}.md`;
   const regrasComunsName =
-    docs.find((doc) => doc.kind === "regras-comuns")?.name ?? REGRAS_COMUNS_FALLBACK_NAME;
-  const caderno06Ref = docs.find((doc) => doc.name === CADERNO_06_NAME);
+    findAnnexByBaseName(docs, REGRAS_COMUNS_BASE_NAME)?.name ?? `${REGRAS_COMUNS_BASE_NAME}.md`;
+  const cadernoObrigatorioName =
+    findAnnexByBaseName(docs, CADERNO_OBRIGATORIO_BASE_NAME)?.name ??
+    `${CADERNO_OBRIGATORIO_BASE_NAME}.md`;
+  const caderno06Ref = findAnnexByBaseName(docs, CADERNO_06_BASE_NAME);
   const ideaName = draft.concept?.q72?.trim() || "Sem título definido";
 
   const documentLines = docs.map(
@@ -164,7 +181,7 @@ export function buildContinuationGuide(
     `   - \`anexo_I_preenchido.docx\` (o Anexo I preenchido);`,
     "   - o arquivo DOCX do Anexo II revisado por você na Etapa 2;",
     `   - \`${regrasComunsName}\` (arquivo das regras comuns do Anexo III, na subpasta \`anexos/\` do ZIP: \`anexos/${regrasComunsName}\`);`,
-    `   - \`${CADERNO_OBRIGATORIO_NAME}\` (o caderno dos documentos obrigatórios, na subpasta \`anexos/\` do ZIP: \`anexos/${CADERNO_OBRIGATORIO_NAME}\`).`,
+    `   - \`${cadernoObrigatorioName}\` (o caderno dos documentos obrigatórios, na subpasta \`anexos/\` do ZIP: \`anexos/${cadernoObrigatorioName}\`).`,
     "3. Não anexe nesta abertura outros cadernos (nem o caderno do Documento 6 e nem os cadernos de instrumentos), não anexe `LEIA-PRIMEIRO.md` e não anexe arquivo de passagem antigo.",
     "4. Digite exatamente `Iniciar` (sem aspas e sem outro texto) e envie. Sem o comando escrito `Iniciar` a montagem do Anexo III não começa; e se faltar o caderno dos documentos obrigatórios a ferramenta responderá apenas pedindo esse caderno.",
     "5. A ferramenta mostra a lista numerada dos conjuntos de documentos que serão montados e monta primeiro o projeto de lei do programa proposto (`documento_01_projeto_de_lei_do_programa.docx`) e o decreto regulamentador (`documento_02_decreto_regulamentador.docx`).",

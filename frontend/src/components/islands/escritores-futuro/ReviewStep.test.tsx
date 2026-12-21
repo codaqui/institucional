@@ -116,7 +116,7 @@ describe("ReviewStep", () => {
   });
   it("revisão lista arquivos e pendências e permite editar sem perder dados", async () => {
     renderReviewStep(createKitReadyDraft());
-    expect(screen.getByText(/anexo_III_regras_comuns\.docx/i)).toBeTruthy();
+    expect(screen.getByText(/anexo_III_regras_comuns\.md/i)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: /editar conceituação/i }));
     expect(onEdit).toHaveBeenCalledWith("concept");
   });
@@ -362,8 +362,8 @@ describe("ReviewStep", () => {
     }
 
     expect(within(filesRegion).getAllByRole("listitem")).toHaveLength(6 + uniqueNames.size);
-    expect(within(filesRegion).queryByText(/caderno_documento_24\.docx/)).toBeNull();
-    expect(within(filesRegion).getByText(/anexos\/anexo_III_caderno_documento_31\.docx/)).toBeTruthy();
+    expect(within(filesRegion).queryByText(/caderno_documento_24\.(md|docx)/)).toBeNull();
+    expect(within(filesRegion).getByText(/anexos\/anexo_III_caderno_documento_31\.md/)).toBeTruthy();
 
     const sizes = estimateKitSizes(draft, documents);
     expect(sizes.knownBytes).toBeGreaterThanOrEqual(new TextEncoder().encode(JSON.stringify(draft)).byteLength);
