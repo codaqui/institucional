@@ -26,7 +26,7 @@ agent-protocol:
 ## Como usar este documento
 
 - Seção 1 é o checklist de aceitação executável: cada item traz o comando exato e o resultado real observado em **2026-12-21**, sobre o build do commit `b46080ca4122` (develop local, Node 24, macOS), servido com `npx wrangler pages dev dist --port 8795`.
-- A evidência bruta do navegador (ZIP baixado de 945.889 bytes) fica em `.superpowers/sdd/2026-12-19-escritores-do-futuro-markdown/evidence/kit-download.zip` (registro local do SDD, não commitado).
+- A evidência bruta da verificação fica em `.superpowers/sdd/2026-12-19-escritores-do-futuro-markdown/evidence/` (área local do SDD, fora do git): `checklist.mjs` + `checklist-results.txt` (execução do checklist), `gates/*.log` (saída completa de check/test/build/astro-verify), `browser/*.json` (resultados estruturados do Chrome real), `impeccable/*.log` (saída do first-viewport/detect) e `captures/` (capturas finais por tema/viewport). O ZIP baixado (945.889 bytes) está em `evidence/kit-download.zip`.
 - A seção 6 entrega a revisão humana: 16 itens com links para Markdown canônico, DOCX arquivado e hashes do manifesto, com os campos de veredito em branco para o mantenedor.
 
 ## 1. Checklist executável de aceitação
@@ -41,8 +41,8 @@ O checklist **falha** se qualquer original DOCX for apagado/alterado ou se a rev
 | 4 | Hashes canônicos conferem | SHA-256 de cada `.md` vs `canonicalMarkdownSha256` | 33/33 iguais |
 | 5 | Sem DOCX ativo na raiz canônica | `find escritores-do-futuro -maxdepth 1 -name "*.docx"` | vazio |
 | 6 | 32 anexos públicos | `ls frontend/public/escritores-do-futuro/anexos/*.md \| wc -l` | 32 |
-| 7 | Catálogo JSON com 32 documentos | `anexo-i.generated.json` → `documents.length` | 32, todos `publicPath` terminando em `.md` |
-| 8 | `sourceSha256 === sha256` no catálogo | comparar campos dos 32 documentos | 32/32 |
+| 7 | Catálogo JSON com 32 documentos | `frontend/src/data/escritores-futuro/anexo-i.generated.json` → `documents.length` | 32, todos `publicPath` terminando em `.md` |
+| 8 | `sourceSha256 === sha256` no catálogo | comparar campos dos 32 documentos de `frontend/src/data/escritores-futuro/anexo-i.generated.json` | 32/32 |
 | 9 | Revisão humana pendente | `humanReviewStatus` e `review.log` do manifesto | `"pending"` e `[]` |
 | 10 | Sem aprovação fabricada | nenhum campo revisor/data/evidência preenchido nos 33 documentos | confirmado |
 | 11 | Zero DOCX no kit/catálogo público | `find frontend/public/escritores-do-futuro -name "*.docx"` e `grep -c docx anexo-i.generated.json` | 0 e 0 |
@@ -140,7 +140,8 @@ Com o log vazio, `humanReviewStatus` permanece `"pending"` e os 33 DOCX **não p
 
 ## 6. Pendências explícitas
 
-1. **Revisão humana da conversão (gate sobre os originais):** pendente; lista e slots na seção 5. Os originais permanecem arquivados até o veredito.
-2. **Homologação externa em duas LLMs:** pendente e **não executada nesta task** (exige contas do mantenedor e uploads/conversas externas). Precisa ser refeita com os arquivos Markdown finais, seguindo o roteiro do `README.md` do módulo; nenhum resultado anterior em DOCX cobre o formato atual. A UI não anuncia estimativa de minutos nem compatibilidade homologada.
-3. **Publicação em produção:** pendente; o fluxo está verificado em `develop` e no build local, sem deploy.
-4. **Regras de apresentação física `[1.5.x]`/`[1.6.x]`:** cobertura parcial da tabela de adaptações (ver `pendingPhysicalPresentationRules` no manifesto); a revisão humana deve autorizar e completar antes de qualquer remoção dos originais.
+1. **Revisão técnica/visual independente:** pendente. Não foi conduzida pelo implementador (instrução do controlador: nenhum revisor independente foi despachado nesta execução). Fica marcada como pendente até o controlador concluí-la; ao finalizar, registrar o veredito e a data nesta seção.
+2. **Revisão humana da conversão (gate sobre os originais):** pendente; lista e slots na seção 5. Os originais permanecem arquivados até o veredito.
+3. **Homologação externa em duas LLMs:** pendente e **não executada nesta task** (exige contas do mantenedor e uploads/conversas externas). Precisa ser refeita com os arquivos Markdown finais, seguindo o roteiro do `README.md` do módulo; nenhum resultado anterior em DOCX cobre o formato atual. A UI não anuncia estimativa de minutos nem compatibilidade homologada.
+4. **Publicação em produção:** pendente; o fluxo está verificado em `develop` e no build local, sem deploy.
+5. **Regras de apresentação física `[1.5.x]`/`[1.6.x]`:** cobertura parcial da tabela de adaptações (ver `pendingPhysicalPresentationRules` no manifesto); a revisão humana deve autorizar e completar antes de qualquer remoção dos originais.
