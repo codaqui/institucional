@@ -15,11 +15,7 @@ export function downloadBlob(
     try {
       anchor.click();
     } finally {
-      if (typeof anchor.remove === "function") {
-        anchor.remove();
-      } else if (typeof document.body.removeChild === "function") {
-        document.body.removeChild(anchor);
-      }
+      anchor.remove();
     }
   } finally {
     URL.revokeObjectURL(url);

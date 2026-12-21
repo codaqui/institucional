@@ -122,7 +122,13 @@ function findErrorForField(
   );
 }
 
-export function ConceptStep({ draft, dispatch, errors, onContinue, onBack }: StepProps) {
+export function ConceptStep({
+  draft,
+  dispatch,
+  errors,
+  onContinue,
+  onBack,
+}: Readonly<StepProps>) {
   const [localConcept, setLocalConcept] = useState<ConceptData>(draft.concept);
   const [lastDraftConcept, setLastDraftConcept] = useState<ConceptData>(draft.concept);
   if (lastDraftConcept !== draft.concept) {

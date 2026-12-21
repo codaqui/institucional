@@ -21,7 +21,11 @@ export interface AddressSearchProps {
   endpoint?: string;
 }
 
-export function AddressSearch({ onSelect, fetcher, endpoint }: AddressSearchProps) {
+export function AddressSearch({
+  onSelect,
+  fetcher,
+  endpoint,
+}: Readonly<AddressSearchProps>) {
   const inputId = useId();
   const headingId = useId();
   const privacyId = `${inputId}-privacy`;
@@ -102,15 +106,18 @@ export function AddressSearch({ onSelect, fetcher, endpoint }: AddressSearchProp
 
   const zeroResults =
     hasSearched && !loading && !errorMessage && results.length === 0;
-  const statusText = loading
-    ? "Buscando endereço no OpenStreetMap. Aguarde o retorno do serviço."
-    : rateNotice
-      ? "Aguarde um instante antes de fazer uma nova busca para respeitar o limite de uma consulta por segundo."
-      : selectedMessage
-        ? selectedMessage
-        : zeroResults
-          ? "Nenhum endereço encontrado no OpenStreetMap para esta consulta. Tente outro nome de rua ou preencha o local manualmente nos campos abaixo."
-          : "";
+  let statusText = "";
+  if (loading) {
+    statusText = "Buscando endereço no OpenStreetMap. Aguarde o retorno do serviço.";
+  } else if (rateNotice) {
+    statusText =
+      "Aguarde um instante antes de fazer uma nova busca para respeitar o limite de uma consulta por segundo.";
+  } else if (selectedMessage) {
+    statusText = selectedMessage;
+  } else if (zeroResults) {
+    statusText =
+      "Nenhum endereço encontrado no OpenStreetMap para esta consulta. Tente outro nome de rua ou preencha o local manualmente nos campos abaixo.";
+  }
 
   return (
     <Box component="section" aria-labelledby={headingId} sx={{ mb: 4 }}>

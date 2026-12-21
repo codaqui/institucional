@@ -45,7 +45,7 @@ export function OnboardingShell({
   onNavigate,
   kitDocuments = [],
   children,
-}: OnboardingShellProps) {
+}: Readonly<OnboardingShellProps>) {
   const workSectionRef = useRef<HTMLElement | null>(null);
   const previousStepRef = useRef<StepId>(state.currentStep);
 

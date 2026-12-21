@@ -448,7 +448,13 @@ const CommunicationQuestionField = memo(function CommunicationQuestionField({
   );
 });
 
-export function CommunicationStep({ draft, dispatch, errors, onContinue, onBack }: StepProps) {
+export function CommunicationStep({
+  draft,
+  dispatch,
+  errors,
+  onContinue,
+  onBack,
+}: Readonly<StepProps>) {
   const [localCommunication, setLocalCommunication] = useState<CommunicationData>(
     draft.communication,
   );
@@ -463,7 +469,7 @@ export function CommunicationStep({ draft, dispatch, errors, onContinue, onBack 
   communicationRef.current = localCommunication;
 
   const [localErrors, setLocalErrors] = useState<FieldError[]>([]);
-  const [, setSubmitAttempt] = useState(0);
+  const [submitAttempt, setSubmitAttempt] = useState(0);
   const focusFirstErrorPendingRef = useRef(false);
   const formRef = useRef<HTMLFormElement | null>(null);
 
@@ -507,7 +513,7 @@ export function CommunicationStep({ draft, dispatch, errors, onContinue, onBack 
       target.focus();
       focusFirstErrorPendingRef.current = false;
     }
-  });
+  }, [submitAttempt]);
 
   const handleChange = useCallback(
     (field: keyof CommunicationData, value: string) => {

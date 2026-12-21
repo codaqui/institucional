@@ -749,7 +749,7 @@ describe("MunicipalMap", () => {
       expect(leafletCalls.maps).toHaveLength(1);
       return leafletCalls.maps[0];
     });
-    await waitFor(() => expect((map.handlers.click ?? []).length).toBe(1));
+    await waitFor(() => expect(map.handlers.click ?? []).toHaveLength(1));
 
     act(() => {
       for (const handler of [...(map.handlers.click ?? [])]) {
@@ -760,7 +760,7 @@ describe("MunicipalMap", () => {
     expect(onPointSelect).toHaveBeenCalledWith([-51.9456, -23.4312]);
 
     unmount();
-    expect((map.handlers.click ?? []).length).toBe(0);
+    expect(map.handlers.click ?? []).toHaveLength(0);
   });
 
   it("renderiza circleMarker destacado para point e o atualiza/remove conforme prop e tema (C3)", async () => {
@@ -802,7 +802,7 @@ describe("MunicipalMap", () => {
 
   it("mantém botões outlined/seleção com minHeight 48px e cor --cq-link em outlined mesmo com features (I7)", async () => {
     renderWithMui(<MunicipalMap features={[imovel, segundoImovel]} status="published" />);
-    await waitFor(() => expect(leafletCalls.maps.length).toBe(1));
+    await waitFor(() => expect(leafletCalls.maps).toHaveLength(1));
 
     const download = screen.getByRole("link", { name: /baixar geojson dos imóveis/i });
     expect(Number.parseFloat(window.getComputedStyle(download).minHeight)).toBeGreaterThanOrEqual(48);

@@ -378,7 +378,7 @@ const PROPERTY_VALUE_NOT_FOUND = Symbol("property-not-found");
 function readCustomProperty(
   rawProps: Record<string, unknown>,
   custom: string | readonly string[] | undefined,
-): unknown | typeof PROPERTY_VALUE_NOT_FOUND {
+): unknown {
   if (!custom) return PROPERTY_VALUE_NOT_FOUND;
   const customKeys = typeof custom === "string" ? [custom] : custom;
   for (const sourceKey of customKeys) {
@@ -393,7 +393,7 @@ function readCanonicalProperty(
   rawProps: Record<string, unknown>,
   rawKeys: string[],
   canonicalKey: MunicipalPropertyKey,
-): unknown | typeof PROPERTY_VALUE_NOT_FOUND {
+): unknown {
   for (const rawKey of rawKeys) {
     if (CANONICAL_LOOKUP.get(normalizeLookupKey(rawKey)) !== canonicalKey) continue;
     const candidate = rawProps[rawKey];

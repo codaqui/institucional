@@ -38,7 +38,10 @@ function uniqueByName(documents: KitDocumentRef[]): KitDocumentRef[] {
   });
 }
 
-export function KitSummary({ kitDocuments, storageWarning = null }: KitSummaryProps) {
+export function KitSummary({
+  kitDocuments,
+  storageWarning = null,
+}: Readonly<KitSummaryProps>) {
   const documents = uniqueByName(kitDocuments);
 
   return (

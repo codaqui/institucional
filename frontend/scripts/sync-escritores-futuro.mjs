@@ -33,6 +33,13 @@ function compareByName(a, b) {
   return a.name.localeCompare(b.name);
 }
 
+function documentKind(name, webEditionNames) {
+  if (!webEditionNames.has(name)) return "caderno";
+  if (name === ANEXO_I_FILENAME) return "anexo-i";
+  if (name === ANEXO_II_FILENAME) return "anexo-ii";
+  return "regras-comuns";
+}
+
 function countOccurrences(haystack, needle) {
   return haystack.split(needle).length - 1;
 }
@@ -66,21 +73,7 @@ function assertMapGuidance(content, label) {
   }
 }
 
-/**
- * Sincroniza os Markdowns canônicos do Escritores do Futuro para o frontend.
- * O sync apenas valida e copia bytes: patches de mapa e adaptações normativas
- * já estão gravados nos arquivos-fonte (document-manifest.json).
- *
- * @param {{ rootDir?: string, frontendDir?: string, municipalPropertyMap?: import("../src/lib/escritores-futuro/geojson.ts").MunicipalPropertyMap }} [options]
- */
-export function syncEscritoresFuturo({
-  rootDir = DEFAULT_ROOT_DIR,
-  frontendDir = resolve(rootDir, "frontend"),
-  municipalPropertyMap = undefined,
-} = {}) {
-  const sourceDir = join(rootDir, "escritores-do-futuro");
-
-  const rootEntries = readdirSync(sourceDir);
+function readCanonicalSources(sourceDir, rootEntries) {
   const activeDocx = rootEntries
     .filter((name) => name.toLowerCase().endsWith(".docx"))
     .sort();
@@ -107,7 +100,6 @@ export function syncEscritoresFuturo({
   };
 
   const cadernoNames = rootEntries.filter((name) => CADERNO_NAME_RE.test(name)).sort();
-
   const sourceContents = new Map();
   const rememberSource = (name, content) => {
     sourceContents.set(name, content);
@@ -115,9 +107,8 @@ export function syncEscritoresFuturo({
   };
 
   const anexoISource = rememberSource(ANEXO_I_FILENAME, readSource(ANEXO_I_FILENAME));
-  const anexoIISource = rememberSource(ANEXO_II_FILENAME, readSource(ANEXO_II_FILENAME));
-  const regrasSource = rememberSource(REGRAS_COMUNS_FILENAME, readSource(REGRAS_COMUNS_FILENAME));
-
+  rememberSource(ANEXO_II_FILENAME, readSource(ANEXO_II_FILENAME));
+  rememberSource(REGRAS_COMUNS_FILENAME, readSource(REGRAS_COMUNS_FILENAME));
   for (const mandatoryName of MANDATORY_ANEXO_III_FILES) {
     rememberSource(mandatoryName, readSource(mandatoryName));
   }
@@ -125,20 +116,15 @@ export function syncEscritoresFuturo({
     rememberSource(name, readSource(name));
   }
 
-  // Modelo estrutural do Anexo I: falha antes de qualquer escrita.
-  const model = buildAnexoIModel(anexoISource);
-  const modeloMarkdown = compileAnexoITemplate(anexoISource);
+  return { sourceContents, anexoISource, cadernoNames };
+}
 
-  for (const item of model.instruments) {
-    if (!existsSync(join(sourceDir, item.caderno))) {
-      throw new Error(`Caderno referenciado pelo instrumento da pergunta ${item.questionNumber} ausente: ${item.caderno}`);
-    }
-  }
-
-  const activeNames = [ANEXO_I_FILENAME, ANEXO_II_FILENAME, REGRAS_COMUNS_FILENAME, ...cadernoNames];
-  const webEditionNames = new Set([ANEXO_I_FILENAME, ANEXO_II_FILENAME, REGRAS_COMUNS_FILENAME]);
-
-  // Validação por documento ativo: My Maps, orientação OSM e assets relativos.
+function validateCanonicalDocuments(
+  sourceDir,
+  activeNames,
+  webEditionNames,
+  sourceContents,
+) {
   const assetPathsByDocument = new Map();
   const canonicalAssetPaths = new Map();
   for (const name of activeNames) {
@@ -168,18 +154,97 @@ export function syncEscritoresFuturo({
     }
     assetPathsByDocument.set(name, assetPaths);
   }
+  return { assetPathsByDocument, canonicalAssetPaths };
+}
+
+function writePublicDocuments({
+  frontendDir,
+  activeNames,
+  sourceContents,
+  canonicalAssetPaths,
+  modeloMarkdown,
+  fullModel,
+}) {
+  const publicEscritoresDir = join(frontendDir, "public", PUBLIC_BASE);
+  const anexosDir = join(publicEscritoresDir, "anexos");
+  // Mantém os links ./assets/ dos anexos no mesmo layout usado pelo ZIP.
+  const assetsDir = join(anexosDir, "assets");
+  const legacyAssetsDir = join(publicEscritoresDir, "assets");
+  const modelosDir = join(publicEscritoresDir, "modelos");
+  const modelPath = join(frontendDir, "src", "data", "escritores-futuro", "anexo-i.generated.json");
+
+  mkdirSync(anexosDir, { recursive: true });
+  for (const entry of readdirSync(anexosDir)) {
+    if (entry.endsWith(".md")) rmSync(join(anexosDir, entry));
+  }
+  for (const name of activeNames) {
+    writeFileSync(join(anexosDir, name), sourceContents.get(name), "utf8");
+  }
+
+  rmSync(assetsDir, { recursive: true, force: true });
+  mkdirSync(assetsDir, { recursive: true });
+  for (const [canonicalRelative, canonicalPath] of [...canonicalAssetPaths.entries()].sort(
+    ([left], [right]) => left.localeCompare(right),
+  )) {
+    writeFileSync(join(assetsDir, canonicalRelative.replace(/^assets\//, "")), readFileSync(canonicalPath));
+  }
+  // Limpa o layout público anterior, com assets na raiz de escritores-do-futuro/.
+  rmSync(legacyAssetsDir, { recursive: true, force: true });
+
+  mkdirSync(modelosDir, { recursive: true });
+  writeFileSync(join(modelosDir, "anexo_I_modelo.md"), modeloMarkdown, "utf8");
+
+  mkdirSync(dirname(modelPath), { recursive: true });
+  writeFileSync(modelPath, `${JSON.stringify(fullModel, null, 2)}\n`);
+  return modelPath;
+}
+
+/**
+ * Sincroniza os Markdowns canônicos do Escritores do Futuro para o frontend.
+ * O sync apenas valida e copia bytes: patches de mapa e adaptações normativas
+ * já estão gravados nos arquivos-fonte (document-manifest.json).
+ *
+ * @param {{ rootDir?: string, frontendDir?: string, municipalPropertyMap?: import("../src/lib/escritores-futuro/geojson.ts").MunicipalPropertyMap }} [options]
+ */
+export function syncEscritoresFuturo({
+  rootDir = DEFAULT_ROOT_DIR,
+  frontendDir = resolve(rootDir, "frontend"),
+  municipalPropertyMap = undefined,
+} = {}) {
+  const sourceDir = join(rootDir, "escritores-do-futuro");
+
+  const rootEntries = readdirSync(sourceDir);
+  const { sourceContents, anexoISource, cadernoNames } = readCanonicalSources(
+    sourceDir,
+    rootEntries,
+  );
+
+  // Modelo estrutural do Anexo I: falha antes de qualquer escrita.
+  const model = buildAnexoIModel(anexoISource);
+  const modeloMarkdown = compileAnexoITemplate(anexoISource);
+
+  for (const item of model.instruments) {
+    if (!existsSync(join(sourceDir, item.caderno))) {
+      throw new Error(`Caderno referenciado pelo instrumento da pergunta ${item.questionNumber} ausente: ${item.caderno}`);
+    }
+  }
+
+  const activeNames = [ANEXO_I_FILENAME, ANEXO_II_FILENAME, REGRAS_COMUNS_FILENAME, ...cadernoNames];
+  const webEditionNames = new Set([ANEXO_I_FILENAME, ANEXO_II_FILENAME, REGRAS_COMUNS_FILENAME]);
+
+  // Validação por documento ativo: My Maps, orientação OSM e assets relativos.
+  const { assetPathsByDocument, canonicalAssetPaths } = validateCanonicalDocuments(
+    sourceDir,
+    activeNames,
+    webEditionNames,
+    sourceContents,
+  );
 
   // Catálogo de documentos: cópia byte a byte da fonte canônica.
   const documents = activeNames.map((name) => {
     const buffer = Buffer.from(sourceContents.get(name), "utf8");
     const hash = sha256Hex(buffer);
-    const kind = webEditionNames.has(name)
-      ? name === ANEXO_I_FILENAME
-        ? "anexo-i"
-        : name === ANEXO_II_FILENAME
-          ? "anexo-ii"
-          : "regras-comuns"
-      : "caderno";
+    const kind = documentKind(name, webEditionNames);
     return {
       name,
       path: `/escritores-do-futuro/anexos/${name}`,
@@ -209,39 +274,15 @@ export function syncEscritoresFuturo({
     propertyMap: municipalPropertyMap,
   });
 
-  const publicEscritoresDir = join(frontendDir, "public", PUBLIC_BASE);
-  const anexosDir = join(publicEscritoresDir, "anexos");
-  // Assets publicados em anexos/assets/ para os links ./assets/ dos Markdowns
-  // publicados resolverem na própria pasta anexos/ (mesmo layout do ZIP).
-  const assetsDir = join(anexosDir, "assets");
-  const legacyAssetsDir = join(publicEscritoresDir, "assets");
-  const modelosDir = join(publicEscritoresDir, "modelos");
-  const modelPath = join(frontendDir, "src", "data", "escritores-futuro", "anexo-i.generated.json");
-
   // Gravação: tudo validado acima; nenhuma saída parcial em caso de falha.
-  mkdirSync(anexosDir, { recursive: true });
-  for (const entry of readdirSync(anexosDir)) {
-    if (entry.endsWith(".md")) rmSync(join(anexosDir, entry));
-  }
-  for (const name of activeNames) {
-    writeFileSync(join(anexosDir, name), sourceContents.get(name), "utf8");
-  }
-
-  rmSync(assetsDir, { recursive: true, force: true });
-  mkdirSync(assetsDir, { recursive: true });
-  for (const [canonicalRelative, canonicalPath] of [...canonicalAssetPaths.entries()].sort(
-    ([left], [right]) => left.localeCompare(right),
-  )) {
-    writeFileSync(join(assetsDir, canonicalRelative.replace(/^assets\//, "")), readFileSync(canonicalPath));
-  }
-  // Limpa o layout público anterior (assets na raiz de escritores-do-futuro/).
-  rmSync(legacyAssetsDir, { recursive: true, force: true });
-
-  mkdirSync(modelosDir, { recursive: true });
-  writeFileSync(join(modelosDir, "anexo_I_modelo.md"), modeloMarkdown, "utf8");
-
-  mkdirSync(dirname(modelPath), { recursive: true });
-  writeFileSync(modelPath, `${JSON.stringify(fullModel, null, 2)}\n`);
+  const modelPath = writePublicDocuments({
+    frontendDir,
+    activeNames,
+    sourceContents,
+    canonicalAssetPaths,
+    modeloMarkdown,
+    fullModel,
+  });
 
   const municipalPaths = writeMunicipalDatasetOutputs(municipalPrepared, { frontendDir });
 

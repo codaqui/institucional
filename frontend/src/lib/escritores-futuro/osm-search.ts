@@ -121,7 +121,7 @@ export async function searchAddress(
     signal: options.signal ?? null,
   });
 
-  if (!response || !response.ok) {
+  if (!response?.ok) {
     throw new Error(`Falha na busca de endereços (status ${response?.status ?? "desconhecido"}).`);
   }
 
@@ -133,7 +133,7 @@ export async function searchAddress(
   }
 
   if (!Array.isArray(payload)) {
-    throw new Error("Resposta inesperada do serviço de busca de endereços.");
+    throw new TypeError("Resposta inesperada do serviço de busca de endereços.");
   }
 
   const results: OsmSearchResult[] = [];

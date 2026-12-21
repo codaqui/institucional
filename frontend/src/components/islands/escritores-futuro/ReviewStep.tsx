@@ -143,10 +143,7 @@ export function estimateKitSizes(
 
   for (const document of uniqueByName(documents)) {
     const catalogEntry = CATALOG_DOCUMENT_BY_SHA256.get(document.sha256);
-    const isMeasured =
-      catalogEntry !== undefined && catalogEntry.name === document.name;
-
-    if (isMeasured && catalogEntry) {
+    if (catalogEntry?.name === document.name) {
       knownAnnexBytes += catalogEntry.bytes;
     } else {
       estimatedExtraAnnexBytes += ESTIMATED_UNMAPPED_ANNEX_BYTES;
@@ -183,7 +180,8 @@ function slugifyIdeaName(value: string): string {
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .replace(/^-/, "")
+    .replace(/-$/, "")
     .slice(0, 48);
 }
 
@@ -242,7 +240,10 @@ const ddSx = {
   color: "text.primary",
 } as const;
 
-function DefinitionRow({ label, children }: { label: string; children: ReactNode }) {
+function DefinitionRow({
+  label,
+  children,
+}: Readonly<{ label: string; children: ReactNode }>) {
   return (
     <>
       <Box component="dt" sx={dtSx}>
@@ -262,6 +263,68 @@ function resolveInstrumentDefinitions(selectedIds: readonly string[]): Instrumen
   );
 }
 
+function ReviewLocationSection({
+  location,
+  onEdit,
+}: Readonly<{
+  location: IdeaDraftV1["location"];
+  onEdit: ReviewStepProps["onEdit"];
+}>) {
+  return (
+    <Box component="section" aria-labelledby="review-location-heading" sx={sectionSx}>
+      <Box sx={sectionHeaderRowSx}>
+        <Typography component="h3" id="review-location-heading" variant="h5" sx={sectionHeadingSx}>
+          Local
+        </Typography>
+        <Button
+          type="button"
+          variant="outlined"
+          onClick={() => onEdit("location")}
+          sx={editButtonSx}
+        >
+          Editar local
+        </Button>
+      </Box>
+      <Box component="dl" sx={{ m: 0 }}>
+        <DefinitionRow label="Status do local">
+          {location.status === "unknown" ? "Ainda não sei o local" : "Local informado"}
+        </DefinitionRow>
+        {!isBlank(location.text) ? (
+          <DefinitionRow label="Descrição do local">{location.text}</DefinitionRow>
+        ) : null}
+        {!isBlank(location.address) ? (
+          <DefinitionRow label="Endereço">{location.address}</DefinitionRow>
+        ) : null}
+        {!isBlank(location.neighborhood) ? (
+          <DefinitionRow label="Bairro">{location.neighborhood}</DefinitionRow>
+        ) : null}
+        {!isBlank(location.reference) ? (
+          <DefinitionRow label="Ponto de referência">{location.reference}</DefinitionRow>
+        ) : null}
+        {location.point ? (
+          <DefinitionRow label="Coordenadas (WGS 84)">
+            {`Longitude ${location.point[0]}, latitude ${location.point[1]}`}
+          </DefinitionRow>
+        ) : null}
+        {!isBlank(location.registration) ? (
+          <DefinitionRow label="Matrícula ou inscrição informada">{location.registration}</DefinitionRow>
+        ) : null}
+        {location.propertyId !== null && location.propertyId !== undefined ? (
+          <DefinitionRow label="Identificação do imóvel municipal">{location.propertyId}</DefinitionRow>
+        ) : null}
+        {location.source ? (
+          <DefinitionRow label="Origem da informação geográfica">
+            {LOCATION_SOURCE_LABEL[location.source]}
+          </DefinitionRow>
+        ) : null}
+        {location.sourceUpdatedAt ? (
+          <DefinitionRow label="Atualização da fonte">{location.sourceUpdatedAt}</DefinitionRow>
+        ) : null}
+      </Box>
+    </Box>
+  );
+}
+
 export function ReviewStep({
   draft,
   readiness,
@@ -270,7 +333,7 @@ export function ReviewStep({
   onDownloadDraft,
   onDownloadKit,
   onClear,
-}: ReviewStepProps) {
+}: Readonly<ReviewStepProps>) {
   const [confirmingClear, setConfirmingClear] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const confirmMessageRef = useRef<HTMLParagraphElement | null>(null);
@@ -306,11 +369,12 @@ export function ReviewStep({
   const location = sanitizeLocationForStatus(draft.location);
   const openQuestions = draft.openQuestions ?? [];
   const commonRuleAnswer = draft.execution.answers?.["71"];
-  const commonRuleText = !isBlank(commonRuleAnswer)
-    ? commonRuleAnswer
-    : !isBlank(draft.execution.justification)
-      ? draft.execution.justification
-      : null;
+  let commonRuleText: string | null = null;
+  if (!isBlank(commonRuleAnswer)) {
+    commonRuleText = commonRuleAnswer;
+  } else if (!isBlank(draft.execution.justification)) {
+    commonRuleText = draft.execution.justification ?? null;
+  }
 
   const communicationByGroup = COMMUNICATION_GROUPS.map((group) => ({
     group,
@@ -406,11 +470,13 @@ export function ReviewStep({
         <Box component="dl" sx={{ m: 0 }}>
           {CONCEPT_ITEMS.map((item) => {
             const value = draft.concept[item.field];
-            const content = isBlank(value)
-              ? item.questionNumber === 75 && location.status === "unknown"
-                ? "Ainda não sei o local"
-                : "Ainda não respondida"
-              : value;
+            let content = value;
+            if (isBlank(value)) {
+              content =
+                item.questionNumber === 75 && location.status === "unknown"
+                  ? "Ainda não sei o local"
+                  : "Ainda não respondida";
+            }
             return (
               <DefinitionRow key={item.field} label={`Pergunta ${item.questionNumber} · ${item.label}`}>
                 {content}
@@ -420,57 +486,7 @@ export function ReviewStep({
         </Box>
       </Box>
 
-      <Box component="section" aria-labelledby="review-location-heading" sx={sectionSx}>
-        <Box sx={sectionHeaderRowSx}>
-          <Typography component="h3" id="review-location-heading" variant="h5" sx={sectionHeadingSx}>
-            Local
-          </Typography>
-          <Button
-            type="button"
-            variant="outlined"
-            onClick={() => onEdit("location")}
-            sx={editButtonSx}
-          >
-            Editar local
-          </Button>
-        </Box>
-        <Box component="dl" sx={{ m: 0 }}>
-          <DefinitionRow label="Status do local">
-            {location.status === "unknown" ? "Ainda não sei o local" : "Local informado"}
-          </DefinitionRow>
-          {!isBlank(location.text) ? (
-            <DefinitionRow label="Descrição do local">{location.text}</DefinitionRow>
-          ) : null}
-          {!isBlank(location.address) ? (
-            <DefinitionRow label="Endereço">{location.address}</DefinitionRow>
-          ) : null}
-          {!isBlank(location.neighborhood) ? (
-            <DefinitionRow label="Bairro">{location.neighborhood}</DefinitionRow>
-          ) : null}
-          {!isBlank(location.reference) ? (
-            <DefinitionRow label="Ponto de referência">{location.reference}</DefinitionRow>
-          ) : null}
-          {location.point ? (
-            <DefinitionRow label="Coordenadas (WGS 84)">
-              {`Longitude ${location.point[0]}, latitude ${location.point[1]}`}
-            </DefinitionRow>
-          ) : null}
-          {!isBlank(location.registration) ? (
-            <DefinitionRow label="Matrícula ou inscrição informada">{location.registration}</DefinitionRow>
-          ) : null}
-          {location.propertyId !== null && location.propertyId !== undefined ? (
-            <DefinitionRow label="Identificação do imóvel municipal">{location.propertyId}</DefinitionRow>
-          ) : null}
-          {location.source ? (
-            <DefinitionRow label="Origem da informação geográfica">
-              {LOCATION_SOURCE_LABEL[location.source]}
-            </DefinitionRow>
-          ) : null}
-          {location.sourceUpdatedAt ? (
-            <DefinitionRow label="Atualização da fonte">{location.sourceUpdatedAt}</DefinitionRow>
-          ) : null}
-        </Box>
-      </Box>
+      <ReviewLocationSection location={location} onEdit={onEdit} />
 
       <Box component="section" aria-labelledby="review-execution-heading" sx={sectionSx}>
         <Box sx={sectionHeaderRowSx}>
@@ -593,11 +609,12 @@ export function ReviewStep({
             <Box component="dl" sx={{ m: 0 }}>
               {fields.map((spec) => {
                 const rawValue = draft.communication[spec.field] ?? "";
-                const content = isBlank(rawValue)
-                  ? spec.required
+                let content = rawValue;
+                if (isBlank(rawValue)) {
+                  content = spec.required
                     ? "Ainda não respondida"
-                    : "Não preenchida (opcional)"
-                  : rawValue;
+                    : "Não preenchida (opcional)";
+                }
                 return (
                   <DefinitionRow
                     key={spec.field}

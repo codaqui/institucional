@@ -84,6 +84,28 @@ function canOpenChapter(
   );
 }
 
+function chapterMarkerSx(isCurrent: boolean, navigable: boolean) {
+  if (isCurrent) {
+    return {
+      border: "4px solid var(--cq-color-primary-300)",
+      bgcolor: "var(--cq-color-neutral-50)",
+      boxSizing: "border-box",
+    } as const;
+  }
+  if (navigable) {
+    return {
+      border: "2px solid var(--cq-color-primary-400)",
+      bgcolor: "var(--cq-color-primary-500)",
+      boxSizing: "border-box",
+    } as const;
+  }
+  return {
+    border: "1px solid var(--cq-color-neutral-400)",
+    bgcolor: "transparent",
+    boxSizing: "border-box",
+  } as const;
+}
+
 function ChapterRow({
   step,
   index,
@@ -92,7 +114,7 @@ function ChapterRow({
   visitedSteps,
   allowAnyStep,
   onNavigate,
-}: {
+}: Readonly<{
   step: StepId;
   index: number;
   currentStep: StepId;
@@ -100,7 +122,7 @@ function ChapterRow({
   visitedSteps: readonly StepId[];
   allowAnyStep: boolean;
   onNavigate(step: StepId): void;
-}) {
+}>) {
   const info = CHAPTER_INFO[step];
   const isCurrent = step === currentStep;
   const navigable = canOpenChapter(
@@ -111,11 +133,12 @@ function ChapterRow({
     visitedSteps,
     allowAnyStep,
   );
-  const statusText = isCurrent
-    ? "Etapa atual"
-    : navigable
-      ? "Visitado"
-      : "Ainda não visitado";
+  let statusText = "Ainda não visitado";
+  if (isCurrent) {
+    statusText = "Etapa atual";
+  } else if (navigable) {
+    statusText = "Visitado";
+  }
 
   return (
     <Box
@@ -139,23 +162,7 @@ function ChapterRow({
           mt: "14px",
           flexShrink: 0,
           borderRadius: "50%",
-          ...(isCurrent
-            ? {
-                border: "4px solid var(--cq-color-primary-300)",
-                bgcolor: "var(--cq-color-neutral-50)",
-                boxSizing: "border-box",
-              }
-            : navigable
-              ? {
-                  border: "2px solid var(--cq-color-primary-400)",
-                  bgcolor: "var(--cq-color-primary-500)",
-                  boxSizing: "border-box",
-                }
-              : {
-                  border: "1px solid var(--cq-color-neutral-400)",
-                  bgcolor: "transparent",
-                  boxSizing: "border-box",
-                }),
+          ...chapterMarkerSx(isCurrent, navigable),
         }}
       />
       <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -221,7 +228,7 @@ export function ChapterNav({
   visitedSteps,
   onNavigate,
   editingFromReview = false,
-}: ChapterNavProps) {
+}: Readonly<ChapterNavProps>) {
   const theme = useTheme();
   const isCompact = useMediaQuery(theme.breakpoints.down("lg"), { noSsr: true });
   const currentIndex = Math.max(0, STEP_ORDER.indexOf(currentStep));

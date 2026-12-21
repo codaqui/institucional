@@ -844,7 +844,7 @@ describe("buildKit", () => {
     expect(municipalGeo.features[0].geometry.type).toBe("Polygon");
     const outRing = (municipalGeo.features[0].geometry as { type: "Polygon"; coordinates: number[][][] }).coordinates[0];
     expect(outRing[0]).toEqual(outRing[outRing.length - 1]);
-    expect(outRing.length).toBe(5);
+    expect(outRing).toHaveLength(5);
     expect(containsKeyDeep(municipalGeo, "matricula")).toBe(true);
 
     const unknownGeo = buildLocationGeoJson(

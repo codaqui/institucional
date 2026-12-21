@@ -125,14 +125,11 @@ function assetPublicPathFor(documentPublicPath: string, ref: string): string {
   return new URL(ref, `https://static.local${base}`).pathname;
 }
 
-export async function loadKitAssets(
+function resolveCanonicalDocuments(
   documents: readonly KitDocumentRef[],
-  fetcher?: KitAssetFetcher,
-): Promise<KitAssets> {
-  const effectiveFetcher = fetcher ?? defaultFetcher;
+): CanonicalDocument[] {
   const uniqueCanonical: CanonicalDocument[] = [];
   const seen = new Set<string>();
-
   for (const document of documents ?? []) {
     const name = document?.name;
     if (typeof name !== "string" || seen.has(name)) continue;
@@ -150,6 +147,33 @@ export async function loadKitAssets(
     }
     uniqueCanonical.push(canonical);
   }
+  return uniqueCanonical;
+}
+
+function collectAssetRefs(
+  documents: readonly CanonicalDocument[],
+): Map<string, { key: string; publicPath: string }> {
+  const assetRefs = new Map<string, { key: string; publicPath: string }>();
+  for (const canonical of documents) {
+    for (const ref of canonical.assetPaths ?? []) {
+      if (!ASSET_REF_PATTERN.test(ref)) continue;
+      const key = assetKeyFromRef(ref);
+      if (assetRefs.has(key)) continue;
+      assetRefs.set(key, {
+        key,
+        publicPath: assetPublicPathFor(canonical.publicPath, ref),
+      });
+    }
+  }
+  return assetRefs;
+}
+
+export async function loadKitAssets(
+  documents: readonly KitDocumentRef[],
+  fetcher?: KitAssetFetcher,
+): Promise<KitAssets> {
+  const effectiveFetcher = fetcher ?? defaultFetcher;
+  const uniqueCanonical = resolveCanonicalDocuments(documents);
 
   const templateBytes = await fetchStaticBytes(
     ANEXO_I_TEMPLATE_PUBLIC_PATH,
@@ -174,18 +198,7 @@ export async function loadKitAssets(
     documentBytes.set(item.name, item.bytes);
   }
 
-  const assetRefs = new Map<string, { key: string; publicPath: string }>();
-  for (const canonical of uniqueCanonical) {
-    for (const ref of canonical.assetPaths ?? []) {
-      if (!ASSET_REF_PATTERN.test(ref)) continue;
-      const key = assetKeyFromRef(ref);
-      if (assetRefs.has(key)) continue;
-      assetRefs.set(key, {
-        key,
-        publicPath: assetPublicPathFor(canonical.publicPath, ref),
-      });
-    }
-  }
+  const assetRefs = collectAssetRefs(uniqueCanonical);
 
   const loadedAssets = await Promise.all(
     [...assetRefs.values()].map(async (asset) => ({
@@ -225,6 +238,35 @@ function nonBlank(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+function createLocationFeatureProperties(
+  location: ReturnType<typeof sanitizeLocationForStatus>,
+  geometry: LocationGeoJsonGeometry,
+): Record<string, string | number | boolean> {
+  const properties: Record<string, string | number | boolean> = {
+    status: location.status,
+    localizacaoPorPonto: geometry.type === "Point",
+  };
+  if (nonBlank(location.text)) properties.text = location.text;
+  if (nonBlank(location.address)) properties.endereco = location.address;
+  if (nonBlank(location.neighborhood)) {
+    properties.bairro = location.neighborhood;
+    properties.neighborhood = location.neighborhood;
+  }
+  if (nonBlank(location.reference)) properties.reference = location.reference;
+  if (nonBlank(location.registration)) {
+    properties.matricula = location.registration;
+    properties.registration = location.registration;
+  }
+  if (nonBlank(location.propertyId)) properties.propertyId = location.propertyId;
+  if (location.source !== null && location.source !== undefined) {
+    properties.source = location.source;
+  }
+  if (nonBlank(location.sourceUpdatedAt)) {
+    properties.sourceUpdatedAt = location.sourceUpdatedAt;
+  }
+  return properties;
+}
+
 export function buildLocationGeoJson(
   draft: IdeaDraftV1,
 ): LocationGeoJsonFeatureCollection {
@@ -242,28 +284,7 @@ export function buildLocationGeoJson(
 
   const features: LocationGeoJsonFeature[] = [];
   if (geometry !== null) {
-    const properties: Record<string, string | number | boolean> = {
-      status: location.status,
-      localizacaoPorPonto: geometry.type === "Point",
-    };
-    if (nonBlank(location.text)) properties.text = location.text;
-    if (nonBlank(location.address)) properties.endereco = location.address;
-    if (nonBlank(location.neighborhood)) {
-      properties.bairro = location.neighborhood;
-      properties.neighborhood = location.neighborhood;
-    }
-    if (nonBlank(location.reference)) properties.reference = location.reference;
-    if (nonBlank(location.registration)) {
-      properties.matricula = location.registration;
-      properties.registration = location.registration;
-    }
-    if (nonBlank(location.propertyId)) properties.propertyId = location.propertyId;
-    if (location.source !== null && location.source !== undefined) {
-      properties.source = location.source;
-    }
-    if (nonBlank(location.sourceUpdatedAt)) {
-      properties.sourceUpdatedAt = location.sourceUpdatedAt;
-    }
+    const properties = createLocationFeatureProperties(location, geometry);
 
     const feature: LocationGeoJsonFeature = { type: "Feature", geometry, properties };
     if (nonBlank(location.propertyId)) feature.id = location.propertyId;
@@ -291,7 +312,8 @@ function slugifyIdeaName(value: string): string {
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .replace(/^-/, "")
+    .replace(/-$/, "")
     .slice(0, 48);
 }
 
@@ -312,8 +334,8 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
   const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
   const view = new Uint8Array(digest);
   let hex = "";
-  for (let index = 0; index < view.length; index += 1) {
-    hex += view[index].toString(16).padStart(2, "0");
+  for (const byte of view) {
+    hex += byte.toString(16).padStart(2, "0");
   }
   return hex;
 }
@@ -335,6 +357,68 @@ function documentRole(document: KitDocumentRef): string {
   return "Caderno de instrumento selecionado: anexar somente nas conversas em que o arquivo de passagem indicar";
 }
 
+function resolveKitAnnexBytes(
+  documents: readonly KitDocumentRef[],
+  collection: KitAssets["documents"],
+): Map<string, Uint8Array> {
+  const resolved = new Map<string, Uint8Array>();
+  for (const document of documents) {
+    const bytes = lookupDocumentBytes(collection, document);
+    if (!bytes) {
+      throw new Error(
+        `Anexo ausente nos arquivos locais carregados do kit: ${document.name}`,
+      );
+    }
+    resolved.set(document.name, bytes);
+  }
+  return resolved;
+}
+
+function resolveKitAssetBytes(
+  documents: readonly KitDocumentRef[],
+  collection: KitAssets["assets"],
+): Map<string, Uint8Array> {
+  const resolved = new Map<string, Uint8Array>();
+  for (const document of documents) {
+    const canonical = CANONICAL_DOCUMENTS_BY_NAME.get(document.name);
+    for (const ref of canonical?.assetPaths ?? []) {
+      if (!ASSET_REF_PATTERN.test(ref)) continue;
+      const key = assetKeyFromRef(ref);
+      if (resolved.has(key)) continue;
+      const bytes = collection?.get(key);
+      if (!bytes || bytes.byteLength === 0) {
+        throw new Error(
+          `Imagem ausente nos arquivos locais carregados do kit: ${key}`,
+        );
+      }
+      resolved.set(key, bytes);
+    }
+  }
+  return resolved;
+}
+
+function buildKitSequence(documents: readonly KitDocumentRef[]): string[] {
+  const anexoIIName =
+    documents.find((doc) => doc.kind === "anexo-ii")?.name ??
+    "03_anexo_II_procedimentos_e_exigencias_legais.md";
+  const regrasComunsName =
+    documents.find((doc) => doc.kind === "regras-comuns")?.name ??
+    "anexo_III_regras_comuns.md";
+  const cadernoObrigatorioName =
+    documents.find((doc) => doc.name === "anexo_III_caderno_documentos_01_a_05_e_07.md")
+      ?.name ?? "anexo_III_caderno_documentos_01_a_05_e_07.md";
+
+  return [
+    "Leitura humana e conferência: leia LEIA-PRIMEIRO.md (não anexar) e conceituacao.md (consulta que não substitui o Anexo I); confira manifest.json, local.geojson e guarde ideia.json para backup/retomada.",
+    `1. Primeira conversa (Anexo II): anexe somente anexo_I_preenchido.md e anexos/${anexoIIName}, sem Anexo III, sem LEIA-PRIMEIRO.md e sem comando escrito; entrega única do Anexo II completo e do relatório do preenchimento (se a plataforma interromper antes do fim, escreva Continuar na mesma conversa).`,
+    "2. Revisão humana obrigatória: confira todas as respostas do Anexo II, Dados assumidos, Pontos de atenção e Decisões pendentes no relatório do preenchimento e corrija o Markdown do Anexo II antes de qualquer montagem.",
+    `3. Início do Anexo III (nova conversa): anexe anexo_I_preenchido.md, o Anexo II revisado, anexos/${regrasComunsName} e anexos/${cadernoObrigatorioName}, e digite exatamente Iniciar (exige janela de contexto de pelo menos um milhão de tokens, leitura integral, fontes oficiais e geração de Markdown/ZIP).`,
+    "4. Primeira conversa do Anexo III: revise opcionalmente projeto de lei e decreto anexando as correções com Continuar ou digite apenas Continuar para os Documentos seguintes do caderno obrigatório; guarde os ZIPs e o arquivo_de_passagem_01.txt entregue pela IA.",
+    `5. Próximos conjuntos (uma nova conversa por conjunto/Documento): anexe Anexo I, Anexo II revisado, anexos/${regrasComunsName}, o arquivo de passagem mais recente e o caderno indicado na primeira linha (em anexos/), e digite Continuar.`,
+    "6. Retomada e passagem: os arquivos arquivo_de_passagem_01.txt, arquivo_de_passagem_02.txt e seguintes (arquivo_de_passagem_XX.txt) são gerados pela LLM, ficam fora dos ZIPs e seguem primeira linha e dez seções das regras comuns; não há passagem inicial JSON no pacote.",
+  ];
+}
+
 export async function buildKit(
   draft: IdeaDraftV1,
   assets: KitAssets,
@@ -349,33 +433,8 @@ export async function buildKit(
 
   const documents = selectKitDocuments(draft.execution);
 
-  const resolvedAnnexBytes = new Map<string, Uint8Array>();
-  for (const document of documents) {
-    const bytes = lookupDocumentBytes(assets.documents, document);
-    if (!bytes) {
-      throw new Error(
-        `Anexo ausente nos arquivos locais carregados do kit: ${document.name}`,
-      );
-    }
-    resolvedAnnexBytes.set(document.name, bytes);
-  }
-
-  const resolvedAssetBytes = new Map<string, Uint8Array>();
-  for (const document of documents) {
-    const canonical = CANONICAL_DOCUMENTS_BY_NAME.get(document.name);
-    for (const ref of canonical?.assetPaths ?? []) {
-      if (!ASSET_REF_PATTERN.test(ref)) continue;
-      const key = assetKeyFromRef(ref);
-      if (resolvedAssetBytes.has(key)) continue;
-      const bytes = assets.assets?.get(key);
-      if (!bytes || bytes.byteLength === 0) {
-        throw new Error(
-          `Imagem ausente nos arquivos locais carregados do kit: ${key}`,
-        );
-      }
-      resolvedAssetBytes.set(key, bytes);
-    }
-  }
+  const resolvedAnnexBytes = resolveKitAnnexBytes(documents, assets.documents);
+  const resolvedAssetBytes = resolveKitAssetBytes(documents, assets.assets);
 
   const encoder = new TextEncoder();
   const locationGeoJson = buildLocationGeoJson(draft);
@@ -398,25 +457,7 @@ export async function buildKit(
     JSON.stringify(locationGeoJson, null, 2),
   );
 
-  const anexoIIName =
-    documents.find((doc) => doc.kind === "anexo-ii")?.name ??
-    "03_anexo_II_procedimentos_e_exigencias_legais.md";
-  const regrasComunsName =
-    documents.find((doc) => doc.kind === "regras-comuns")?.name ??
-    "anexo_III_regras_comuns.md";
-  const cadernoObrigatorioName =
-    documents.find((doc) => doc.name === "anexo_III_caderno_documentos_01_a_05_e_07.md")
-      ?.name ?? "anexo_III_caderno_documentos_01_a_05_e_07.md";
-
-  const sequence = [
-    "Leitura humana e conferência: leia LEIA-PRIMEIRO.md (não anexar) e conceituacao.md (consulta que não substitui o Anexo I); confira manifest.json, local.geojson e guarde ideia.json para backup/retomada.",
-    `1. Primeira conversa (Anexo II): anexe somente anexo_I_preenchido.md e anexos/${anexoIIName}, sem Anexo III, sem LEIA-PRIMEIRO.md e sem comando escrito; entrega única do Anexo II completo e do relatório do preenchimento (se a plataforma interromper antes do fim, escreva Continuar na mesma conversa).`,
-    "2. Revisão humana obrigatória: confira todas as respostas do Anexo II, Dados assumidos, Pontos de atenção e Decisões pendentes no relatório do preenchimento e corrija o Markdown do Anexo II antes de qualquer montagem.",
-    `3. Início do Anexo III (nova conversa): anexe anexo_I_preenchido.md, o Anexo II revisado, anexos/${regrasComunsName} e anexos/${cadernoObrigatorioName}, e digite exatamente Iniciar (exige janela de contexto de pelo menos um milhão de tokens, leitura integral, fontes oficiais e geração de Markdown/ZIP).`,
-    "4. Primeira conversa do Anexo III: revise opcionalmente projeto de lei e decreto anexando as correções com Continuar ou digite apenas Continuar para os Documentos seguintes do caderno obrigatório; guarde os ZIPs e o arquivo_de_passagem_01.txt entregue pela IA.",
-    `5. Próximos conjuntos (uma nova conversa por conjunto/Documento): anexe Anexo I, Anexo II revisado, anexos/${regrasComunsName}, o arquivo de passagem mais recente e o caderno indicado na primeira linha (em anexos/), e digite Continuar.`,
-    "6. Retomada e passagem: os arquivos arquivo_de_passagem_01.txt, arquivo_de_passagem_02.txt e seguintes (arquivo_de_passagem_XX.txt) são gerados pela LLM, ficam fora dos ZIPs e seguem primeira linha e dez seções das regras comuns; não há passagem inicial JSON no pacote.",
-  ];
+  const sequence = buildKitSequence(documents);
 
   const rootGeneratedEntries: Array<{
     name: string;

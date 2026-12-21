@@ -344,10 +344,7 @@ function EscritoresFuturoOnboardingFlow() {
       }
       return;
     }
-    if (active === confirmMessageRef.current) {
-      event.preventDefault();
-      confirmButtonRef.current?.focus();
-    } else if (active === cancelButtonRef.current) {
+    if (active === confirmMessageRef.current || active === cancelButtonRef.current) {
       event.preventDefault();
       confirmButtonRef.current?.focus();
     }
@@ -908,13 +905,7 @@ function EscritoresFuturoOnboardingFlow() {
       >
         {kitFeedback ? (
           <Alert
-            severity={
-              kitFeedback.kind === "success"
-                ? "success"
-                : kitFeedback.kind === "error"
-                  ? "error"
-                  : "info"
-            }
+            severity={kitFeedback.kind === "progress" ? "info" : kitFeedback.kind}
             role={kitFeedback.kind === "error" ? "alert" : "status"}
             aria-live="polite"
             sx={{ mb: 3 }}

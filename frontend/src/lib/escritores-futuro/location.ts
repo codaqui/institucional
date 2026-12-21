@@ -13,7 +13,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function normalizeWgs84Position(value: unknown): Wgs84Position {
   if (!Array.isArray(value) || value.length < 2) {
-    throw new Error("Coordenada inválida para GeoJSON WGS 84 (RFC 7946).");
+    throw new TypeError("Coordenada inválida para GeoJSON WGS 84 (RFC 7946).");
   }
   const longitude = value[0];
   const latitude = value[1];
@@ -23,7 +23,7 @@ export function normalizeWgs84Position(value: unknown): Wgs84Position {
     !Number.isFinite(longitude) ||
     !Number.isFinite(latitude)
   ) {
-    throw new Error("Coordenada inválida para GeoJSON WGS 84 (RFC 7946).");
+    throw new TypeError("Coordenada inválida para GeoJSON WGS 84 (RFC 7946).");
   }
   if (longitude < -180 || longitude > 180 || latitude < -90 || latitude > 90) {
     throw new Error("Coordenada fora do domínio WGS 84 (RFC 7946).");
@@ -47,7 +47,7 @@ export function normalizeWgs84Ring(value: unknown): Wgs84Position[] {
   }
   const positions = value.map(normalizeWgs84Position);
   const first = positions[0];
-  const last = positions[positions.length - 1];
+  const last = positions.at(-1)!;
   if (first[0] !== last[0] || first[1] !== last[1]) {
     positions.push([first[0], first[1]]);
   }

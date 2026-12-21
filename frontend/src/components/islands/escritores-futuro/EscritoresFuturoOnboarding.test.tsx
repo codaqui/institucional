@@ -501,7 +501,7 @@ describe("EscritoresFuturoOnboarding", () => {
     expect(cancelButton).toHaveFocus();
     await user.tab();
     expect(confirmButton).toHaveFocus();
-    expect(screen.queryByRole("button", { name: "Retomar rascunho" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retomar rascunho" })).toBeInTheDocument();
 
     await user.tab();
     expect(cancelButton).toHaveFocus();

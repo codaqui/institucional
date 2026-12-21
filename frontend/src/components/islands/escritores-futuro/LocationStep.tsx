@@ -111,6 +111,63 @@ function formatRegistration(value: string | number | undefined): string {
   return "";
 }
 
+interface LocationFormState extends CoordinatePairState {
+  location: LocationData;
+  autoText: string | null;
+}
+
+function syncFormStateWithDraft(
+  current: LocationFormState,
+  nextLocation: LocationData,
+): LocationFormState {
+  const stringsPoint = parseCoordinatePair(current.longitude, current.latitude);
+  const preservesCoordinates =
+    (stringsPoint !== null &&
+      nextLocation.point !== null &&
+      samePoint(stringsPoint, nextLocation.point)) ||
+    (stringsPoint === null && nextLocation.point === null);
+  const coordinates = preservesCoordinates
+    ? { longitude: current.longitude, latitude: current.latitude }
+    : pointToCoordinates(nextLocation.point);
+  return {
+    location: nextLocation,
+    ...coordinates,
+    autoText: current.location.text === nextLocation.text ? current.autoText : null,
+  };
+}
+
+function createMunicipalSelection(
+  feature: MunicipalPropertyFeature,
+  localLocation: LocationData,
+  updatedAt: string | null,
+): { patch: Partial<LocationData>; autoText: string | undefined } {
+  const registration = formatRegistration(feature.properties.matricula);
+  const endereco =
+    typeof feature.properties.endereco === "string"
+      ? feature.properties.endereco.trim()
+      : "";
+  const point = pointFromMunicipalGeometry(feature.geometry) ?? localLocation.point;
+  const featureUpdatedAt =
+    typeof feature.properties.atualizadoEm === "string" && feature.properties.atualizadoEm.trim()
+      ? feature.properties.atualizadoEm
+      : null;
+  const fillsText = !localLocation.text.trim() && endereco.length > 0;
+  return {
+    patch: {
+      status: "known",
+      address: endereco || localLocation.address,
+      point,
+      registration,
+      propertyId: feature.id,
+      geometry: feature.geometry,
+      source: "municipal",
+      sourceUpdatedAt: updatedAt ?? featureUpdatedAt,
+      ...(fillsText ? { text: endereco } : {}),
+    },
+    autoText: fillsText ? endereco : undefined,
+  };
+}
+
 export function LocationStep({
   draft,
   dispatch,
@@ -123,7 +180,7 @@ export function LocationStep({
   notice,
   fetcher,
   endpoint,
-}: LocationStepProps) {
+}: Readonly<LocationStepProps>) {
   const [formState, setFormState] = useState(() => ({
     location: draft.location,
     ...pointToCoordinates(draft.location.point),
@@ -133,20 +190,7 @@ export function LocationStep({
 
   if (lastDraftLocation !== draft.location) {
     setLastDraftLocation(draft.location);
-    setFormState((current) => {
-      const stringsPoint = parseCoordinatePair(current.longitude, current.latitude);
-      const coordinates =
-        stringsPoint && draft.location.point && samePoint(stringsPoint, draft.location.point)
-          ? { longitude: current.longitude, latitude: current.latitude }
-          : stringsPoint === null && draft.location.point === null
-            ? { longitude: current.longitude, latitude: current.latitude }
-            : pointToCoordinates(draft.location.point);
-      return {
-        location: draft.location,
-        ...coordinates,
-        autoText: current.location.text === draft.location.text ? current.autoText : null,
-      };
-    });
+    setFormState((current) => syncFormStateWithDraft(current, draft.location));
   }
 
   const [submitAttempt, setSubmitAttempt] = useState(0);
@@ -302,33 +346,8 @@ export function LocationStep({
     const feature = features.find((item) => item.id === featureId);
     if (!feature) return;
 
-    const registration = formatRegistration(feature.properties.matricula);
-    const endereco =
-      typeof feature.properties.endereco === "string"
-        ? feature.properties.endereco.trim()
-        : "";
-    const point = pointFromMunicipalGeometry(feature.geometry) ?? localLocation.point;
-    const featureUpdatedAt =
-      typeof feature.properties.atualizadoEm === "string" && feature.properties.atualizadoEm.trim()
-        ? feature.properties.atualizadoEm
-        : null;
-
-    const fillsText = !localLocation.text.trim() && endereco.length > 0;
-    updateLocation(
-      {
-        status: "known",
-        address: endereco || localLocation.address,
-        point,
-        registration,
-        propertyId: feature.id,
-        geometry: feature.geometry,
-        source: "municipal",
-        sourceUpdatedAt: updatedAt ?? featureUpdatedAt,
-        ...(fillsText ? { text: endereco } : {}),
-      },
-      true,
-      fillsText ? endereco : undefined,
-    );
+    const selection = createMunicipalSelection(feature, localLocation, updatedAt);
+    updateLocation(selection.patch, true, selection.autoText);
   }
 
   function handleSubmit(event: SyntheticEvent<HTMLFormElement>) {

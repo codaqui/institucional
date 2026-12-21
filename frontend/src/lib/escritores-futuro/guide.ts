@@ -73,7 +73,7 @@ function uniqueSafeDocuments(documents: readonly KitDocumentRef[]): KitDocumentR
 function formatNumberList(numbers: readonly number[]): string {
   if (numbers.length === 0) return "";
   if (numbers.length === 1) return String(numbers[0]);
-  return `${numbers.slice(0, -1).join(", ")} e ${numbers[numbers.length - 1]}`;
+  return `${numbers.slice(0, -1).join(", ")} e ${numbers.at(-1)}`;
 }
 
 function describeDocument(document: KitDocumentRef): string {
@@ -267,48 +267,10 @@ function displayAnswer(value: unknown, fallback: string): string {
   return typeof value === "string" && value.trim().length > 0 ? value : fallback;
 }
 
-export function buildConceptSummary(draft: IdeaDraftV1): string {
-  const concept = draft.concept;
-  const communication = draft.communication;
-  const location = sanitizeLocationForStatus(draft.location);
-  const execution = draft.execution;
-  const answers = execution?.answers ?? {};
-  const name = concept?.q72?.trim() || "Ideia sem título preenchido";
-
-  const lines: string[] = [
-    `# Conceituação da ideia — ${name}`,
-    "",
-    "Cópia de consulta para leitura humana, gerada localmente. Não substitui o Anexo I preenchido (`anexo_I_preenchido.md`), que é o documento oficial do kit, nem o Anexo II que será preenchido depois.",
-    "",
-    `- Esquema do rascunho: \`${draft.schemaVersion}\``,
-    `- Identificador local do rascunho (\`proposalId\`, não é número de protocolo): \`${draft.proposalId}\``,
-    `- Versão dos documentos de origem (\`sourceVersion\`): \`${draft.sourceVersion}\``,
-    "",
-    "## Ideia e público",
-    "",
-    "### Pergunta 72 — Nome da ideia",
-    "",
-    displayAnswer(concept?.q72, "(Ainda não respondida)"),
-    "",
-    "### Pergunta 73 — O problema, as pessoas afetadas e há quanto tempo acontece",
-    "",
-    displayAnswer(concept?.q73, "(Ainda não respondida)"),
-    "",
-    "### Pergunta 74 — Público e prioridade de atendimento",
-    "",
-    displayAnswer(concept?.q74, "(Ainda não respondida)"),
-    "",
-    "## Local",
-    "",
-    "### Pergunta 75 — Onde a ideia acontece",
-    "",
-    location.status === "unknown"
-      ? displayAnswer(concept?.q75, "Ainda não sei o local")
-      : displayAnswer(concept?.q75, "Local ainda não respondido."),
-    "",
-    `- Situação do local: ${location.status === "unknown" ? "Ainda não sei o local" : "Local informado"}`,
-  ];
-
+function appendLocationSummary(
+  lines: string[],
+  location: IdeaDraftV1["location"],
+): void {
   const locationFields: Array<[string, string]> = [
     ["Descrição do local", location.text],
     ["Endereço", location.address],
@@ -338,33 +300,13 @@ export function buildConceptSummary(draft: IdeaDraftV1): string {
   lines.push(
     `- Data de atualização da fonte geográfica: ${location.sourceUpdatedAt || "não informada"}`,
   );
+}
 
-  lines.push(
-    "",
-    "## Solução e resultado",
-    "",
-    "### Pergunta 76 — Solução e funcionamento passo a passo",
-    "",
-    displayAnswer(concept?.q76, "(Ainda não respondida)"),
-    "",
-    "### Pergunta 77 — Mudança esperada e em quanto tempo (resultado esperado)",
-    "",
-    displayAnswer(concept?.q77, "(Ainda não respondida)"),
-    "",
-    "### Pergunta 78 — Benefício para a cidade",
-    "",
-    displayAnswer(concept?.q78, "(Ainda não respondida)"),
-    "",
-    "## Parceiros e apoio",
-    "",
-    "### Pergunta 79 — Pessoas e organizações que podem ajudar (parceiros)",
-    "",
-    displayAnswer(concept?.q79, "(Ainda não respondida)"),
-    "",
-    "## Instrumentos e execução",
-    "",
-  );
-
+function appendInstrumentSummary(
+  lines: string[],
+  execution: IdeaDraftV1["execution"],
+  answers: Record<string, string>,
+): void {
   const actionTags = Array.isArray(execution?.actionTags) ? execution.actionTags : [];
   const participantTags = Array.isArray(execution?.participantTags)
     ? execution.participantTags
@@ -420,42 +362,48 @@ export function buildConceptSummary(draft: IdeaDraftV1): string {
     "### Obras (perguntas 30 a 53)",
     "",
   );
+}
 
-  if (execution?.hasWorks === true) {
-    const answeredWorks: string[] = [];
-    for (let n = 30; n <= 53; n += 1) {
-      const value = answers[String(n)];
-      if (typeof value === "string" && value.trim().length > 0) {
-        answeredWorks.push(`- Pergunta ${n} (obra): ${value}`);
-      }
-    }
-    if (answeredWorks.length > 0) {
-      lines.push(...answeredWorks);
-    } else {
-      lines.push("Nenhuma das perguntas de 30 a 53 foi respondida ainda.");
-    }
-    lines.push(
-      "",
-      "As perguntas de 30 a 53 ainda sem resposta estão listadas em Pontos em aberto e ficam em branco no Anexo I.",
-    );
-  } else {
+function appendWorksSummary(
+  lines: string[],
+  execution: IdeaDraftV1["execution"],
+  answers: Record<string, string>,
+): void {
+  if (execution?.hasWorks !== true) {
     lines.push(
       "A ideia foi marcada como sem obra; as perguntas 30 a 53 ficam em branco no Anexo I, mesmo que tenham texto antigo guardado no rascunho.",
     );
+    return;
   }
 
+  const answeredWorks: string[] = [];
+  for (let number = 30; number <= 53; number += 1) {
+    const value = answers[String(number)];
+    if (typeof value === "string" && value.trim().length > 0) {
+      answeredWorks.push(`- Pergunta ${number} (obra): ${value}`);
+    }
+  }
+  if (answeredWorks.length > 0) {
+    lines.push(...answeredWorks);
+  } else {
+    lines.push("Nenhuma das perguntas de 30 a 53 foi respondida ainda.");
+  }
   lines.push(
     "",
-    "## Como contar à cidade (divulgação e jornada do site do programa proposto)",
-    "",
+    "As perguntas de 30 a 53 ainda sem resposta estão listadas em Pontos em aberto e ficam em branco no Anexo I.",
   );
+}
 
-  for (let n = 80; n <= 105; n += 1) {
-    const prompt = QUESTION_PROMPT_BY_NUMBER.get(n) ?? `Pergunta ${n}`;
-    const value = communication?.[`q${n}` as keyof CommunicationData];
-    const isOptional = n >= 100;
+function appendCommunicationSummary(
+  lines: string[],
+  communication: IdeaDraftV1["communication"],
+): void {
+  for (let number = 80; number <= 105; number += 1) {
+    const prompt = QUESTION_PROMPT_BY_NUMBER.get(number) ?? `Pergunta ${number}`;
+    const value = communication?.[`q${number}` as keyof CommunicationData];
+    const isOptional = number >= 100;
     lines.push(
-      `### Pergunta ${n} — ${prompt}`,
+      `### Pergunta ${number} — ${prompt}`,
       "",
       displayAnswer(
         value,
@@ -464,11 +412,12 @@ export function buildConceptSummary(draft: IdeaDraftV1): string {
       "",
     );
   }
+}
 
+function appendOpenQuestionsSummary(lines: string[], draft: IdeaDraftV1): void {
   const worksOpen = getOpenQuestions(draft);
   const otherOpen = (Array.isArray(draft.openQuestions) ? draft.openQuestions : []).filter(
-    (item) =>
-      !(item.questionNumber >= 30 && item.questionNumber <= 53),
+    (item) => !(item.questionNumber >= 30 && item.questionNumber <= 53),
   );
   const mergedOpen = [...worksOpen, ...otherOpen];
   const seenOpen = new Set<string>();
@@ -482,11 +431,96 @@ export function buildConceptSummary(draft: IdeaDraftV1): string {
   lines.push("## Pontos em aberto", "");
   if (uniqueOpen.length === 0) {
     lines.push("Nenhum ponto em aberto registrado neste rascunho.");
-  } else {
-    for (const item of uniqueOpen) {
-      lines.push(`- Pergunta ${item.questionNumber}: ${item.message}`);
-    }
+    return;
   }
+  for (const item of uniqueOpen) {
+    lines.push(`- Pergunta ${item.questionNumber}: ${item.message}`);
+  }
+}
+
+export function buildConceptSummary(draft: IdeaDraftV1): string {
+  const concept = draft.concept;
+  const communication = draft.communication;
+  const location = sanitizeLocationForStatus(draft.location);
+  const execution = draft.execution;
+  const answers = execution?.answers ?? {};
+  const name = concept?.q72?.trim() || "Ideia sem título preenchido";
+
+  const lines: string[] = [
+    `# Conceituação da ideia — ${name}`,
+    "",
+    "Cópia de consulta para leitura humana, gerada localmente. Não substitui o Anexo I preenchido (`anexo_I_preenchido.md`), que é o documento oficial do kit, nem o Anexo II que será preenchido depois.",
+    "",
+    `- Esquema do rascunho: \`${draft.schemaVersion}\``,
+    `- Identificador local do rascunho (\`proposalId\`, não é número de protocolo): \`${draft.proposalId}\``,
+    `- Versão dos documentos de origem (\`sourceVersion\`): \`${draft.sourceVersion}\``,
+    "",
+    "## Ideia e público",
+    "",
+    "### Pergunta 72 — Nome da ideia",
+    "",
+    displayAnswer(concept?.q72, "(Ainda não respondida)"),
+    "",
+    "### Pergunta 73 — O problema, as pessoas afetadas e há quanto tempo acontece",
+    "",
+    displayAnswer(concept?.q73, "(Ainda não respondida)"),
+    "",
+    "### Pergunta 74 — Público e prioridade de atendimento",
+    "",
+    displayAnswer(concept?.q74, "(Ainda não respondida)"),
+    "",
+    "## Local",
+    "",
+    "### Pergunta 75 — Onde a ideia acontece",
+    "",
+    location.status === "unknown"
+      ? displayAnswer(concept?.q75, "Ainda não sei o local")
+      : displayAnswer(concept?.q75, "Local ainda não respondido."),
+    "",
+    `- Situação do local: ${location.status === "unknown" ? "Ainda não sei o local" : "Local informado"}`,
+  ];
+
+  appendLocationSummary(lines, location);
+
+  lines.push(
+    "",
+    "## Solução e resultado",
+    "",
+    "### Pergunta 76 — Solução e funcionamento passo a passo",
+    "",
+    displayAnswer(concept?.q76, "(Ainda não respondida)"),
+    "",
+    "### Pergunta 77 — Mudança esperada e em quanto tempo (resultado esperado)",
+    "",
+    displayAnswer(concept?.q77, "(Ainda não respondida)"),
+    "",
+    "### Pergunta 78 — Benefício para a cidade",
+    "",
+    displayAnswer(concept?.q78, "(Ainda não respondida)"),
+    "",
+    "## Parceiros e apoio",
+    "",
+    "### Pergunta 79 — Pessoas e organizações que podem ajudar (parceiros)",
+    "",
+    displayAnswer(concept?.q79, "(Ainda não respondida)"),
+    "",
+    "## Instrumentos e execução",
+    "",
+  );
+
+  appendInstrumentSummary(lines, execution, answers);
+
+  appendWorksSummary(lines, execution, answers);
+
+  lines.push(
+    "",
+    "## Como contar à cidade (divulgação e jornada do site do programa proposto)",
+    "",
+  );
+
+  appendCommunicationSummary(lines, communication);
+
+  appendOpenQuestionsSummary(lines, draft);
 
   return `${lines.join("\n")}\n`;
 }

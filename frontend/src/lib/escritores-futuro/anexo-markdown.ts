@@ -66,7 +66,7 @@ function escapeStructuralPlaceholderLines(answer: string): string {
   return answer
     .split("\n")
     .map((line) =>
-      PLACEHOLDER_LINE.test(line.trim()) ? line.replace("[[", "\\[\\[") : line,
+      PLACEHOLDER_LINE.test(line.trim()) ? line.replace("[[", String.raw`\[\[`) : line,
     )
     .join("\n");
 }
@@ -83,7 +83,7 @@ export function createFilledAnexoIMarkdown(
   return template
     .split("\n")
     .map((line) => {
-      const match = line.trim().match(PLACEHOLDER_LINE);
+      const match = PLACEHOLDER_LINE.exec(line.trim());
       if (!match) return line;
       const question = Number(match[1]);
       if (question < 1 || question > 105) return line;

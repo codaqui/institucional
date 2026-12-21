@@ -184,7 +184,34 @@ const legendSx = {
   color: "text.primary",
 } as const;
 
-export function ExecutionStep({ draft, dispatch, errors, onContinue, onBack }: StepProps) {
+function collectActiveIssues(
+  errors: FieldError[],
+  localSubmitIssues: ExecutionIssue[],
+): ExecutionIssue[] {
+  const candidateIssues: ExecutionIssue[] = [];
+  for (const error of errors) {
+    const issue = issueFromFieldError(error);
+    if (issue) candidateIssues.push(issue);
+  }
+  candidateIssues.push(...localSubmitIssues);
+
+  const issueByKey = new Map<string, ExecutionIssue>();
+  for (const issue of candidateIssues) {
+    if (!issueByKey.has(issue.key)) issueByKey.set(issue.key, issue);
+  }
+  return Array.from(issueByKey.values()).sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === "instrument-selection" ? -1 : 1;
+    return (a.questionNumber ?? 0) - (b.questionNumber ?? 0);
+  });
+}
+
+export function ExecutionStep({
+  draft,
+  dispatch,
+  errors,
+  onContinue,
+  onBack,
+}: Readonly<StepProps>) {
   const [localExecution, setLocalExecution] = useState<ExecutionData>(draft.execution);
   const [lastDraftExecution, setLastDraftExecution] = useState<ExecutionData>(draft.execution);
   if (lastDraftExecution !== draft.execution) {
@@ -196,7 +223,7 @@ export function ExecutionStep({ draft, dispatch, errors, onContinue, onBack }: S
 
   const [showAllInstruments, setShowAllInstruments] = useState(false);
   const [localSubmitIssues, setLocalSubmitIssues] = useState<ExecutionIssue[]>([]);
-  const [, setSubmitAttempt] = useState(0);
+  const [submitAttempt, setSubmitAttempt] = useState(0);
   const focusFirstErrorPendingRef = useRef(false);
 
   const actionTagsKey = localExecution.actionTags.join("|");
@@ -234,29 +261,19 @@ export function ExecutionStep({ draft, dispatch, errors, onContinue, onBack }: S
     return Array.from(map.values());
   }, [highlights, selectedIdSet, showAllInstruments]);
 
-  const candidateIssues: ExecutionIssue[] = [];
-  for (const error of errors) {
-    const issue = issueFromFieldError(error);
-    if (issue) candidateIssues.push(issue);
-  }
-  for (const issue of localSubmitIssues) {
-    candidateIssues.push(issue);
-  }
-
-  const issueByKey = new Map<string, ExecutionIssue>();
-  for (const issue of candidateIssues) {
-    if (!issueByKey.has(issue.key)) {
-      issueByKey.set(issue.key, issue);
-    }
-  }
-  const activeIssues = Array.from(issueByKey.values()).sort((a, b) => {
-    if (a.kind !== b.kind) return a.kind === "instrument-selection" ? -1 : 1;
-    return (a.questionNumber ?? 0) - (b.questionNumber ?? 0);
-  });
+  const activeIssues = collectActiveIssues(errors, localSubmitIssues);
   const selectionIssue = activeIssues.find((issue) => issue.kind === "instrument-selection");
   const openWorkQuestions = localExecution.hasWorks
     ? getOpenQuestions({ ...draft, execution: localExecution })
     : [];
+  const openWorkQuestionsLabel =
+    openWorkQuestions.length === 1
+      ? "pergunta de obra ainda em aberto"
+      : "perguntas de obra ainda em aberto";
+  const openWorkQuestionsText =
+    openWorkQuestions.length === 0
+      ? "Todas as perguntas de obra foram preenchidas."
+      : `${openWorkQuestions.length} ${openWorkQuestionsLabel} (ficam registradas para a continuação).`;
 
   useEffect(() => {
     if (!focusFirstErrorPendingRef.current) return;
@@ -265,18 +282,18 @@ export function ExecutionStep({ draft, dispatch, errors, onContinue, onBack }: S
       return;
     }
     const first = activeIssues[0];
-    const targetId =
-      first.kind === "instrument-answer" && first.questionNumber !== undefined
-        ? `execution-answer-${first.questionNumber}`
-        : visibleInstruments[0]
-          ? `instrument-checkbox-${visibleInstruments[0].questionNumber}`
-          : `action-tag-${actionTagOptions[0]?.value ?? "pesquisa"}`;
+    let targetId = `action-tag-${actionTagOptions[0]?.value ?? "pesquisa"}`;
+    if (first.kind === "instrument-answer" && first.questionNumber !== undefined) {
+      targetId = `execution-answer-${first.questionNumber}`;
+    } else if (visibleInstruments[0]) {
+      targetId = `instrument-checkbox-${visibleInstruments[0].questionNumber}`;
+    }
     const target = document.getElementById(targetId);
     if (target) {
       target.focus();
       focusFirstErrorPendingRef.current = false;
     }
-  });
+  }, [submitAttempt]);
 
   const handleActionTagChange = useCallback((tag: ActionTag, checked: boolean) => {
     focusFirstErrorPendingRef.current = false;
@@ -636,9 +653,7 @@ export function ExecutionStep({ draft, dispatch, errors, onContinue, onBack }: S
           {localExecution.hasWorks ? (
             <Box sx={{ mt: 3 }}>
               <Typography component="p" variant="body2" sx={{ mt: 0, mb: 2.5, fontWeight: 600 }}>
-                {openWorkQuestions.length === 0
-                  ? "Todas as perguntas de obra foram preenchidas."
-                  : `${openWorkQuestions.length} ${openWorkQuestions.length === 1 ? "pergunta de obra ainda em aberto" : "perguntas de obra ainda em aberto"} (ficam registradas para a continuação).`}
+                {openWorkQuestionsText}
               </Typography>
               {WORK_QUESTIONS.map((question) => (
                 <ExecutionQuestionField

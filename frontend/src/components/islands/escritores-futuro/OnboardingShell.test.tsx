@@ -359,7 +359,7 @@ describe("OnboardingShell", () => {
     expect(nav).toHaveAttribute("data-layout", "compact");
     expect(within(nav).queryByRole("list", { name: /lista de capítulos/i })).toBeNull();
     expect(nav.textContent).toMatch(/capítulo atual/i);
-    expect(nav.querySelectorAll('[aria-current="step"]').length).toBe(1);
+    expect(nav.querySelectorAll('[aria-current="step"]')).toHaveLength(1);
     expect(document.querySelectorAll('[aria-current="step"]')).toHaveLength(1);
 
     const task = screen.getByRole("region", { name: /trabalho do capítulo/i });

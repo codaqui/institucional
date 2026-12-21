@@ -18,16 +18,16 @@ export const MANDATORY_ANEXO_III_FILES = [
 ];
 
 export const CADERNO_NAME_RE = /^anexo_III_caderno[a-z0-9_]*\.md$/;
-export const RELATIVE_ASSET_REF_RE = /\[[^\]]*\]\(\.\/([^)\s]+)\)/g;
+export const RELATIVE_ASSET_REF_RE = /\]\(\.\/([^)\s]+)\)/g;
 
 const TOTAL_QUESTIONS = 999;
 const EXPECTED_INSTRUMENT_COUNT = 46;
 
-const QUESTION_LINE_RE = /^Pergunta\s+(\d+)\.\s*(.+)$/;
+const QUESTION_LINE_RE = /^Pergunta\s+(\d+)\.\s*(\S.*)$/;
 const STEP_LINE_RE = /^Passo\s+(\d+)\.\s/;
 const RESPONSE_LINE_RE = /^_{5,}\s*$/;
 const INSTRUMENT_ROW_RE = /^\|.*\|/;
-const TITLE_HEADING_RE = /^(.*?)\s*\(pergunta\s+(\d+)\)\s*$/;
+const TITLE_HEADING_RE = /^(.*\S)\s*\(pergunta\s+(\d+)\)\s*$/;
 
 export const MAP_GUIDANCE_INTRO_CONSULTE_OLD =
   "Antes de responder, consulte o mapa georreferenciado de todos os imóveis do Município registrados em cartório, com a matrícula, o uso atual e quem ocupa cada um, atualizado antes de cada ciclo: ";
@@ -84,18 +84,19 @@ export function sha256Hex(buffer) {
 
 function toMarkdownString(source) {
   if (typeof source !== "string") {
-    throw new Error("Markdown inválido: a entrada deve ser uma string UTF-8 do documento canônico");
+    throw new TypeError("Markdown inválido: a entrada deve ser uma string UTF-8 do documento canônico");
   }
   return source;
 }
 
 function unescapeEntities(text) {
   return text
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&amp;/g, "&");
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&#39;", "'")
+    .replaceAll("&apos;", "'")
+    .replaceAll("&amp;", "&");
 }
 
 /**
@@ -107,7 +108,7 @@ export function markdownPlainText(line) {
   return unescapeEntities(
     line
       .replace(/^#{1,6}\s+/, "")
-      .replace(/\*\*/g, "")
+      .replaceAll("**", "")
       .replace(/\\([\\*|[\]])/g, "$1")
       .replace(/<br\s*\/?>/gi, " "),
   )
@@ -118,6 +119,17 @@ export function markdownPlainText(line) {
 function splitTableRow(line) {
   const trimmed = line.trim().replace(/^\|/, "").replace(/\|\s*$/, "");
   return trimmed.split(/(?<!\\)\|/).map((cell) => markdownPlainText(cell));
+}
+
+function countResponseLines(lines, questionLineIndex) {
+  let responseLines = 0;
+  for (let index = questionLineIndex + 1; index < lines.length; index++) {
+    const line = lines[index];
+    if (line.trim() === "") continue;
+    if (!RESPONSE_LINE_RE.test(line)) break;
+    responseLines += 1;
+  }
+  return responseLines;
 }
 
 function extractBodyQuestions(lines) {
@@ -138,16 +150,7 @@ function extractBodyQuestions(lines) {
       throw new Error(`Pergunta ${number} duplicada no corpo do Anexo I`);
     }
 
-    let responseLines = 0;
-    for (let j = i + 1; j < lines.length; j++) {
-      const line = lines[j];
-      if (line.trim() === "") continue;
-      if (RESPONSE_LINE_RE.test(line)) {
-        responseLines += 1;
-        continue;
-      }
-      break;
-    }
+    const responseLines = countResponseLines(lines, i);
 
     map.set(number, {
       number,
@@ -194,40 +197,39 @@ function groupForQuestion(number, hasCaderno) {
   return "anexo-ii";
 }
 
-function findInstrumentBlockMetadata(lines, questionLineIndex, questionNumber) {
-  let title = "";
-  let purpose = "";
-  let participants = "";
-  let anexoIIRef = "";
-
-  for (let j = questionLineIndex - 1; j >= 0; j--) {
-    const plain = markdownPlainText(lines[j]);
-    if (!plain) continue;
-    if (/^Pergunta\s+\d+\./.test(plain)) break;
-
-    if (!anexoIIRef && plain.startsWith("Onde fica no Anexo II:")) {
-      anexoIIRef = plain.replace(/^Onde fica no Anexo II:\s*/, "").trim();
-    }
-    if (!purpose && plain.startsWith("Para que serve:")) {
-      purpose = plain.replace(/^Para que serve:\s*/, "").trim();
-    }
-    if (!participants && plain.startsWith("Quem pode participar:")) {
-      participants = plain.replace(/^Quem pode participar:\s*/, "").trim();
-    }
-    if (!title) {
-      const headingMatch = plain.match(TITLE_HEADING_RE);
-      if (headingMatch && Number(headingMatch[2]) === questionNumber) {
-        title = headingMatch[1].trim();
-      }
-    }
+function updateInstrumentBlockMetadata(metadata, plain, questionNumber) {
+  if (!metadata.anexoIIRef && plain.startsWith("Onde fica no Anexo II:")) {
+    metadata.anexoIIRef = plain.replace(/^Onde fica no Anexo II:\s*/, "").trim();
   }
-
-  return { title, purpose, participants, anexoIIRef };
+  if (!metadata.purpose && plain.startsWith("Para que serve:")) {
+    metadata.purpose = plain.replace(/^Para que serve:\s*/, "").trim();
+  }
+  if (!metadata.participants && plain.startsWith("Quem pode participar:")) {
+    metadata.participants = plain.replace(/^Quem pode participar:\s*/, "").trim();
+  }
+  if (metadata.title) return metadata;
+  const headingMatch = plain.match(TITLE_HEADING_RE);
+  if (headingMatch && Number(headingMatch[2]) === questionNumber) {
+    metadata.title = headingMatch[1].trim();
+  }
+  return metadata;
 }
 
-function extractInstruments(lines, questionMap) {
-  const dataRows = [];
+function findInstrumentBlockMetadata(lines, questionLineIndex, questionNumber) {
+  let metadata = { title: "", purpose: "", participants: "", anexoIIRef: "" };
 
+  for (let index = questionLineIndex - 1; index >= 0; index--) {
+    const plain = markdownPlainText(lines[index]);
+    if (!plain) continue;
+    if (/^Pergunta\s+\d+\./.test(plain)) break;
+    metadata = updateInstrumentBlockMetadata(metadata, plain, questionNumber);
+  }
+
+  return metadata;
+}
+
+function collectInstrumentDataRows(lines) {
+  const dataRows = [];
   for (const line of lines) {
     if (!INSTRUMENT_ROW_RE.test(line)) continue;
     const cells = splitTableRow(line);
@@ -235,55 +237,60 @@ function extractInstruments(lines, questionMap) {
       dataRows.push(cells);
     }
   }
-
   if (dataRows.length !== EXPECTED_INSTRUMENT_COUNT) {
     throw new Error(
       `Esperado ${EXPECTED_INSTRUMENT_COUNT} instrumentos na tabela de cadernos, encontrado(s) ${dataRows.length}`,
     );
   }
+  return dataRows;
+}
 
-  const instruments = [];
-  const seenQuestions = new Set();
-
-  for (const cells of dataRows) {
-    const questionNumber = Number(cells[0].match(/^Pergunta\s+(\d+)\./)[1]);
-    if (seenQuestions.has(questionNumber)) {
-      throw new Error(`Instrumento duplicado para a pergunta ${questionNumber}`);
-    }
-    seenQuestions.add(questionNumber);
-
-    const q = questionMap.get(questionNumber);
-    if (!q || questionNumber < 1 || questionNumber > 105) {
-      throw new Error(`Pergunta ${questionNumber} do instrumento fora do intervalo do Passo 1`);
-    }
-
-    const title = cells[0].replace(/^Pergunta\s+\d+\.\s*/, "").trim();
-    const cadernoMatch = cells[2].match(/\(([^()]+\.md)\)/);
-    const caderno = cadernoMatch ? cadernoMatch[1] : "";
-    if (!CADERNO_NAME_RE.test(caderno)) {
-      throw new Error(`Caderno inválido na linha da pergunta ${questionNumber}: ${cells[2]}`);
-    }
-
-    const meta = findInstrumentBlockMetadata(lines, q.lineIndex, questionNumber);
-    if (!title || !meta.title || meta.title !== title || !meta.purpose || !meta.participants || !meta.anexoIIRef) {
-      throw new Error(`Bloco de descrição incompleto ou divergente para o instrumento da pergunta ${questionNumber}`);
-    }
-
-    const documentNumberMatch = cells[1].match(/(\d+)/);
-    instruments.push({
-      id: `q${questionNumber}`,
-      questionNumber,
-      title,
-      prompt: q.prompt,
-      caderno,
-      cadernoLabel: cells[2].replace(/\s*\([^()]+\.md\)\s*$/, "").trim(),
-      document: cells[1],
-      documentNumber: documentNumberMatch ? Number(documentNumberMatch[1]) : null,
-      purpose: meta.purpose,
-      participants: meta.participants,
-      anexoIIRef: meta.anexoIIRef,
-    });
+function buildInstrumentFromRow(cells, lines, questionMap, seenQuestions) {
+  const questionNumber = Number(cells[0].match(/^Pergunta\s+(\d+)\./)[1]);
+  if (seenQuestions.has(questionNumber)) {
+    throw new Error(`Instrumento duplicado para a pergunta ${questionNumber}`);
   }
+  seenQuestions.add(questionNumber);
+
+  const question = questionMap.get(questionNumber);
+  if (!question || questionNumber < 1 || questionNumber > 105) {
+    throw new Error(`Pergunta ${questionNumber} do instrumento fora do intervalo do Passo 1`);
+  }
+
+  const title = cells[0].replace(/^Pergunta\s+\d+\.\s*/, "").trim();
+  const cadernoMatch = cells[2].match(/\(([^()]+\.md)\)/);
+  const caderno = cadernoMatch ? cadernoMatch[1] : "";
+  if (!CADERNO_NAME_RE.test(caderno)) {
+    throw new Error(`Caderno inválido na linha da pergunta ${questionNumber}: ${cells[2]}`);
+  }
+
+  const meta = findInstrumentBlockMetadata(lines, question.lineIndex, questionNumber);
+  if (!title || !meta.title || meta.title !== title || !meta.purpose || !meta.participants || !meta.anexoIIRef) {
+    throw new Error(`Bloco de descrição incompleto ou divergente para o instrumento da pergunta ${questionNumber}`);
+  }
+
+  const documentNumberMatch = cells[1].match(/(\d+)/);
+  return {
+    id: `q${questionNumber}`,
+    questionNumber,
+    title,
+    prompt: question.prompt,
+    caderno,
+    cadernoLabel: cells[2].replace(cadernoMatch[0], "").trim(),
+    document: cells[1],
+    documentNumber: documentNumberMatch ? Number(documentNumberMatch[1]) : null,
+    purpose: meta.purpose,
+    participants: meta.participants,
+    anexoIIRef: meta.anexoIIRef,
+  };
+}
+
+function extractInstruments(lines, questionMap) {
+  const dataRows = collectInstrumentDataRows(lines);
+  const seenQuestions = new Set();
+  const instruments = dataRows.map((cells) =>
+    buildInstrumentFromRow(cells, lines, questionMap, seenQuestions),
+  );
 
   const ids = new Set(instruments.map((item) => item.id));
   if (ids.size !== EXPECTED_INSTRUMENT_COUNT) {

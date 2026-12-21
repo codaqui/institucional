@@ -291,6 +291,17 @@ function renderStatefulLocation(options?: {
 }
 
 describe("LocationStep", () => {
+  beforeEach(() => {
+    leafletMock.maps.length = 0;
+    leafletMock.circleMarkers.length = 0;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
   it("não renderiza kicker acima do h2 e move pergunta 75 do Anexo I para a introdução", () => {
     renderStaticLocation();
     expect(screen.queryByText("Onde acontece · pergunta 75 do Anexo I")).toBeNull();
@@ -305,16 +316,6 @@ describe("LocationStep", () => {
           content.includes("Onde o problema acontece"),
       ),
     ).toBeInTheDocument();
-  });
-  beforeEach(() => {
-    leafletMock.maps.length = 0;
-    leafletMock.circleMarkers.length = 0;
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
   });
 
   it("não consulta enquanto digita e limita chamadas explícitas a uma por segundo", async () => {
@@ -584,7 +585,7 @@ describe("LocationStep", () => {
 
     const dispatchCountAfterSync = dispatch.mock.calls.length;
     await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(dispatch.mock.calls.length).toBe(dispatchCountAfterSync);
+    expect(dispatch.mock.calls).toHaveLength(dispatchCountAfterSync);
 
     onContinue.mockClear();
     dispatch.mockClear();
@@ -878,10 +879,10 @@ describe("LocationStep", () => {
       fetcher,
     });
     const map = await waitFor(() => {
-      expect(leafletMock.maps.length).toBe(1);
+      expect(leafletMock.maps).toHaveLength(1);
       return leafletMock.maps[0];
     });
-    await waitFor(() => expect((map.handlers.click ?? []).length).toBe(1));
+    await waitFor(() => expect(map.handlers.click ?? []).toHaveLength(1));
 
     act(() => {
       for (const handler of map.handlers.click ?? []) {
