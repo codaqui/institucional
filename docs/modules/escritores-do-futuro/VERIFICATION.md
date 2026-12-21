@@ -1,7 +1,7 @@
 <!-- AGENT-INDEX
 purpose: Verificação ponta a ponta do fluxo Markdown do Escritores do Futuro — checklist executável de aceitação, evidências reais de gates/navegador/Impeccable e handoff da revisão humana dos originais DOCX.
 audience: Mantenedores, Codaqui, Matheus Barros e AI agents validando o fluxo ou conduzindo a revisão humana da conversão.
-status: Verificação Markdown executada em 2026-12-21 sobre o build do commit b46080c (Tasks 1–4 da migração). Homologação externa em duas LLMs e a revisão humana da conversão permanecem pendentes; os DOCX originais seguem arquivados em `escritores-do-futuro/migracao/docx-original/` até o veredito registrado no `document-manifest.json`.
+status: Verificação Markdown concluída em 2026-12-21 sobre o build final da migração. Revisões técnica e visual independentes concluídas com aprovação/ship. Homologação externa em duas LLMs e a revisão humana da conversão permanecem pendentes; os DOCX originais seguem arquivados em `escritores-do-futuro/migracao/docx-original/` até o veredito registrado no `document-manifest.json`.
 sections:
   - Como usar este documento
   - Checklist executável de aceitação
@@ -26,7 +26,7 @@ agent-protocol:
 ## Como usar este documento
 
 - Seção 1 é o checklist de aceitação executável: cada item traz o comando exato e o resultado real observado em **2026-12-21**, sobre o build do commit `b46080ca4122` (develop local, Node 24, macOS), servido com `npx wrangler pages dev dist --port 8795`.
-- A evidência bruta da verificação fica em `.superpowers/sdd/2026-12-19-escritores-do-futuro-markdown/evidence/` (área local do SDD, fora do git): `checklist.mjs` + `checklist-results.txt` (execução do checklist), `gates/*.log` (saída completa de check/test/build/astro-verify), `browser/*.json` (resultados estruturados do Chrome real), `impeccable/*.log` (saída do first-viewport/detect) e `captures/` (capturas finais por tema/viewport). O ZIP baixado (945.889 bytes) está em `evidence/kit-download.zip`.
+- A evidência bruta da verificação fica em `.impeccable/review/markdown-migration/` (área local de revisão, fora do git): `checklist.mjs` + `checklist-results.txt` (execução do checklist), `gates/*.log` (saída completa de check/test/build/astro-verify), `browser/*.json` (resultados estruturados do Chrome real), `impeccable/*.log` (saída do first-viewport/detect) e `captures/` (capturas finais por tema/viewport). O ZIP recapturado (945.901 bytes) está em `kit-download.zip`; o tamanho da captura anterior era 945.889 bytes.
 - A seção 6 entrega a revisão humana: 16 itens com links para Markdown canônico, DOCX arquivado e hashes do manifesto, com os campos de veredito em branco para o mantenedor.
 
 ## 1. Checklist executável de aceitação
@@ -140,7 +140,7 @@ Com o log vazio, `humanReviewStatus` permanece `"pending"` e os 33 DOCX **não p
 
 ## 6. Pendências explícitas
 
-1. **Revisão técnica/visual independente:** pendente. Não foi conduzida pelo implementador (instrução do controlador: nenhum revisor independente foi despachado nesta execução). Fica marcada como pendente até o controlador concluí-la; ao finalizar, registrar o veredito e a data nesta seção.
+1. **Revisão técnica/visual independente:** concluída em 2026-12-21 pelo controlador. Revisão técnica final: pronto para merge no código, sem achados Critical/Important. Revisão visual: disposition `ship`, sem alterações materiais. Isso não cobre a revisão humana da conversão nem a homologação externa abaixo.
 2. **Revisão humana da conversão (gate sobre os originais):** pendente; lista e slots na seção 5. Os originais permanecem arquivados até o veredito.
 3. **Homologação externa em duas LLMs:** pendente e **não executada nesta task** (exige contas do mantenedor e uploads/conversas externas). Precisa ser refeita com os arquivos Markdown finais, seguindo o roteiro do `README.md` do módulo; nenhum resultado anterior em DOCX cobre o formato atual. A UI não anuncia estimativa de minutos nem compatibilidade homologada.
 4. **Publicação em produção:** pendente; o fluxo está verificado em `develop` e no build local, sem deploy.
