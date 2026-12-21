@@ -114,9 +114,15 @@ function stripResponseLinesAfter(markdown, questionNumber) {
   return lines.join("\n");
 }
 
+function placeholderLines(markdown) {
+  return markdown
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => /^\[\[q\d+\]\]$/.test(line));
+}
+
 function countPlaceholders(markdown) {
-  const matches = markdown.match(/\[\[q\d+\]\]/g) || [];
-  return new Set(matches).size;
+  return new Set(placeholderLines(markdown)).size;
 }
 
 function hasPlaceholder(markdown, questionNumber) {
@@ -155,7 +161,7 @@ describe("compileAnexoITemplate", () => {
   test("insere cada delimitador q1–q105 exatamente uma vez no primeiro espaço de resposta", () => {
     const source = readFileSync(ANEXO_I_PATH, "utf8");
     const template = compileAnexoITemplate(source);
-    const allTags = template.match(/\[\[q\d+\]\]/g) || [];
+    const allTags = placeholderLines(template);
     expect(allTags).toHaveLength(105);
 
     for (let n = 1; n <= 105; n++) {
@@ -259,10 +265,10 @@ describe("buildAnexoIModel", () => {
   });
 
   it("rejeita Markdown sem uma das perguntas obrigatórias do Anexo I", () => {
-    const broken = readFileSync(ANEXO_I_PATH, "utf8").replace(
-      /^\*\*Pergunta 999\.[^\n]*\n?/m,
-      "",
-    );
+    const broken = readFileSync(ANEXO_I_PATH, "utf8")
+      .split("\n")
+      .filter((line) => !line.startsWith("**Pergunta 999."))
+      .join("\n");
     expect(() => buildAnexoIModel(broken)).toThrow(/999|Pergunta/i);
   });
 });
@@ -321,7 +327,7 @@ describe("syncEscritoresFuturo", () => {
         const canonicalAsset = join(sourceDir, ref);
         assert.equal(existsSync(canonicalAsset), true, `asset canônico existe: ${ref}`);
         const url = new URL(ref, `https://codaqui.dev${doc.publicPath}`);
-        expect(url.pathname).toBe(`/escritores-do-futuro/anexos/${ref.replace(/^\.\//, "")}`);
+        expect(url.pathname).toBe(`/escritores-do-futuro/anexos/${ref.slice(2)}`);
         const published = readFileSync(join(tempFrontend, "public", url.pathname));
         assert.ok(
           published.equals(readFileSync(canonicalAsset)),
@@ -517,7 +523,7 @@ describe("syncEscritoresFuturo", () => {
       const target = join(dir, REGRAS_COMUNS_FILENAME);
       writeFileSync(
         target,
-        readFileSync(target, "utf8").replace(
+        readFileSync(target, "utf8").replaceAll(
           "anexo_III_regras_comuns_image2.png",
           "anexo_III_regras_comuns_image_inexistente.png",
         ),
@@ -548,7 +554,7 @@ describe("syncEscritoresFuturo", () => {
           const file = join(dir, name);
           const content = readFileSync(file, "utf8");
           assert.ok(content.includes(from), `fixture contém trecho de origem ${from}`);
-          writeFileSync(file, content.replace(from, to), "utf8");
+          writeFileSync(file, content.replaceAll(from, to), "utf8");
         });
         assert.throws(
           () => syncEscritoresFuturo(driftFixture),
