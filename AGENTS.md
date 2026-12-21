@@ -13,6 +13,7 @@ related-docs:
   - DEVELOPMENT.md — setup, variáveis, migrations, deploy e runbooks
   - docs/README.md — índice de ADRs, módulos e planos
   - docs/modules/MONOREPO_OPERATIONS.md — convenções detalhadas de frontend, backend, UI, CI e manutenção
+  - docs/modules/escritores-do-futuro/README.md — onboarding cívico, kit LLM e mapa Escritores do Futuro
   - CHANGELOG.md — histórico de releases
 agent-protocol:
   - Leia primeiro o AGENT-INDEX de cada Markdown; depois abra somente a seção necessária.
@@ -45,6 +46,7 @@ Decisão implementada vira ADR; comportamento atual fica em `docs/modules/`; hip
 | `backend/` | API NestJS 11, TypeORM, PostgreSQL 18, Stripe e autenticação GitHub/JWT |
 | `blog/`, `trilhas/` | Conteúdo canônico copiado para o frontend no build |
 | `comunidades/` | Branding e conteúdo canônico dos tenants |
+| `escritores-do-futuro/` | Fonte canônica Markdown da minuta (os DOCX originais ficam byte-idênticos em `migracao/docx-original/`, fora do fluxo, aguardando revisão humana); edições web em `frontend/public/escritores-do-futuro/` e JSONs correspondentes são gerados no sync/build |
 | `static/` | Snapshots gerados por workflows; não editar manualmente |
 | `scripts/` | Syncs e validações executados na raiz |
 | `docs/` | ADRs, documentação viva e planos |
@@ -74,7 +76,7 @@ Use `make help` e [DEVELOPMENT.md](DEVELOPMENT.md) para dev server, infra, migra
 
 ## 4. Regras críticas
 
-1. **Conteúdo:** edite `blog/` e `trilhas/` na raiz, nunca as cópias em `frontend/src/content/`; edite comunidades em `comunidades/`, nunca nos symlinks de `src-tenants/`.
+1. **Conteúdo:** edite `blog/` e `trilhas/` na raiz, nunca as cópias em `frontend/src/content/`; edite comunidades em `comunidades/`, nunca nos symlinks de `src-tenants/`; os Markdown-base são canônicos em `escritores-do-futuro/` (os DOCX originais arquivados em `migracao/docx-original/` só podem ser removidos após a revisão humana registrada no `document-manifest.json`) — as edições web em `frontend/public/escritores-do-futuro/` e `anexo-i.generated.json`/`imoveis-municipais.generated.json` são gerados pelo sync, nunca editados à mão.
 2. **Tenants:** `frontend/tenants.config.mjs` e os matrices de `deploy-astro.yml`/`pr-check.yml` devem mudar juntos. Build codaqui não define `TENANT`; nunca use `TENANT=codaqui`.
 3. **Proxy:** mantenha a allow-list de `frontend/src/lib/api-proxy-paths.ts` estreita e cheque colisões com páginas estáticas. Nunca use o prefixo amplo `/admin/`.
 4. **API no cliente:** use `resolveApiUrl(import.meta.env.SITE)` e `authFetch`; não consuma `API_URL` cru.
@@ -109,6 +111,7 @@ O detalhamento, exemplos e anti-patterns estão no [guia operacional](docs/modul
 | Announcements e campanhas de e-mail | [ADR 017](docs/adrs/017-announcements.md) · [ADR 018](docs/adrs/018-email-campaigns.md) |
 | C4P como recurso de atividades | [ADR 012](docs/adrs/012-c4p.md) · [plataforma de eventos](docs/adrs/001-event-platform.md) |
 | Privacidade e exclusão de conta | [ADR 019](docs/adrs/019-privacy-self-service.md) · [privacidade](docs/modules/privacy/README.md) |
+| Escritores do Futuro (onboarding, kit LLM e mapa) | [Módulo Escritores do Futuro](docs/modules/escritores-do-futuro/README.md) |
 | Insights e estatísticas | [SOCIAL_STATS.md](docs/modules/insights/SOCIAL_STATS.md) |
 | Jornadas, mockups e Fase 10 | [Design da Fase 10](docs/superpowers/specs/2026-11-18-journeys-mockups-design.md) · [índice de planos](docs/plans/README.md) |
 

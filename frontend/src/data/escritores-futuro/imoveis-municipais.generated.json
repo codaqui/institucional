@@ -1,0 +1,9 @@
+{
+  "type": "FeatureCollection",
+  "features": [],
+  "updatedAt": null,
+  "sourceCrs": "EPSG:4326",
+  "sourceSha256": null,
+  "status": "unpublished",
+  "notice": "Dados oficiais de imóveis ainda não publicados"
+}

@@ -78,7 +78,7 @@ describe("buildCodaquiRedirectsText", () => {
         "/blog/archive/2025 /blog 301\n" +
         "/c4p /eventos?recurso=c4p 301\n" +
         "/c4p/ /eventos/?recurso=c4p 301\n" +
-        "/mentoria/sessao/* /mentoria/sessao/index.html 200\n",
+        "/mentoria/sessao/* /mentoria/sessao/ 200\n",
     );
   });
 });
@@ -153,7 +153,7 @@ describe("writeTenantRedirects", () => {
         "/blog/archive/2025 /blog 301\n" +
         "/c4p /eventos?recurso=c4p 301\n" +
         "/c4p/ /eventos/?recurso=c4p 301\n" +
-        "/mentoria/sessao/* /mentoria/sessao/index.html 200\n",
+        "/mentoria/sessao/* /mentoria/sessao/ 200\n",
     );
   });
 
