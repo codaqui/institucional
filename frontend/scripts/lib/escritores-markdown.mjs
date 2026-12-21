@@ -18,7 +18,7 @@ export const MANDATORY_ANEXO_III_FILES = [
 ];
 
 export const CADERNO_NAME_RE = /^anexo_III_caderno[a-z0-9_]*\.md$/;
-export const RELATIVE_ASSET_REF_RE = /\[[^\]]*\]\(\.\.\/([^)\s]+)\)/g;
+export const RELATIVE_ASSET_REF_RE = /\[[^\]]*\]\(\.\/([^)\s]+)\)/g;
 
 const TOTAL_QUESTIONS = 999;
 const EXPECTED_INSTRUMENT_COUNT = 46;
@@ -294,8 +294,8 @@ function extractInstruments(lines, questionMap) {
 }
 
 /**
- * Coleta as referências relativas de assets (`../assets/...`) de um Markdown
- * canônico, na ordem em que aparecem e sem duplicatas.
+ * Coleta as referências relativas de assets (`./assets/...` ou `./qr_...`) de um
+ * Markdown canônico, na ordem em que aparecem e sem duplicatas.
  *
  * @param {string} markdown
  * @returns {string[]}
@@ -304,7 +304,7 @@ export function collectRelativeAssetRefs(markdown) {
   const refs = [];
   const seen = new Set();
   for (const match of markdown.matchAll(RELATIVE_ASSET_REF_RE)) {
-    const ref = `../${match[1]}`;
+    const ref = `./${match[1]}`;
     if (seen.has(ref)) continue;
     seen.add(ref);
     refs.push(ref);

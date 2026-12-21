@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -37,6 +38,10 @@ function makeTempDir(prefix) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   tempDirs.push(dir);
   return dir;
+}
+
+function sha256(input) {
+  return createHash("sha256").update(input).digest("hex");
 }
 
 afterEach(() => {
@@ -387,6 +392,58 @@ describe("migração completa e manifesto", () => {
     // Regras já adaptadas pela tabela literal não podem ser listadas como pendentes.
     assert.ok(!disclosure.pendingPhysicalPresentationRules.includes("[1.5.12]"));
     assert.ok(!disclosure.pendingPhysicalPresentationRules.includes("[1.3.6]"));
+  });
+
+  test("manifesto registra a realocação literal de links com hashes de conversão inicial e canônicos distintos", () => {
+    const { base, markdownDir, assetsDir } = makeWorkspace();
+    const manifestPath = join(base, "migracao", "document-manifest.json");
+    runMigration({
+      sourceDir: docxOriginalDir,
+      markdownDir,
+      assetsDir,
+      manifestPath,
+      qrDir: sourceDir,
+    });
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+
+    assert.equal(manifest.humanReviewStatus, "pending");
+    const relocation = manifest.linkRelocation;
+    assert.ok(relocation, "manifesto deve registrar a realocação literal de links");
+    const fromRules = relocation.rules.map((rule) => rule.from);
+    assert.ok(fromRules.includes("](../assets/"), "regra de assets extraídos registrada");
+    assert.ok(fromRules.includes("](../../qr_"), "regra de QR codes do decreto registrada");
+    assert.ok(
+      relocation.rules.map((rule) => rule.to).includes("](./assets/"),
+      "destino ./assets/ registrado",
+    );
+
+    const affected = new Set([
+      "01_decreto_programa_escritores_do_futuro.md",
+      "anexo_III_regras_comuns.md",
+    ]);
+    assert.equal(manifest.documents.length, 33);
+    for (const doc of manifest.documents) {
+      assert.match(doc.canonicalMarkdownSha256, /^[0-9a-f]{64}$/);
+      if (affected.has(doc.markdownName)) {
+        assert.notEqual(
+          doc.canonicalMarkdownSha256,
+          doc.markdownSha256,
+          `${doc.markdownName}: hash canônico deve diferir da conversão inicial`,
+        );
+      } else {
+        assert.equal(doc.canonicalMarkdownSha256, doc.markdownSha256);
+      }
+      // Hash do DOCX original preservado (registro histórico de migração).
+      const docxBuffer = readFileSync(join(docxOriginalDir, doc.documentName));
+      assert.equal(doc.sourceSha256, sha256(docxBuffer));
+      // Os bytes canônicos atuais batem com o hash canônico registrado.
+      const canonicalBuffer = readFileSync(join(sourceDir, doc.markdownName));
+      assert.equal(
+        sha256(canonicalBuffer),
+        doc.canonicalMarkdownSha256,
+        `${doc.markdownName} deve bater com o manifesto`,
+      );
+    }
   });
 
   test("runner gera 33 markdowns, assets e manifesto congelado com revisão pending", () => {

@@ -21,6 +21,7 @@ import {
   OSM_MAP_URL,
   REGRAS_COMUNS_FILENAME,
   buildAnexoIModel,
+  collectRelativeAssetRefs,
   compileAnexoITemplate,
 } from "./lib/escritores-markdown.mjs";
 import { syncEscritoresFuturo } from "./sync-escritores-futuro.mjs";
@@ -311,15 +312,21 @@ describe("syncEscritoresFuturo", () => {
       expect(existsSync(result.modelPath)).toBe(true);
     }
 
-    // Todos os assets relativos publicados e byte a byte com a fonte canônica.
+    // Todos os assets relativos resolvem na raiz canônica e na URL pública
+    // (publicação em anexos/assets/), com cópia pública byte a byte.
     expect(allReferencedAssetsExist(tempFrontend, model.documents)).toBe(true);
     for (const doc of model.documents) {
       for (const ref of doc.assetPaths) {
-        expect(ref).toMatch(/^\.\.\/assets\//);
+        expect(ref).toMatch(/^\.\/assets\//);
+        const canonicalAsset = join(sourceDir, ref);
+        assert.equal(existsSync(canonicalAsset), true, `asset canônico existe: ${ref}`);
         const url = new URL(ref, `https://codaqui.dev${doc.publicPath}`);
+        expect(url.pathname).toBe(`/escritores-do-futuro/anexos/${ref.replace(/^\.\//, "")}`);
         const published = readFileSync(join(tempFrontend, "public", url.pathname));
-        const canonical = readFileSync(join(sourceDir, ref.replace(/^\.\.\//, "")));
-        assert.ok(published.equals(canonical), `asset ${ref} deve ser cópia byte a byte`);
+        assert.ok(
+          published.equals(readFileSync(canonicalAsset)),
+          `asset ${ref} deve ser cópia byte a byte`,
+        );
       }
     }
 
@@ -357,6 +364,65 @@ describe("syncEscritoresFuturo", () => {
     for (const [name, hash] of beforeHashes) {
       expect(sha256(readFileSync(join(sourceDir, name)))).toBe(hash);
     }
+  });
+
+  it("resolve todas as imagens na raiz canônica e nos anexos públicos, com assets em ambos", () => {
+    const tempFrontend = makeTempDir("escritores-assets-");
+    const result = syncEscritoresFuturo({ rootDir, frontendDir: tempFrontend });
+    const model = JSON.parse(readFileSync(result.modelPath, "utf8"));
+
+    const publishedAssets = new Set();
+    for (const doc of model.documents) {
+      const canonicalMarkdown = readFileSync(join(sourceDir, doc.name), "utf8");
+      const refs = collectRelativeAssetRefs(canonicalMarkdown);
+      expect(new Set(refs), `${doc.name}: assetPaths deve listar todos os assets relativos`).toEqual(
+        new Set(doc.assetPaths),
+      );
+
+      // Toda imagem Markdown do documento é relativa e está coberta por assetPaths.
+      const images = canonicalMarkdown.match(/!\[[^\]]*\]\(([^)]+)\)/g) || [];
+      for (const image of images) {
+        const target = image.match(/\(([^)]+)\)/)?.[1] ?? "";
+        expect(target, `${doc.name}: imagens devem usar links relativos`).toMatch(/^\.\/assets\//);
+        expect(refs, `${doc.name}: imagem ${target} deve constar em assetPaths`).toContain(target);
+      }
+
+      for (const ref of refs) {
+        // Resolve na raiz canônica (./assets/ a partir de escritores-do-futuro/).
+        const canonicalAsset = join(sourceDir, ref);
+        assert.equal(existsSync(canonicalAsset), true, `asset canônico existe: ${ref}`);
+        // Resolve na URL pública a partir do documento publicado em anexos/.
+        const url = new URL(ref, `https://codaqui.dev${doc.publicPath}`);
+        expect(url.pathname.startsWith("/escritores-do-futuro/anexos/assets/")).toBe(true);
+        const publicAsset = join(tempFrontend, "public", url.pathname);
+        assert.equal(existsSync(publicAsset), true, `asset público existe: ${url.pathname}`);
+        assert.ok(
+          readFileSync(publicAsset).equals(readFileSync(canonicalAsset)),
+          `asset público byte a byte com o canônico: ${ref}`,
+        );
+        publishedAssets.add(ref);
+      }
+    }
+    expect(publishedAssets.size).toBeGreaterThan(0);
+
+    // Decreto canônico: imagens e QRs da minuta resolvem na raiz canônica
+    // (./assets/… e ./qr_*.png), sem publicação.
+    const decreeMarkdown = readFileSync(join(sourceDir, DECRETO_NAME), "utf8");
+    const decreeRefs = collectRelativeAssetRefs(decreeMarkdown);
+    expect(decreeRefs.length).toBeGreaterThan(0);
+    const decreeImages = decreeMarkdown.match(/!\[[^\]]*\]\(([^)]+)\)/g) || [];
+    expect(new Set(decreeImages.map((image) => image.match(/\(([^)]+)\)/)?.[1] ?? ""))).toEqual(
+      new Set(decreeRefs),
+    );
+    for (const ref of decreeRefs) {
+      expect(ref).toMatch(/^\.\/(assets\/|qr_)/);
+      assert.equal(
+        existsSync(join(sourceDir, ref)),
+        true,
+        `asset do decreto existe na raiz canônica: ${ref}`,
+      );
+    }
+    expect(existsSync(publicDocumentPath(tempFrontend, DECRETO_NAME))).toBe(false);
   });
 
   it("mantém nomes originais, três documentos obrigatórios, 29 cadernos e o decreto fora do catálogo", () => {

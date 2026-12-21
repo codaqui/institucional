@@ -26,7 +26,7 @@ const DEFAULT_ROOT_DIR = resolve(import.meta.dirname, "..", "..");
 
 const PUBLIC_BASE = "escritores-do-futuro";
 const MY_MAPS_PATTERNS = [/google\.com\/maps/i, /mymaps/i, /mid=1ycDIvc9fiY_VxfOiQMfms3F8NHsOvz4/i];
-const ASSET_REF_PREFIX = "../";
+const ASSET_REF_PREFIX = "./";
 const ASSET_CANONICAL_PREFIX = "assets/";
 
 function compareByName(a, b) {
@@ -159,7 +159,8 @@ export function syncEscritoresFuturo({
       if (!/^assets\/[^/]+$/.test(canonicalRelative)) {
         throw new Error(`Referência de asset inválida em ${name}: ${ref}`);
       }
-      const canonicalPath = join(sourceDir, canonicalRelative);
+      // Resolve na raiz canônica: ./assets/<arquivo> a partir de escritores-do-futuro/.
+      const canonicalPath = resolve(join(sourceDir, ref));
       if (!existsSync(canonicalPath)) {
         throw new Error(`Asset ausente em ${name}: ${ref}`);
       }
@@ -210,7 +211,10 @@ export function syncEscritoresFuturo({
 
   const publicEscritoresDir = join(frontendDir, "public", PUBLIC_BASE);
   const anexosDir = join(publicEscritoresDir, "anexos");
-  const assetsDir = join(publicEscritoresDir, "assets");
+  // Assets publicados em anexos/assets/ para os links ./assets/ dos Markdowns
+  // publicados resolverem na própria pasta anexos/ (mesmo layout do ZIP).
+  const assetsDir = join(anexosDir, "assets");
+  const legacyAssetsDir = join(publicEscritoresDir, "assets");
   const modelosDir = join(publicEscritoresDir, "modelos");
   const modelPath = join(frontendDir, "src", "data", "escritores-futuro", "anexo-i.generated.json");
 
@@ -226,8 +230,10 @@ export function syncEscritoresFuturo({
   rmSync(assetsDir, { recursive: true, force: true });
   mkdirSync(assetsDir, { recursive: true });
   for (const [canonicalRelative, canonicalPath] of [...canonicalAssetPaths.entries()].sort()) {
-    writeFileSync(join(publicEscritoresDir, canonicalRelative), readFileSync(canonicalPath));
+    writeFileSync(join(assetsDir, canonicalRelative.replace(/^assets\//, "")), readFileSync(canonicalPath));
   }
+  // Limpa o layout público anterior (assets na raiz de escritores-do-futuro/).
+  rmSync(legacyAssetsDir, { recursive: true, force: true });
 
   mkdirSync(modelosDir, { recursive: true });
   writeFileSync(join(modelosDir, "anexo_I_modelo.md"), modeloMarkdown, "utf8");

@@ -13936,17 +13936,17 @@
       "name": "anexo_III_regras_comuns.md",
       "path": "/escritores-do-futuro/anexos/anexo_III_regras_comuns.md",
       "publicPath": "/escritores-do-futuro/anexos/anexo_III_regras_comuns.md",
-      "sourceSha256": "05a2e9fb8c8584878e1df231696ed384e4c600405683ae33ad3fb573b5be669c",
-      "sha256": "05a2e9fb8c8584878e1df231696ed384e4c600405683ae33ad3fb573b5be669c",
-      "bytes": 306173,
+      "sourceSha256": "535096489136f3589f089d1fc72b952fbcb9ff4b9ababc22c8f59405e6b61872",
+      "sha256": "535096489136f3589f089d1fc72b952fbcb9ff4b9ababc22c8f59405e6b61872",
+      "bytes": 306170,
       "assetPaths": [
-        "../assets/anexo_III_regras_comuns_image1.jpeg",
-        "../assets/anexo_III_regras_comuns_image2.png",
-        "../assets/anexo_III_regras_comuns_image3.png"
+        "./assets/anexo_III_regras_comuns_image1.jpeg",
+        "./assets/anexo_III_regras_comuns_image2.png",
+        "./assets/anexo_III_regras_comuns_image3.png"
       ],
       "kind": "regras-comuns",
       "required": true
     }
   ],
-  "sourceVersion": "f75204f72715ecaffe6a8a0ab6b2ec977488e69a7add99680d47143558e362ab"
+  "sourceVersion": "783b9600db418f841452c145b3d8f80319434d17199edc284af85336eccd83c8"
 }

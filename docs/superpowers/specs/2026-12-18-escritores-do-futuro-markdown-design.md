@@ -192,7 +192,7 @@ O decreto convertido permanece apenas no acervo canônico, fora do catálogo de 
 
 ### Imagens
 
-A migração extrai brasão e figuras incorporados para `escritores-do-futuro/assets/` e referencia os QR PNG existentes por caminhos relativos. O sync publica somente os assets referenciados pelos anexos ativos; o kit inclui esses mesmos assets em `assets/` e no manifesto. Referências e regras de revisão visual permanecem associadas às imagens, sem depender de links externos. O decreto canônico referencia seus assets, mas continua fora do kit.
+A migração extrai brasão e figuras incorporados para `escritores-do-futuro/assets/` e referencia os QR PNG existentes por caminhos relativos `./assets/` e `./qr_*.png` na fonte canônica. O sync publica os assets referenciados em `anexos/assets/`, mantendo links válidos na fonte, no site e no ZIP. O manifesto separa o hash da conversão inicial do hash canônico após essa adaptação literal de caminhos. Referências e regras de revisão visual permanecem associadas às imagens, sem depender de links externos. O decreto canônico referencia seus assets, mas continua fora do kit.
 
 ### Ciclo da conversão
 

@@ -110,7 +110,7 @@ Leitor deste Anexo: ferramenta de inteligência artificial de escolha do cidadã
 
 **Figura 1: brasão do Município, para o cabeçalho do projeto de lei, no tamanho de uso**
 
-![Picture 1](../assets/anexo_III_regras_comuns_image1.jpeg)
+![Picture 1](./assets/anexo_III_regras_comuns_image1.jpeg)
 
 **[1.5.6]** Bloco de abertura. Depois do cabeçalho vem o bloco de abertura, com recuo de 7,2 centímetros à esquerda, nesta ordem: MINUTA DE PROJETO DE LEI, em negrito, alinhado à esquerda e sem espaço depois; a linha Autoria: Poder Executivo, com ponto final, em negrito e alinhada à esquerda; a ementa, em negrito e justificada, com o nome proposto para a lei, regra [1.2.7]; o preâmbulo da regra [1.5.7]; e a palavra LEI, seguida de dois pontos, em negrito, com 24 pontos antes. Quando o projeto seguir como iniciativa popular, na forma deste Decreto, a linha da autoria é Autoria: iniciativa popular. O bloco substitui a epígrafe da regra [3.5.8], porque o número e a data da lei só existem depois da sanção.
 
@@ -132,7 +132,7 @@ Leitor deste Anexo: ferramenta de inteligência artificial de escolha do cidadã
 
 **Figura 2: modelo de forma do projeto de lei, montado pelas regras [1.5.2] a [1.5.13]; o texto é ilustrativo**
 
-![Picture 2](../assets/anexo_III_regras_comuns_image2.png)
+![Picture 2](./assets/anexo_III_regras_comuns_image2.png)
 
 **Modelo dos demais documentos finais do Município**
 
@@ -164,7 +164,7 @@ Leitor deste Anexo: ferramenta de inteligência artificial de escolha do cidadã
 
 **Figura 3: modelo de forma dos demais documentos finais, montado pelas regras [1.6.2] a [1.6.11]; o texto é ilustrativo**
 
-![Figura 3: modelo de forma dos demais documentos finais](../assets/anexo_III_regras_comuns_image3.png)
+![Figura 3: modelo de forma dos demais documentos finais](./assets/anexo_III_regras_comuns_image3.png)
 
 # Parte 2. Protocolo de trabalho em conjuntos e em várias conversas
 

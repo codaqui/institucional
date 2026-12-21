@@ -131,7 +131,7 @@ export const KNOWN_ANNEX_BYTES: Readonly<Record<string, KnownAnnexSize>> = {
   "9bc3fcdd4ae889ac89f3c5cfe895cc52b6375751894c9a46f3a905182cb3e451": { name: "anexo_III_caderno_documentos_34_e_35.md", bytes: 49975 },
   "9a0cb8fa3c0fda4ec81d875983082ed5621ca64eaf5f081f8d0fd3d776396455": { name: "anexo_III_caderno_documentos_38_a_41.md", bytes: 392925 },
   "b7ac4c92b6bff8289519ed141d9501df1470fb8bf4d778b4bc731123814be84f": { name: "anexo_III_caderno_documentos_42_a_45.md", bytes: 173405 },
-  "05a2e9fb8c8584878e1df231696ed384e4c600405683ae33ad3fb573b5be669c": { name: "anexo_III_regras_comuns.md", bytes: 306173 },
+  "535096489136f3589f089d1fc72b952fbcb9ff4b9ababc22c8f59405e6b61872": { name: "anexo_III_regras_comuns.md", bytes: 306170 },
 };
 
 const CATALOG_DOCUMENT_BY_SHA256 = new Map(model.documents.map((doc) => [doc.sha256, doc]));

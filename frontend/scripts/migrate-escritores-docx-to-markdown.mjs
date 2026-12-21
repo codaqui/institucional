@@ -18,6 +18,37 @@ import {
 
 const REGRAS_COMUNS_DOCX_FILENAME = "anexo_III_regras_comuns.docx";
 
+// Realocação literal dos links relativos de imagens ao ativar o Markdown
+// canônico na raiz de escritores-do-futuro/: os caminhos de staging
+// (relativos a migracao/markdown/) viram caminhos relativos ao diretório
+// canônico, sem sair do repositório. A reescrita é por basename para ser
+// independente da profundidade do diretório de staging. Ver ruling da
+// revisão da Task 2.
+export const LINK_RELOCATION_RULES = [
+  {
+    id: "extracted-assets",
+    from: "](../assets/",
+    to: "](./assets/",
+    scope: "imagens extraídas referenciadas pelos anexos e pelo decreto",
+  },
+  {
+    id: "decree-qr-codes",
+    from: "](../../qr_",
+    to: "](./qr_",
+    scope: "QR codes da minuta no decreto",
+  },
+];
+
+const PARENT_RELATIVE_IMAGE_LINK_RE = /(!\[[^\]]*\])\((\.{2}\/[^)\s]+)\)/g;
+
+export function relocateCanonicalMarkdownLinks(markdown) {
+  return markdown.replace(PARENT_RELATIVE_IMAGE_LINK_RE, (_match, alt, target) => {
+    const basename = target.split("/").pop();
+    const relocated = basename.startsWith("qr_") ? `./${basename}` : `./assets/${basename}`;
+    return `${alt}(${relocated})`;
+  });
+}
+
 function sha256Hex(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
 }
@@ -79,20 +110,24 @@ export function runMigration(options) {
     }
   }
 
-  const documents = results.map(({ source, result }) => ({
-    documentName: result.documentName,
-    markdownName: result.markdownName,
-    sourceSha256: sha256Hex(source),
-    markdownSha256: sha256Hex(Buffer.from(result.markdown, "utf8")),
-    bytes: { source: source.length, markdown: Buffer.byteLength(result.markdown, "utf8") },
-    counts: result.counts,
-    textComparison: {
-      unauthorizedDifferences: result.textComparison.unauthorizedDifferences,
-      divergenceSamples: result.textComparison.divergenceSamples,
-    },
-    adaptations: result.adaptations,
-    review: { status: "pending" },
-  }));
+  const documents = results.map(({ source, result }) => {
+    const canonicalMarkdown = relocateCanonicalMarkdownLinks(result.markdown);
+    return {
+      documentName: result.documentName,
+      markdownName: result.markdownName,
+      sourceSha256: sha256Hex(source),
+      markdownSha256: sha256Hex(Buffer.from(result.markdown, "utf8")),
+      canonicalMarkdownSha256: sha256Hex(Buffer.from(canonicalMarkdown, "utf8")),
+      bytes: { source: source.length, markdown: Buffer.byteLength(result.markdown, "utf8") },
+      counts: result.counts,
+      textComparison: {
+        unauthorizedDifferences: result.textComparison.unauthorizedDifferences,
+        divergenceSamples: result.textComparison.divergenceSamples,
+      },
+      adaptations: result.adaptations,
+      review: { status: "pending" },
+    };
+  });
 
   const regrasResult = results.find(
     ({ result }) => result.documentName === REGRAS_COMUNS_DOCX_FILENAME,
@@ -108,6 +143,16 @@ export function runMigration(options) {
     markdownDir: "escritores-do-futuro/migracao/markdown",
     assetsDir: "escritores-do-futuro/migracao/assets",
     humanReviewStatus: "pending",
+    linkRelocation: {
+      statement:
+        "Ao ativar o Markdown canônico na raiz de escritores-do-futuro/, os links relativos de " +
+        "imagens foram realocados literalmente dos caminhos de staging (relativos a " +
+        "migracao/markdown/) para caminhos relativos ao diretório canônico. markdownSha256 " +
+        "registra a conversão inicial (staging) e canonicalMarkdownSha256 os bytes canônicos " +
+        "ativos; sourceSha256 preserva o hash do DOCX original. A revisão humana segue " +
+        "pendente (humanReviewStatus: pending).",
+      rules: LINK_RELOCATION_RULES,
+    },
     normativeAdaptationDisclosure: {
       statement:
         "A tabela de adaptações normativas (adaptationTable) tem cobertura PARCIAL das instruções " +
