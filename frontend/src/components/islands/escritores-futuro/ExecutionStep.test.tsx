@@ -271,10 +271,14 @@ describe("ExecutionStep", () => {
 
     await user.click(screen.getByRole("checkbox", { name: /usar termo de colaboração/i }));
     const answerText = "Atividade confirmada que deve sobreviver à troca de categorias";
-    await user.type(within(cardFor("q24-colaboracao")).getByRole("textbox"), answerText);
+    const activityInput = within(cardFor("q24-colaboracao")).getByRole("textbox");
+    await user.click(activityInput);
+    await user.paste(answerText);
 
     const ruleText = "Regra comum preservada";
-    await user.type(screen.getByLabelText(/pergunta 71/i), ruleText);
+    const ruleInput = screen.getByLabelText(/pergunta 71/i);
+    await user.click(ruleInput);
+    await user.paste(ruleText);
 
     await user.click(screen.getByRole("checkbox", { name: actionTagLabels.cultura }));
     await user.click(screen.getByRole("checkbox", { name: participantTagLabels.osc }));
