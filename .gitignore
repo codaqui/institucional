@@ -22,8 +22,15 @@ workers/**/.wrangler/
 # ─────────────────────────────────────────────────────
 frontend/dist/
 frontend/.astro/
-frontend/public/events/
+frontend/public/announcements/
+frontend/public/assemblies/
+frontend/public/badges/
+frontend/public/c4p/
 frontend/public/communities/
+frontend/public/events/
+frontend/public/mentors/
+frontend/public/projects/
+frontend/public/universities/
 frontend/lighthouse-*.json
 
 # ─────────────────────────────────────────────────────
