@@ -21,6 +21,7 @@ describe('default-templates', () => {
       'mentorship-meet-link-updated',
       'mentorship-meet-link-updated-mentor',
       'mentorship-reminder-d1',
+      'mentorship-reminder-d1-pending-link',
       'mentorship-cancelled',
       'mentorship-cancelled-mentor',
       'c4p-submission-confirmation',
@@ -61,10 +62,11 @@ describe('default-templates', () => {
     }
   });
 
-  it('documenta os templates de confirmação sem link sem texto Acesse vazio', () => {
+  it('documenta os templates de confirmação e lembrete sem link sem texto Acesse vazio', () => {
     for (const id of [
       'mentorship-confirmed-pending-link',
       'mentorship-confirmed-pending-link-mentor',
+      'mentorship-reminder-d1-pending-link',
     ]) {
       const def = DEFAULT_TEMPLATES[id];
       expect(def.variables).not.toContain('meetLink');
@@ -73,6 +75,9 @@ describe('default-templates', () => {
       expect(def.variables).toEqual(
         expect.arrayContaining(['sessionUrl', 'calendarUrl']),
       );
+    }
+    for (const id of ['mentorship-requested', 'mentorship-requested-mentor']) {
+      expect(DEFAULT_TEMPLATES[id].bodyMarkdown).not.toContain('com o link');
     }
   });
 

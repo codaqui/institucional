@@ -12,6 +12,7 @@ import {
   EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_PENDING_LINK_MENTOR,
   EMAIL_TEMPLATE_MENTORSHIP_MEET_LINK_UPDATED,
   EMAIL_TEMPLATE_MENTORSHIP_MEET_LINK_UPDATED_MENTOR,
+  EMAIL_TEMPLATE_MENTORSHIP_REMINDER_D1_PENDING_LINK,
 } from '../notifications/default-templates';
 import { Member, MemberRole } from '../members/entities/member.entity';
 import { buildMentorshipCalendar } from './calendar';
@@ -430,25 +431,26 @@ export class SessionsService {
         ),
       },
     });
-    await Promise.all(sessions
-      .filter((session) => session.meetLink)
-      .map((session) => {
-        const calendar = buildMentorshipCalendar(session);
-        return this.emailService.sendTemplate(
-          'mentorship-reminder-d1',
-          session.menteeEmail,
-          {
-            attendeeName: session.menteeName,
-            eventTitle: 'Mentoria Codaqui',
-            eventStartAt: session.scheduledAt,
-            eventTimeZone: session.timeZone,
-            meetLink: session.meetLink,
-            sessionUrl: calendar.sessionUrl,
-            calendarUrl: calendar.calendarUrl,
-          },
-          { eventId: null, registrationId: session.id },
-        );
-      }));
+    await Promise.all(sessions.map((session) => {
+      const calendar = buildMentorshipCalendar(session);
+      const meetLink = session.meetLink?.trim() || null;
+      return this.emailService.sendTemplate(
+        meetLink
+          ? 'mentorship-reminder-d1'
+          : EMAIL_TEMPLATE_MENTORSHIP_REMINDER_D1_PENDING_LINK,
+        session.menteeEmail,
+        {
+          attendeeName: session.menteeName,
+          eventTitle: 'Mentoria Codaqui',
+          eventStartAt: session.scheduledAt,
+          eventTimeZone: session.timeZone,
+          ...(meetLink ? { meetLink } : {}),
+          sessionUrl: calendar.sessionUrl,
+          calendarUrl: calendar.calendarUrl,
+        },
+        { eventId: null, registrationId: session.id },
+      );
+    }));
   }
 
   @Cron('30 3 * * *')

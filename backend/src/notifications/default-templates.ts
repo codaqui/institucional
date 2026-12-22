@@ -28,6 +28,8 @@ export const EMAIL_TEMPLATE_MENTORSHIP_MEET_LINK_UPDATED =
   'mentorship-meet-link-updated';
 export const EMAIL_TEMPLATE_MENTORSHIP_MEET_LINK_UPDATED_MENTOR =
   'mentorship-meet-link-updated-mentor';
+export const EMAIL_TEMPLATE_MENTORSHIP_REMINDER_D1_PENDING_LINK =
+  'mentorship-reminder-d1-pending-link';
 export const EMAIL_TEMPLATE_MENTORSHIP_CANCELLED_MENTOR =
   'mentorship-cancelled-mentor';
 export const EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED =
@@ -197,7 +199,7 @@ export const DEFAULT_TEMPLATES: Record<string, DefaultTemplateDefinition> = {
     bodyMarkdown: mentorshipBody(
       'Sua sessão de mentoria foi solicitada para {{eventStartAt}} ({{eventTimeZone}}).',
       '',
-      'O mentor revisará o pedido e enviará a confirmação com o link.',
+      'O mentor revisará o pedido e enviará o convite de confirmação. O link da videochamada pode ser enviado na confirmação ou em uma atualização posterior.',
       '',
       '[Acompanhe sua solicitação]({{sessionUrl}})',
     ),
@@ -215,7 +217,7 @@ export const DEFAULT_TEMPLATES: Record<string, DefaultTemplateDefinition> = {
     bodyMarkdown: mentorshipBody(
       '{{menteeName}} solicitou uma sessão de mentoria para {{eventStartAt}} ({{eventTimeZone}}).',
       '',
-      'Revise a solicitação e confirme com o link da videochamada: [Ver solicitação]({{sessionUrl}})',
+      'Revise a solicitação e aceite para enviar o convite agora; o link da videochamada pode ser informado na confirmação ou depois: [Ver solicitação]({{sessionUrl}})',
     ),
   },
   'mentorship-confirmed': {
@@ -364,6 +366,26 @@ export const DEFAULT_TEMPLATES: Record<string, DefaultTemplateDefinition> = {
       'Lembrete: sua mentoria acontece amanhã, {{eventStartAt}} ({{eventTimeZone}}).',
       '',
       'Acesse: {{meetLink}}',
+      '',
+      '[Acompanhe sua sessão]({{sessionUrl}})',
+      '',
+      '[Adicionar ao Google Calendar]({{calendarUrl}})',
+    ),
+  },
+  [EMAIL_TEMPLATE_MENTORSHIP_REMINDER_D1_PENDING_LINK]: {
+    subject: 'Lembrete: sua mentoria é amanhã',
+    variables: [
+      'attendeeName',
+      'eventStartAt',
+      'eventTimeZone',
+      'sessionUrl',
+      'calendarUrl',
+    ],
+    sample: sampleContext,
+    bodyMarkdown: mentorshipBody(
+      'Lembrete: sua mentoria acontece amanhã, {{eventStartAt}} ({{eventTimeZone}}).',
+      '',
+      'O link da videochamada ainda está pendente. Assim que o mentor informá-lo, você poderá acessá-lo na página de acompanhamento.',
       '',
       '[Acompanhe sua sessão]({{sessionUrl}})',
       '',

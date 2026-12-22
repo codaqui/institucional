@@ -648,6 +648,30 @@ describe('SessionsService', () => {
     );
   });
 
+  it('sends the pending-link day-before reminder only to the mentee when meetLink is null', async () => {
+    sessionRepo.find.mockResolvedValue([{
+      ...session,
+      status: MentorshipSessionStatus.CONFIRMED,
+      meetLink: null,
+    }]);
+
+    await service.sendDayBeforeReminders();
+
+    expect(emailService.sendTemplate).toHaveBeenCalledTimes(1);
+    expect(emailService.sendTemplate).toHaveBeenCalledWith(
+      'mentorship-reminder-d1-pending-link',
+      session.menteeEmail,
+      expect.objectContaining({
+        attendeeName: session.menteeName,
+        sessionUrl: expect.stringContaining('/mentoria/sessao/token-1'),
+        calendarUrl: expect.stringContaining('https://calendar.google.com/calendar/render'),
+      }),
+      expect.objectContaining({ registrationId: session.id }),
+    );
+    const sentContext = emailService.sendTemplate.mock.calls[0][2] as Record<string, unknown>;
+    expect(sentContext).not.toHaveProperty('meetLink');
+  });
+
   it('anonymizes only expired guests without a linked member', async () => {
     sessionRepo.find.mockResolvedValue([{ ...session, menteeMemberId: null }]);
 
