@@ -7,6 +7,7 @@ import { bootstrapE2eActors, closeE2eApplication } from './e2e-app.helper';
 import type { JwtPayload } from '../src/auth/jwt.strategy';
 import { SmtpEmailProvider, type EmailMessage } from '../src/notifications/email.provider';
 import { Migration044Mentorship1794600000000 } from '../src/migrations/1794600000000-Migration044_Mentorship';
+import { Migration060MentorAvailabilityExceptions1796400000000 } from '../src/migrations/1796400000000-Migration060_MentorAvailabilityExceptions';
 
 const testDatabase = process.env.DB_NAME ?? '';
 if (!testDatabase.endsWith('_test')) {
@@ -263,11 +264,14 @@ describe('Fase 5 — jornada de mentoria com PostgreSQL real', () => {
     await dataSource.query('CREATE TABLE e2e_backup_mentor_availability AS SELECT * FROM mentor_availability WHERE "mentorId" = $1', [mentor[0].id]);
     await dataSource.query('CREATE TABLE e2e_backup_mentorship_sessions AS SELECT * FROM mentorship_sessions WHERE id = $1', [sessionId]);
     const queryRunner = dataSource.createQueryRunner();
+    const exceptionsMigration = new Migration060MentorAvailabilityExceptions1796400000000();
     const migration = new Migration044Mentorship1794600000000();
+    await exceptionsMigration.down(queryRunner);
     await migration.down(queryRunner);
     const designations = await dataSource.query('SELECT id FROM member_designations WHERE "memberId" = $1 AND "targetKey" = $2', [actors.candidate.sub, 'mentoria']);
     expect(designations).toHaveLength(1);
     await migration.up(queryRunner);
+    await exceptionsMigration.up(queryRunner);
     await queryRunner.release();
 
     await dataSource.query('INSERT INTO mentor_profiles SELECT * FROM e2e_backup_mentor_profiles');
@@ -277,6 +281,144 @@ describe('Fase 5 — jornada de mentoria com PostgreSQL real', () => {
     const restored = await dataSource.query('SELECT token, rating FROM mentorship_sessions WHERE id = $1', [sessionId]);
     expect(restored[0]).toMatchObject({ token, rating: 5 });
     expect(await dataSource.query('SELECT id FROM hour_ledger WHERE "sourceId" = $1', [sessionId])).toHaveLength(1);
+  });
+
+  it('executa aceite sem link, atualização posterior via PATCH, idempotência e conclusão', async () => {
+    const [mentor] = await dataSource.query('SELECT id FROM mentor_profiles WHERE "memberId" = $1', [actors.candidate.sub]);
+    const scheduledAt = `${nextMondayAt19().slice(0, 10)}T20:00`;
+    const created = await request(app.getHttpServer())
+      .post('/mentorship/sessions')
+      .send({
+        mentorId: mentor.id,
+        scheduledAt,
+        durationMin: 60,
+        menteeName: 'Participante Pendente',
+        menteeEmail: 'pending@e2e.invalid',
+        topicTags: ['Carreira'],
+        guestConsentAt: new Date().toISOString(),
+      })
+      .expect(201);
+    const sessionId = created.body.id as string;
+    const token = created.body.token as string;
+
+    const sendsBeforeConfirm = sendSpy.mock.calls.length;
+    await request(app.getHttpServer())
+      .post(`/mentorship/sessions/${sessionId}/confirm`)
+      .set(as('candidate'))
+      .send({})
+      .expect(201)
+      .expect((response) => {
+        expect(response.body).toMatchObject({ status: 'confirmed', meetLink: null });
+      });
+
+    const confirmSends = sendSpy.mock.calls
+      .slice(sendsBeforeConfirm)
+      .map(([message]) => message as EmailMessage);
+    const pendingMenteeEmail = confirmSends.find((message) => message.to === 'pending@e2e.invalid');
+    const pendingMentorEmail = confirmSends.find((message) => message.to === 'candidate@e2e.invalid');
+    expect(pendingMenteeEmail).toBeDefined();
+    expect(pendingMentorEmail).toBeDefined();
+    expect(pendingMenteeEmail!.html).not.toContain('Acesse:');
+    expect(pendingMentorEmail!.html).not.toContain('Acesse:');
+    expect(pendingMenteeEmail!.attachments?.[0]?.content).toContain(`UID:${sessionId}@codaqui.dev`);
+    expect(pendingMenteeEmail!.attachments?.[0]?.content).not.toContain('LOCATION:');
+    expect(pendingMentorEmail!.attachments?.[0]?.content).toBe(pendingMenteeEmail!.attachments?.[0]?.content);
+
+    const pendingLogs = await dataSource.query(
+      'SELECT "to", template, status FROM email_logs WHERE "registrationId" = $1 AND template LIKE $2',
+      [sessionId, 'mentorship-confirmed-pending-link%'],
+    );
+    expect(pendingLogs).toEqual(expect.arrayContaining([
+      expect.objectContaining({ to: 'pending@e2e.invalid', template: 'mentorship-confirmed-pending-link', status: 'sent' }),
+      expect.objectContaining({ to: 'candidate@e2e.invalid', template: 'mentorship-confirmed-pending-link-mentor', status: 'sent' }),
+    ]));
+
+    await request(app.getHttpServer())
+      .get(`/mentorship/sessions/${token}`)
+      .expect(200)
+      .expect((response) => {
+        expect(response.body).toMatchObject({ status: 'confirmed', meetLink: null });
+      });
+
+    await request(app.getHttpServer())
+      .patch(`/mentorship/sessions/${sessionId}/meet-link`)
+      .set(as('candidate'))
+      .send({ meetLink: 'http://inseguro.example.test/sala' })
+      .expect(400);
+
+    const sendsBeforeUpdate = sendSpy.mock.calls.length;
+    await request(app.getHttpServer())
+      .patch(`/mentorship/sessions/${sessionId}/meet-link`)
+      .set(as('candidate'))
+      .send({ meetLink: '  https://MEET.Example.Test/e2e-late-link  ' })
+      .expect(200)
+      .expect((response) => {
+        expect(response.body).toMatchObject({
+          status: 'confirmed',
+          meetLink: 'https://meet.example.test/e2e-late-link',
+        });
+      });
+
+    const updateSends = sendSpy.mock.calls
+      .slice(sendsBeforeUpdate)
+      .map(([message]) => message as EmailMessage);
+    const updatedMenteeEmail = updateSends.find((message) => message.to === 'pending@e2e.invalid');
+    const updatedMentorEmail = updateSends.find((message) => message.to === 'candidate@e2e.invalid');
+    expect(updatedMenteeEmail).toBeDefined();
+    expect(updatedMentorEmail).toBeDefined();
+    expect(updatedMenteeEmail!.attachments?.[0]?.content).toContain(`UID:${sessionId}@codaqui.dev`);
+    expect(updatedMenteeEmail!.attachments?.[0]?.content).toContain('LOCATION:https://meet.example.test/e2e-late-link');
+    expect(updatedMentorEmail!.attachments?.[0]?.content).toBe(updatedMenteeEmail!.attachments?.[0]?.content);
+
+    const updateLogs = await dataSource.query(
+      'SELECT "to", template, status FROM email_logs WHERE "registrationId" = $1 AND template LIKE $2',
+      [sessionId, 'mentorship-meet-link-updated%'],
+    );
+    expect(updateLogs).toEqual(expect.arrayContaining([
+      expect.objectContaining({ to: 'pending@e2e.invalid', template: 'mentorship-meet-link-updated', status: 'sent' }),
+      expect.objectContaining({ to: 'candidate@e2e.invalid', template: 'mentorship-meet-link-updated-mentor', status: 'sent' }),
+    ]));
+
+    // Repetição com mesma URL normalizada não reenvia e-mails
+    const sendsBeforeRetry = sendSpy.mock.calls.length;
+    await request(app.getHttpServer())
+      .patch(`/mentorship/sessions/${sessionId}/meet-link`)
+      .set(as('candidate'))
+      .send({ meetLink: 'https://meet.example.test/e2e-late-link' })
+      .expect(200);
+    expect(sendSpy.mock.calls.length).toBe(sendsBeforeRetry);
+
+    await request(app.getHttpServer())
+      .get(`/mentorship/sessions/${token}`)
+      .expect(200)
+      .expect((response) => {
+        expect(response.body).toMatchObject({
+          status: 'confirmed',
+          meetLink: 'https://meet.example.test/e2e-late-link',
+        });
+      });
+
+    await dataSource.query('UPDATE mentorship_sessions SET "scheduledAt" = $1 WHERE id = $2', [new Date(Date.now() - 60_000), sessionId]);
+    await request(app.getHttpServer())
+      .post(`/mentorship/sessions/${sessionId}/complete`)
+      .set(as('candidate'))
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/mentorship/sessions/${sessionId}/complete`)
+      .set(as('candidate'))
+      .expect(409);
+
+    const hourRows = await dataSource.query(
+      'SELECT id FROM hour_ledger WHERE "memberId" = $1 AND "sourceType" = $2 AND "sourceId" = $3',
+      [actors.candidate.sub, 'mentorship_session', sessionId],
+    );
+    expect(hourRows).toHaveLength(1);
+
+    const publicSnapshot = await request(app.getHttpServer()).get('/mentorship/public').expect(200);
+    const serializedPublic = JSON.stringify(publicSnapshot.body);
+    expect(serializedPublic).not.toContain('e2e-late-link');
+    expect(serializedPublic).not.toContain('pending@e2e.invalid');
+    expect(serializedPublic).not.toContain(token);
   });
 
   it('admin lista, desativa e reatribui mentores com designations e roles coerentes', async () => {

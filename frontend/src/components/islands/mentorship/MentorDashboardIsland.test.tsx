@@ -90,6 +90,28 @@ async function saveDay(user: ReturnType<typeof userEvent.setup>, day: string) {
   );
 }
 
+function mockMentorDashboardFetch(
+  sessionsList: unknown[],
+  onPatchMeetLink?: (init?: RequestInit) => Response,
+) {
+  mocks.authFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path === "/mentorship/profile") {
+      return jsonResponse({ id: "mentor-1", areas: ["DevOps"], focus: "Carreira" });
+    }
+    if (path === "/mentorship/sessions") return jsonResponse(sessionsList);
+    if (path === "/mentorship/availability/mine") return jsonResponse(availabilityRules);
+    if (path === "/mentorship/availability/exceptions/mine") return jsonResponse([]);
+    if (
+      onPatchMeetLink &&
+      path === "/mentorship/sessions/session-1/meet-link" &&
+      init?.method === "PATCH"
+    ) {
+      return onPatchMeetLink(init);
+    }
+    return jsonResponse({});
+  });
+}
+
 describe("MentorDashboardIsland", () => {
   beforeEach(() => {
     mocks.isAdmin = false;
@@ -190,15 +212,42 @@ describe("MentorDashboardIsland", () => {
     ).toBeInTheDocument();
   });
 
+  it("accepts a request without a meet link and sends an empty POST body", async () => {
+    const user = userEvent.setup();
+    renderWithMui(<MentorDashboardIsland />);
+
+    const acceptButton = await screen.findByRole("button", {
+      name: "Aceitar e enviar convite",
+    });
+    expect(acceptButton).toBeEnabled();
+    await user.click(acceptButton);
+
+    await waitFor(() =>
+      expect(mocks.authFetch).toHaveBeenCalledWith(
+        "/mentorship/sessions/session-1/confirm",
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
+    const confirmCall = mocks.authFetch.mock.calls.find(
+      ([path]) => path === "/mentorship/sessions/session-1/confirm",
+    );
+    expect(JSON.parse(String(confirmCall?.[1]?.body))).toEqual({});
+    expect(
+      await screen.findByText(/notificações e o convite de calendário foram solicitados/i),
+    ).toBeInTheDocument();
+  });
+
   it("confirms a request with an HTTPS meet link", async () => {
     const user = userEvent.setup();
     renderWithMui(<MentorDashboardIsland />);
 
     await user.type(
-      await screen.findByLabelText(/^Link da sessão/),
+      await screen.findByLabelText("Link da videochamada (opcional)"),
       "https://meet.example.test/session",
     );
-    await user.click(screen.getByRole("button", { name: "Confirmar sessão" }));
+    await user.click(
+      screen.getByRole("button", { name: "Aceitar e enviar convite" }),
+    );
 
     await waitFor(() =>
       expect(mocks.authFetch).toHaveBeenCalledWith(
@@ -215,6 +264,98 @@ describe("MentorDashboardIsland", () => {
     expect(await screen.findByText(/sessão confirmada/i)).toBeInTheDocument();
   });
 
+  it("disables accepting when an invalid optional meet link is typed", async () => {
+    const user = userEvent.setup();
+    renderWithMui(<MentorDashboardIsland />);
+
+    await user.type(
+      await screen.findByLabelText("Link da videochamada (opcional)"),
+      "http://inseguro.example.test/sala",
+    );
+    expect(
+      screen.getByRole("button", { name: "Aceitar e enviar convite" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText(/Informe um link HTTPS válido/i),
+    ).toBeInTheDocument();
+  });
+
+  it("shows Google Calendar, pending warning, and saves meet link via PATCH", async () => {
+    const pendingSession = {
+      ...session,
+      status: "confirmed",
+      meetLink: null,
+      token: "token-pending",
+      scheduledAt: "2026-11-17T22:00:00.000Z",
+    };
+    mockMentorDashboardFetch([pendingSession], (init) =>
+      jsonResponse({
+        ...pendingSession,
+        meetLink: JSON.parse(String(init?.body)).meetLink,
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderWithMui(<MentorDashboardIsland />);
+
+    const calendarLink = await screen.findByRole("link", {
+      name: "Adicionar ao Google Calendar",
+    });
+    expect(calendarLink.getAttribute("href")).not.toContain("location=");
+    expect(
+      screen.getByText(/Link da videochamada pendente/i),
+    ).toBeInTheDocument();
+
+    const saveButton = screen.getByRole("button", {
+      name: "Salvar link e notificar participantes",
+    });
+    expect(saveButton).toBeDisabled();
+
+    await user.type(
+      screen.getByLabelText("Link da videochamada"),
+      "https://meet.example.test/tardio",
+    );
+    expect(saveButton).toBeEnabled();
+    await user.click(saveButton);
+
+    await waitFor(() =>
+      expect(mocks.authFetch).toHaveBeenCalledWith(
+        "/mentorship/sessions/session-1/meet-link",
+        expect.objectContaining({
+          method: "PATCH",
+          body: JSON.stringify({ meetLink: "https://meet.example.test/tardio" }),
+        }),
+      ),
+    );
+    expect(
+      await screen.findByText(/notificações de atualização foram solicitadas/i),
+    ).toBeInTheDocument();
+  });
+
+  it("preserves the meet link draft when PATCH fails", async () => {
+    const pendingSession = {
+      ...session,
+      status: "confirmed",
+      meetLink: null,
+      token: "token-pending",
+    };
+    mockMentorDashboardFetch([pendingSession], () =>
+      jsonResponse({ message: "Falha ao salvar link." }, { status: 500 }),
+    );
+
+    const user = userEvent.setup();
+    renderWithMui(<MentorDashboardIsland />);
+
+    const input = await screen.findByLabelText("Link da videochamada");
+    await user.type(input, "https://meet.example.test/rascunho");
+    await user.click(
+      screen.getByRole("button", { name: "Salvar link e notificar participantes" }),
+    );
+
+    expect(await screen.findByText("Falha ao salvar link.")).toBeInTheDocument();
+    expect(input).toHaveValue("https://meet.example.test/rascunho");
+  });
+
   it("shows a Google Calendar link only for confirmed sessions", async () => {
     const confirmed = {
       ...session,
@@ -226,21 +367,7 @@ describe("MentorDashboardIsland", () => {
     };
     const completed = { ...confirmed, id: "session-3", status: "completed" };
     const canceled = { ...confirmed, id: "session-4", status: "canceled" };
-    mocks.authFetch.mockImplementation(async (path: string) => {
-      if (path === "/mentorship/profile")
-        return jsonResponse({
-          id: "mentor-1",
-          areas: ["DevOps"],
-          focus: "Carreira",
-        });
-      if (path === "/mentorship/sessions")
-        return jsonResponse([session, confirmed, completed, canceled]);
-      if (path === "/mentorship/availability/mine")
-        return jsonResponse(availabilityRules);
-      if (path === "/mentorship/availability/exceptions/mine")
-        return jsonResponse([]);
-      return jsonResponse({});
-    });
+    mockMentorDashboardFetch([session, confirmed, completed, canceled]);
 
     renderWithMui(<MentorDashboardIsland />);
 

@@ -16,7 +16,12 @@ describe('default-templates', () => {
       'mentorship-requested-mentor',
       'mentorship-confirmed',
       'mentorship-confirmed-mentor',
+      'mentorship-confirmed-pending-link',
+      'mentorship-confirmed-pending-link-mentor',
+      'mentorship-meet-link-updated',
+      'mentorship-meet-link-updated-mentor',
       'mentorship-reminder-d1',
+      'mentorship-reminder-d1-pending-link',
       'mentorship-cancelled',
       'mentorship-cancelled-mentor',
       'c4p-submission-confirmation',
@@ -55,6 +60,39 @@ describe('default-templates', () => {
       expect(sample.menteeName).toBeTruthy();
       expect(sample.sessionUrl).toBeTruthy();
     }
+  });
+
+  it('documenta os templates de confirmação e lembrete sem link sem texto Acesse vazio', () => {
+    for (const id of [
+      'mentorship-confirmed-pending-link',
+      'mentorship-confirmed-pending-link-mentor',
+      'mentorship-reminder-d1-pending-link',
+    ]) {
+      const def = DEFAULT_TEMPLATES[id];
+      expect(def.variables).not.toContain('meetLink');
+      expect(def.bodyMarkdown).not.toContain('Acesse:');
+      expect(def.bodyMarkdown).not.toContain('{{meetLink}}');
+      expect(def.variables).toEqual(
+        expect.arrayContaining(['sessionUrl', 'calendarUrl']),
+      );
+    }
+    for (const id of ['mentorship-requested', 'mentorship-requested-mentor']) {
+      expect(DEFAULT_TEMPLATES[id].bodyMarkdown).not.toContain('com o link');
+    }
+  });
+
+  it('documenta os templates de atualização do link da videochamada', () => {
+    for (const id of [
+      'mentorship-meet-link-updated',
+      'mentorship-meet-link-updated-mentor',
+    ]) {
+      const def = DEFAULT_TEMPLATES[id];
+      expect(def.variables).toEqual(
+        expect.arrayContaining(['meetLink', 'sessionUrl', 'calendarUrl']),
+      );
+      expect(def.bodyMarkdown).toContain('Acesse: {{meetLink}}');
+    }
+    expect(DEFAULT_TEMPLATES['mentorship-meet-link-updated-mentor'].variables).toContain('menteeName');
   });
 
   it('documenta o template de cancelamento dirigido ao mentor', () => {

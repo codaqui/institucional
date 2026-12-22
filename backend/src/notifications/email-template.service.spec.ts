@@ -153,6 +153,28 @@ describe('EmailTemplateService.render', () => {
     expect(r.text).toContain('Ana');
     expect(r.text).not.toMatch(/\{\{[a-zA-Z]+\}\}/);
   });
+
+  it('renderiza confirmação e lembrete pendentes sem Acesse vazio', async () => {
+    for (const templateId of [
+      'mentorship-confirmed-pending-link',
+      'mentorship-confirmed-pending-link-mentor',
+      'mentorship-reminder-d1-pending-link',
+    ]) {
+      const rendered = await service.render(
+        templateId,
+        makeCtx({
+          menteeName: 'Ana',
+          meetLink: null,
+          sessionUrl: 'https://codaqui.dev/mentoria/sessao/token-1',
+          calendarUrl: 'https://calendar.google.com/calendar/render?action=TEMPLATE',
+        }),
+      );
+      expect(rendered.text).not.toContain('Acesse:');
+      expect(rendered.html).toContain('https://codaqui.dev/mentoria/sessao/token-1');
+      expect(rendered.html).toContain('https://calendar.google.com/calendar/render?action=TEMPLATE');
+      expect(rendered.text).not.toMatch(/\{\{[a-zA-Z]+\}\}/);
+    }
+  });
 });
 
 describe('EmailTemplateService CRUD', () => {
@@ -173,9 +195,9 @@ describe('EmailTemplateService CRUD', () => {
 
   const actor = { actorId: 'm1', actorHandle: 'octocat' };
 
-  it('lista os 16 templates com isOverride=false quando não há overrides', async () => {
+  it('lista os 21 templates com isOverride=false quando não há overrides', async () => {
     const list = await service.listTemplates();
-    expect(list).toHaveLength(16);
+    expect(list).toHaveLength(21);
     expect(list.every((t) => t.isOverride === false)).toBe(true);
   });
 

@@ -66,7 +66,27 @@ const WEEKDAYS = [
 ];
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+const MAX_MEET_LINK_LENGTH = 2000;
 const DEFAULT_WINDOW = { startTime: "19:00", endTime: "20:00" };
+
+function isValidHttpsMeetLink(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > MAX_MEET_LINK_LENGTH || /\s/.test(trimmed)) {
+    return false;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return (
+      parsed.protocol === "https:" &&
+      !parsed.username &&
+      !parsed.password &&
+      Boolean(parsed.hostname) &&
+      parsed.toString().length <= MAX_MEET_LINK_LENGTH
+    );
+  } catch {
+    return false;
+  }
+}
 const DEFAULT_TIME_ZONE =
   (typeof Intl !== "undefined" &&
     Intl.DateTimeFormat().resolvedOptions().timeZone) ||
@@ -658,7 +678,38 @@ function MentorDashboard() {
                 Nenhuma sessão encontrada.
               </Typography>
             )}
-            {visibleSessions.map((session) => (
+            {visibleSessions.map((session) => {
+              const requestedDraft = links[session.id] ?? "";
+              const requestedTrimmed = requestedDraft.trim();
+              const requestedLinkInvalid =
+                requestedTrimmed.length > 0 &&
+                !isValidHttpsMeetLink(requestedDraft);
+              const confirmedDraft =
+                session.id in links
+                  ? links[session.id]
+                  : (session.meetLink ?? "");
+              const confirmedTrimmed = confirmedDraft.trim();
+              const confirmedLinkInvalid =
+                confirmedTrimmed.length > 0 &&
+                !isValidHttpsMeetLink(confirmedDraft);
+              const clearLinkDraft = () => {
+                setLinks((current) => {
+                  const next = { ...current };
+                  delete next[session.id];
+                  return next;
+                });
+              };
+              const submitMeetLink = () => {
+                void mutate(
+                  `/mentorship/sessions/${session.id}/meet-link`,
+                  { meetLink: confirmedTrimmed },
+                  "Link da videochamada salvo. As notificações de atualização foram solicitadas.",
+                  "PATCH",
+                ).then((ok) => {
+                  if (ok) clearLinkDraft();
+                });
+              };
+              return (
               <Card key={session.id} variant="outlined">
                 <CardContent>
                   <Stack spacing={2}>
@@ -708,18 +759,98 @@ function MentorDashboard() {
                     </Typography>
                     {session.status === "requested" && (
                       <TextField
-                        label="Link da sessão"
+                        label="Link da videochamada (opcional)"
                         type="url"
-                        required
-                        value={links[session.id] ?? ""}
-                        onChange={(event) =>
-                          setLinks({
-                            ...links,
-                            [session.id]: event.target.value,
-                          })
+                        value={requestedDraft}
+                        error={requestedLinkInvalid}
+                        helperText={
+                          requestedLinkInvalid
+                            ? "Informe um link HTTPS válido, sem usuário, senha ou espaços."
+                            : "Opcional agora: você pode aceitar e enviar o convite primeiro e informar o link depois."
                         }
-                        slotProps={{ htmlInput: { pattern: "https://.*" } }}
+                        onChange={(event) =>
+                          setLinks((current) => ({
+                            ...current,
+                            [session.id]: event.target.value,
+                          }))
+                        }
+                        slotProps={{ htmlInput: { maxLength: MAX_MEET_LINK_LENGTH } }}
                       />
+                    )}
+                    {session.status === "confirmed" && !session.meetLink && (
+                      <Alert severity="warning">
+                        Link da videochamada pendente. Informe um endereço HTTPS quando estiver pronto para notificar os participantes.
+                      </Alert>
+                    )}
+                    {session.status === "confirmed" && session.meetLink && (
+                      <Typography variant="body2">
+                        Link atual:{" "}
+                        <Box
+                          component="a"
+                          href={session.meetLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          sx={{ wordBreak: "break-all" }}
+                        >
+                          {session.meetLink}
+                        </Box>
+                      </Typography>
+                    )}
+                    {session.status === "confirmed" && (
+                      <Stack
+                        component="form"
+                        noValidate
+                        direction={{ xs: "column", sm: "row" }}
+                        spacing={1}
+                        sx={{ alignItems: { sm: "flex-start" } }}
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          if (
+                            busy ||
+                            !isValidHttpsMeetLink(confirmedDraft) ||
+                            confirmedTrimmed === (session.meetLink ?? "")
+                          ) {
+                            return;
+                          }
+                          submitMeetLink();
+                        }}
+                      >
+                        <TextField
+                          fullWidth
+                          label={
+                            !session.meetLink
+                              ? "Link da videochamada"
+                              : "Atualizar link da videochamada"
+                          }
+                          type="url"
+                          value={confirmedDraft}
+                          error={confirmedLinkInvalid}
+                          helperText={
+                            confirmedLinkInvalid
+                              ? "Informe um link HTTPS válido, sem usuário, senha ou espaços."
+                              : undefined
+                          }
+                          onChange={(event) =>
+                            setLinks((current) => ({
+                              ...current,
+                              [session.id]: event.target.value,
+                            }))
+                          }
+                          slotProps={{ htmlInput: { maxLength: MAX_MEET_LINK_LENGTH } }}
+                        />
+                        <Button
+                          type="submit"
+                          variant="contained"
+                          disabled={
+                            busy ||
+                            !isValidHttpsMeetLink(confirmedDraft) ||
+                            confirmedTrimmed === (session.meetLink ?? "")
+                          }
+                          sx={{ whiteSpace: "nowrap" }}
+                        >
+                          Salvar link e notificar participantes
+                        </Button>
+                      </Stack>
                     )}
                     <Stack
                       direction="row"
@@ -730,18 +861,21 @@ function MentorDashboard() {
                       {session.status === "requested" && (
                         <Button
                           variant="contained"
-                          disabled={
-                            busy || !links[session.id]?.startsWith("https://")
-                          }
-                          onClick={() =>
+                          disabled={busy || requestedLinkInvalid}
+                          onClick={() => {
+                            const hasLink = requestedTrimmed.length > 0;
                             void mutate(
                               `/mentorship/sessions/${session.id}/confirm`,
-                              { meetLink: links[session.id] },
-                              "Sessão confirmada.",
-                            )
-                          }
+                              hasLink ? { meetLink: requestedTrimmed } : {},
+                              hasLink
+                                ? "Sessão confirmada. As notificações e o convite de calendário foram solicitados."
+                                : "Sessão aceita. As notificações e o convite de calendário foram solicitados; informe o link da videochamada quando estiver pronto.",
+                            ).then((ok) => {
+                              if (ok) clearLinkDraft();
+                            });
+                          }}
                         >
-                          Confirmar sessão
+                          Aceitar e enviar convite
                         </Button>
                       )}
                       {session.status === "confirmed" && (
@@ -834,7 +968,8 @@ function MentorDashboard() {
                   </Stack>
                 </CardContent>
               </Card>
-            ))}
+              );
+            })}
           </Stack>
           <PaginationControls
             page={page}

@@ -4,7 +4,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
 import { TurnstileAction } from '../common/turnstile/turnstile-action.decorator';
 import type { JwtPayload } from '../auth/jwt.strategy';
-import { AvailabilityExceptionDto, AvailabilityRuleDto, AssignMenteeDto, CancelSessionDto, ConfirmSessionDto, ListMentorsQueryDto, ListMySessionsQueryDto, ListSessionsQueryDto, MemberOptionsQueryDto, MentorApplicationDto, RateSessionDto, ReserveSlotDto, UpdateMentorAdminDto, UpdateMentorProfileDto } from './dto/mentorship.dto';
+import { AvailabilityExceptionDto, AvailabilityRuleDto, AssignMenteeDto, CancelSessionDto, ConfirmSessionDto, ListMentorsQueryDto, ListMySessionsQueryDto, ListSessionsQueryDto, MemberOptionsQueryDto, MentorApplicationDto, RateSessionDto, ReserveSlotDto, UpdateMentorAdminDto, UpdateMentorProfileDto, UpdateSessionMeetLinkDto } from './dto/mentorship.dto';
 import { AvailabilityService } from './availability.service';
 import { AvailabilityExceptionsService } from './availability-exceptions.service';
 import { GuestTurnstileGuard } from './guest-turnstile.guard';
@@ -203,7 +203,18 @@ export class MentorshipController {
     @Body() dto: ConfirmSessionDto,
     @Req() req: { user: JwtPayload },
   ) {
-    return this.sessions.confirm(id, dto.meetLink, req.user);
+    return this.sessions.confirm(id, dto?.meetLink, req.user);
+  }
+
+  @Patch('sessions/:id/meet-link')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('jwt')
+  updateSessionMeetLink(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateSessionMeetLinkDto,
+    @Req() req: { user: JwtPayload },
+  ) {
+    return this.sessions.updateMeetLink(id, dto.meetLink, req.user);
   }
 
   @Post('sessions/:id/complete')

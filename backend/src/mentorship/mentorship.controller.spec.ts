@@ -6,7 +6,7 @@ import { TURNSTILE_ACTION_KEY } from '../common/turnstile/turnstile-action.decor
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
 import { MentorshipController } from './mentorship.controller';
-import { AvailabilityRuleDto, ListMySessionsQueryDto, ReserveSlotDto } from './dto/mentorship.dto';
+import { AvailabilityRuleDto, ConfirmSessionDto, ListMySessionsQueryDto, ReserveSlotDto, UpdateSessionMeetLinkDto } from './dto/mentorship.dto';
 import { GuestTurnstileGuard } from './guest-turnstile.guard';
 import { MemberRole } from '../members/entities/member.entity';
 import type { JwtPayload } from '../auth/jwt.strategy';
@@ -23,6 +23,8 @@ describe('MentorshipController sessions', () => {
   };
   const availability = {};
   const sessions = {
+    confirm: jest.fn(),
+    updateMeetLink: jest.fn(),
     cancel: jest.fn(),
     cancelByToken: jest.fn(),
     listForAdmin: jest.fn(),
@@ -34,6 +36,61 @@ describe('MentorshipController sessions', () => {
   const controller = new MentorshipController(mentorship as any, availability as any, sessions as any, {} as any);
 
   beforeEach(() => jest.clearAllMocks());
+
+  it('delegates session confirmation with or without meetLink', async () => {
+    await controller.confirmSession('session-1', {}, { user: admin });
+    await controller.confirmSession(
+      'session-1',
+      { meetLink: 'https://meet.example.test/sala' },
+      { user: admin },
+    );
+
+    expect(sessions.confirm).toHaveBeenNthCalledWith(1, 'session-1', undefined, admin);
+    expect(sessions.confirm).toHaveBeenNthCalledWith(
+      2,
+      'session-1',
+      'https://meet.example.test/sala',
+      admin,
+    );
+  });
+
+  it('delegates meet link updates with JWT guard', async () => {
+    await controller.updateSessionMeetLink(
+      'session-1',
+      { meetLink: 'https://meet.example.test/nova' },
+      { user: admin },
+    );
+
+    expect(sessions.updateMeetLink).toHaveBeenCalledWith(
+      'session-1',
+      'https://meet.example.test/nova',
+      admin,
+    );
+    expect(Reflect.getMetadata(
+      GUARDS_METADATA,
+      MentorshipController.prototype.updateSessionMeetLink,
+    )).toEqual([JwtAuthGuard]);
+  });
+
+  it('validates ConfirmSessionDto and UpdateSessionMeetLinkDto', async () => {
+    await expect(validate(plainToInstance(ConfirmSessionDto, {}))).resolves.toEqual([]);
+    await expect(
+      validate(plainToInstance(ConfirmSessionDto, { meetLink: 'https://meet.example.test/sala' })),
+    ).resolves.toEqual([]);
+    expect(
+      await validate(plainToInstance(ConfirmSessionDto, { meetLink: null })),
+    ).not.toHaveLength(0);
+    expect(
+      await validate(plainToInstance(ConfirmSessionDto, { meetLink: 123 })),
+    ).not.toHaveLength(0);
+
+    await expect(
+      validate(plainToInstance(UpdateSessionMeetLinkDto, { meetLink: 'https://meet.example.test/sala' })),
+    ).resolves.toEqual([]);
+    expect(
+      await validate(plainToInstance(UpdateSessionMeetLinkDto, {})),
+    ).not.toHaveLength(0);
+  });
 
   it('scopes authenticated cancellation by session id', async () => {
     await controller.cancelById('session-1', { reason: 'Conflito' }, { user: admin });

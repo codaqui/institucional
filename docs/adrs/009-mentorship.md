@@ -80,12 +80,13 @@ O motivo só sai em `GET /mentorship/availability/exceptions/mine` e na exporta�
 
 Os estados são `requested`, `confirmed`, `completed`, `canceled` e `no_show`.
 
-- Confirmação exige mentor/admin e link HTTPS.
+- Confirmação exige mentor/admin e aceita `meetLink` HTTPS opcional (`POST /mentorship/sessions/:id/confirm`), com validação por `new URL`, protocolo `https:`, sem credenciais, sem espaços internos e até 2000 caracteres. Aceitar sem link persiste `confirmed` com `meetLink=null` e já dispara convite de calendário/ICS sem `LOCATION:`.
+- `PATCH /mentorship/sessions/:id/meet-link` (JWT de mentor ativo dono ou admin) permite salvar ou atualizar o link apenas em sessões `confirmed`. A mesma URL normalizada é idempotente e não reenvia e-mails; quando há mudança, envia e-mail de atualização e um novo ICS com o mesmo `UID:${sessionId}@codaqui.dev` (sem prometer atualização automática de um evento já importado no Google Calendar).
 - Conclusão e no-show exigem sessão confirmada e horário já ocorrido.
 - Cancelamento exige motivo de 3–500 caracteres: mentor/admin cancelam por ID autenticado (`POST /mentorship/sessions/:id/cancel`, guard JWT) e mentorado/convidado por token na rota explícita (`POST /mentorship/sessions/by-token/:token/cancel`, pública — o token é a credencial de posse). A transição roda em transação com lock pessimista: após o commit, mentorado e mentor são notificados em tentativas independentes (falha de um não bloqueia o outro nem desfaz o cancelamento) e retry/concorrência encontra o status `canceled` (409) sem duplicar e-mails.
 - Avaliação 1–5 e feedback opcional só são aceitos após `completed`.
 
-Os templates `mentorship-requested`/`mentorship-requested-mentor`, `mentorship-confirmed`/`mentorship-confirmed-mentor`, `mentorship-reminder-d1` e `mentorship-cancelled`/`mentorship-cancelled-mentor` usam o registry existente. O cron de lembrete seleciona sessões confirmadas na janela D-1. Persistência ocorre antes da notificação; falha de render/SMTP não desfaz a transição. O envio reutiliza logs e a serialização SMTP existente.
+Os templates `mentorship-requested`/`mentorship-requested-mentor`, `mentorship-confirmed`/`mentorship-confirmed-mentor`, `mentorship-confirmed-pending-link`/`mentorship-confirmed-pending-link-mentor`, `mentorship-meet-link-updated`/`mentorship-meet-link-updated-mentor`, `mentorship-reminder-d1`/`mentorship-reminder-d1-pending-link` e `mentorship-cancelled`/`mentorship-cancelled-mentor` usam o registry existente. O cron de lembrete seleciona sessões confirmadas na janela D-1 (incluindo sessões ainda sem link, com copy pendente e mantendo somente o destinatário atual). Persistência ocorre antes da notificação; falha de render/SMTP não desfaz a transição. O envio reutiliza logs e a serialização SMTP existente.
 
 `HoursService.recordMentorshipSession()` cria uma entrada `mentorship_session` pendente com `hours = durationMin / 60`, deduplicada por membro/tipo/sessão. Repetir conclusão não duplica horas; cancelamento e no-show não geram crédito. A aprovação continua em `/admin/horas`.
 
@@ -95,7 +96,7 @@ As rotas de gestão ficam fora de `/admin/`: candidaturas, perfil, disponibilida
 
 O convidado agenda com consentimento e acompanha por token. O cancelamento usa rotas explícitas e disjuntas: por ID com JWT de mentor/admin ou por token público; a rota ambígua que interpretava o token como ID foi removida. No login posterior, somente e-mails verificados pelo GitHub vinculam `menteeMemberId`.
 
-O frontend entrega `/participe/mentoria`, `/membro/mentoria`, `/admin/mentoria` e `/mentoria/sessao/<token>`. Como o build é estático, a última rota usa rewrite 200 para `/mentoria/sessao/index.html`; o token é lido no cliente e a página é noindex/fora do sitemap. Formulários usam labels nativos, validação server-side, erros visíveis e controles de teclado.
+O frontend entrega `/participe/mentoria`, `/membro/mentoria`, `/admin/mentoria` e `/mentoria/sessao/<token>`. Como o build é estático, a última rota usa rewrite 200 para o pretty path `/mentoria/sessao/` no Cloudflare Pages; o token é lido no cliente e a página é noindex/fora do sitemap. Formulários usam labels nativos, validação server-side, erros visíveis e controles de teclado.
 
 `GET /mentorship/public` projeta mentores ativos e insights agregados. O UUID exposto é o **perfil de mentoria**, necessário para consultar slots e reservar; `memberId`, aprovadores e IDs de sessões não são públicos. O sync diário 06:21 UTC grava `static/mentors/index.json` atomicamente, preserva o arquivo anterior em erro e mantém `generatedAt` quando nada muda. O snapshot contém perfil público, disponibilidade e agregados de conclusão/no-show, nunca PII de mentorandos ou sessões individuais.
 

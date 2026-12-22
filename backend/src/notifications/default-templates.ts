@@ -20,6 +20,16 @@ export const EMAIL_TEMPLATE_MENTORSHIP_REQUESTED_MENTOR =
   'mentorship-requested-mentor';
 export const EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_MENTOR =
   'mentorship-confirmed-mentor';
+export const EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_PENDING_LINK =
+  'mentorship-confirmed-pending-link';
+export const EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_PENDING_LINK_MENTOR =
+  'mentorship-confirmed-pending-link-mentor';
+export const EMAIL_TEMPLATE_MENTORSHIP_MEET_LINK_UPDATED =
+  'mentorship-meet-link-updated';
+export const EMAIL_TEMPLATE_MENTORSHIP_MEET_LINK_UPDATED_MENTOR =
+  'mentorship-meet-link-updated-mentor';
+export const EMAIL_TEMPLATE_MENTORSHIP_REMINDER_D1_PENDING_LINK =
+  'mentorship-reminder-d1-pending-link';
 export const EMAIL_TEMPLATE_MENTORSHIP_CANCELLED_MENTOR =
   'mentorship-cancelled-mentor';
 export const EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED =
@@ -73,6 +83,50 @@ function sampleContext(): EmailTemplateContext {
 
 function mentorshipBody(...content: string[]): string {
   return ['Olá, {{attendeeName}}!', '', ...content, '', '— Equipe Codaqui'].join('\n');
+}
+
+const MENTORSHIP_CALENDAR_LINKS = [
+  '[Acompanhe sua sessão]({{sessionUrl}})',
+  '',
+  '[Adicionar ao Google Calendar]({{calendarUrl}})',
+];
+const MENTORSHIP_MENTOR_CALENDAR_LINKS = [
+  '[Acompanhe a sessão]({{sessionUrl}})',
+  '',
+  '[Adicionar ao Google Calendar]({{calendarUrl}})',
+];
+const MENTORSHIP_UPDATED_ICS_NOTE =
+  'Anexamos o convite `.ics` atualizado com o mesmo identificador do evento. Se você já importou o convite anterior no seu calendário, confira se o evento foi atualizado.';
+
+function mentorshipTemplate(options: {
+  subject: string;
+  audience: 'mentee' | 'mentor';
+  includeMeetLink?: boolean;
+  paragraphs: string[];
+}): DefaultTemplateDefinition {
+  const isMentor = options.audience === 'mentor';
+  const variables = [
+    'attendeeName',
+    ...(isMentor ? ['menteeName'] : []),
+    'eventStartAt',
+    'eventTimeZone',
+    ...(options.includeMeetLink ? ['meetLink'] : []),
+    'sessionUrl',
+    'calendarUrl',
+  ];
+  const content: string[] = [];
+  for (const paragraph of options.paragraphs) {
+    content.push(paragraph, '');
+  }
+  const links = isMentor
+    ? MENTORSHIP_MENTOR_CALENDAR_LINKS
+    : MENTORSHIP_CALENDAR_LINKS;
+  return {
+    subject: options.subject,
+    variables,
+    sample: sampleContext,
+    bodyMarkdown: mentorshipBody(...content, ...links),
+  };
 }
 
 export const DEFAULT_TEMPLATES: Record<string, DefaultTemplateDefinition> = {
@@ -189,7 +243,7 @@ export const DEFAULT_TEMPLATES: Record<string, DefaultTemplateDefinition> = {
     bodyMarkdown: mentorshipBody(
       'Sua sessão de mentoria foi solicitada para {{eventStartAt}} ({{eventTimeZone}}).',
       '',
-      'O mentor revisará o pedido e enviará a confirmação com o link.',
+      'O mentor revisará o pedido e enviará o convite de confirmação. O link da videochamada pode ser enviado na confirmação ou em uma atualização posterior.',
       '',
       '[Acompanhe sua solicitação]({{sessionUrl}})',
     ),
@@ -207,73 +261,80 @@ export const DEFAULT_TEMPLATES: Record<string, DefaultTemplateDefinition> = {
     bodyMarkdown: mentorshipBody(
       '{{menteeName}} solicitou uma sessão de mentoria para {{eventStartAt}} ({{eventTimeZone}}).',
       '',
-      'Revise a solicitação e confirme com o link da videochamada: [Ver solicitação]({{sessionUrl}})',
+      'Revise a solicitação e aceite para enviar o convite agora; o link da videochamada pode ser informado na confirmação ou depois: [Ver solicitação]({{sessionUrl}})',
     ),
   },
-  'mentorship-confirmed': {
+  'mentorship-confirmed': mentorshipTemplate({
     subject: 'Sessão de mentoria confirmada',
-    variables: [
-      'attendeeName',
-      'eventStartAt',
-      'eventTimeZone',
-      'meetLink',
-      'sessionUrl',
-      'calendarUrl',
-    ],
-    sample: sampleContext,
-    bodyMarkdown: mentorshipBody(
+    audience: 'mentee',
+    includeMeetLink: true,
+    paragraphs: [
       'Sua sessão de mentoria está confirmada para {{eventStartAt}} ({{eventTimeZone}}).',
-      '',
       'Acesse: {{meetLink}}',
-      '',
-      '[Acompanhe sua sessão]({{sessionUrl}})',
-      '',
-      '[Adicionar ao Google Calendar]({{calendarUrl}})',
-    ),
-  },
-  [EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_MENTOR]: {
+    ],
+  }),
+  [EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_MENTOR]: mentorshipTemplate({
     subject: 'Sessão de mentoria confirmada — {{eventStartAt}}',
-    variables: [
-      'attendeeName',
-      'menteeName',
-      'eventStartAt',
-      'eventTimeZone',
-      'meetLink',
-      'sessionUrl',
-      'calendarUrl',
-    ],
-    sample: sampleContext,
-    bodyMarkdown: mentorshipBody(
+    audience: 'mentor',
+    includeMeetLink: true,
+    paragraphs: [
       'A sessão de mentoria com {{menteeName}} está confirmada para {{eventStartAt}} ({{eventTimeZone}}).',
-      '',
       'Acesse: {{meetLink}}',
-      '',
-      '[Acompanhe a sessão]({{sessionUrl}})',
-      '',
-      '[Adicionar ao Google Calendar]({{calendarUrl}})',
-    ),
-  },
-  'mentorship-reminder-d1': {
-    subject: 'Lembrete: sua mentoria é amanhã',
-    variables: [
-      'attendeeName',
-      'eventStartAt',
-      'eventTimeZone',
-      'meetLink',
-      'sessionUrl',
-      'calendarUrl',
     ],
-    sample: sampleContext,
-    bodyMarkdown: mentorshipBody(
-      'Lembrete: sua mentoria acontece amanhã, {{eventStartAt}} ({{eventTimeZone}}).',
-      '',
+  }),
+  [EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_PENDING_LINK]: mentorshipTemplate({
+    subject: 'Sessão de mentoria confirmada',
+    audience: 'mentee',
+    paragraphs: [
+      'Sua sessão de mentoria está confirmada para {{eventStartAt}} ({{eventTimeZone}}).',
+      'O link da videochamada ainda está pendente. Assim que o mentor informá-lo, você receberá um novo e-mail e poderá acessá-lo na página de acompanhamento.',
+    ],
+  }),
+  [EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_PENDING_LINK_MENTOR]: mentorshipTemplate({
+    subject: 'Sessão de mentoria confirmada — {{eventStartAt}}',
+    audience: 'mentor',
+    paragraphs: [
+      'A sessão de mentoria com {{menteeName}} está confirmada para {{eventStartAt}} ({{eventTimeZone}}).',
+      'O link da videochamada ainda está pendente. Quando estiver pronto, informe-o no seu painel de mentoria para notificar os participantes.',
+    ],
+  }),
+  [EMAIL_TEMPLATE_MENTORSHIP_MEET_LINK_UPDATED]: mentorshipTemplate({
+    subject: 'Link da videochamada atualizado — Mentoria Codaqui',
+    audience: 'mentee',
+    includeMeetLink: true,
+    paragraphs: [
+      'O link da videochamada da sua mentoria de {{eventStartAt}} ({{eventTimeZone}}) foi atualizado.',
       'Acesse: {{meetLink}}',
-      '',
-      '[Acompanhe sua sessão]({{sessionUrl}})',
-      '',
-      '[Adicionar ao Google Calendar]({{calendarUrl}})',
-    ),
-  },
+      MENTORSHIP_UPDATED_ICS_NOTE,
+    ],
+  }),
+  [EMAIL_TEMPLATE_MENTORSHIP_MEET_LINK_UPDATED_MENTOR]: mentorshipTemplate({
+    subject: 'Link da videochamada atualizado — {{eventStartAt}}',
+    audience: 'mentor',
+    includeMeetLink: true,
+    paragraphs: [
+      'O link da videochamada da sessão com {{menteeName}} em {{eventStartAt}} ({{eventTimeZone}}) foi atualizado.',
+      'Acesse: {{meetLink}}',
+      MENTORSHIP_UPDATED_ICS_NOTE,
+    ],
+  }),
+  'mentorship-reminder-d1': mentorshipTemplate({
+    subject: 'Lembrete: sua mentoria é amanhã',
+    audience: 'mentee',
+    includeMeetLink: true,
+    paragraphs: [
+      'Lembrete: sua mentoria acontece amanhã, {{eventStartAt}} ({{eventTimeZone}}).',
+      'Acesse: {{meetLink}}',
+    ],
+  }),
+  [EMAIL_TEMPLATE_MENTORSHIP_REMINDER_D1_PENDING_LINK]: mentorshipTemplate({
+    subject: 'Lembrete: sua mentoria é amanhã',
+    audience: 'mentee',
+    paragraphs: [
+      'Lembrete: sua mentoria acontece amanhã, {{eventStartAt}} ({{eventTimeZone}}).',
+      'O link da videochamada ainda está pendente. Assim que o mentor informá-lo, você poderá acessá-lo na página de acompanhamento.',
+    ],
+  }),
   'mentorship-cancelled': {
     subject: 'Sessão de mentoria cancelada',
     variables: ['attendeeName', 'eventStartAt', 'eventTimeZone', 'cancelReason'],

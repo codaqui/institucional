@@ -1,9 +1,10 @@
 <!-- AGENT-INDEX
 purpose: Changelog consolidado do produto Codaqui desde o marco 1.0.0, com releases, PRs, migrations e pendências operacionais verificáveis.
 audience: Mantenedores, presidência, AI agents e operadores de release.
-status: Atualizado até 1.17.7 em preparação na develop; 1.17.6 integrada em main pela PR #715.
+status: Atualizado até 1.17.8 em preparação na develop; 1.17.7 integrada em main.
 sections:
   - Política de versão
+  - 1.17.8
   - 1.17.7
   - 1.17.6
   - 1.17.5
@@ -57,6 +58,24 @@ As mudanças são ordenadas da mais recente para a mais antiga. Até 1.2.0, as t
 - O `package.json` da raiz coordena scripts e não participa dessa regra.
 - Toda release exige entrada neste changelog; features usam bump minor e correções usam bump patch.
 - As tags e releases históricas não são reescritas para remover o sufixo `-backend`.
+
+## [1.17.8] — 2026-12-21
+
+**Estado:** implementada em `develop`; PR para `main` em preparação. **Migration:** nenhuma nesta entrega. Patch antecipado a critério do mantenedor, mantendo as versões minor `1.18.0`–`1.22.0` reservadas nas issues abertas (#678–#682), cobrindo o aceite de mentoria com convite enviado antes do link da videochamada (#708).
+
+### Aceite de mentoria com convite antecipado (#708)
+
+- **Backend:** adicionado normalizador `normalizeMentorshipMeetLink` (`new URL`, protocolo `https:`, sem credenciais, sem espaços/quebras e até 2.000 caracteres). `POST /mentorship/sessions/:id/confirm` passa a aceitar `meetLink` opcional (rejeitando `null`/tipos inválidos), com lock `pessimistic_write` e envio pós-commit independente de convite e ICS sem `LOCATION:` quando o link está pendente.
+- **Atualização posterior do link:** novo endpoint `PATCH /mentorship/sessions/:id/meet-link` (JWT, mentor dono ativo ou admin, apenas em sessões `confirmed`). Idempotente pela URL normalizada; quando há mudança, persiste antes de notificar ambos os participantes com novo ICS de mesmo `UID` (sem prometer atualização automática em evento já importado no Google Calendar).
+- **Templates e lembretes:** adicionados `mentorship-confirmed-pending-link`, `mentorship-confirmed-pending-link-mentor`, `mentorship-meet-link-updated`, `mentorship-meet-link-updated-mentor` e `mentorship-reminder-d1-pending-link`. A copy de solicitação deixou de prometer confirmação “com o link” e o lembrete D-1 deixou de excluir sessões confirmadas sem link (mantendo apenas o destinatário atual).
+- **Frontend e documentação:** no painel do mentor (`MentorDashboardIsland`), o campo de link fica opcional no aceite (“Aceitar e enviar convite”), sessões `confirmed` sem link exibem Google Calendar e aviso de pendência com formulário “Salvar link e notificar participantes” (preservando rascunho em erro); na página do mentorado (`MenteeSessionIsland`), o botão “Entrar na sessão” só aparece quando há link, sem expor edição. ADR 009 atualizado com o fluxo e o rewrite canônico `/mentoria/sessao/`.
+
+### Verificação e rollout
+
+- Backend: `npm run build` e `2.121` testes aprovados em 163 suítes (`11 skipped`). Frontend: `make astro-verify` aprovado (`astro check` sem erros/avisos, `1.893` testes aprovados em 197 arquivos + 1 skipped, `tsc` da Pages Function, smoke e `diff-urls` 100%).
+- **E2E PostgreSQL (Podman local):** `mentorship.e2e-spec.ts` (3/3) e `mentorship-account.e2e-spec.ts` (1/1) aprovados no banco descartável `mentorship_calendar_test` (clonado de `codaqui_db` com migrations 055–061 aplicadas; `Migration062` não se aplicou ao snapshot dev antigo), cobrindo aceite sem link, ICS sem/com `LOCATION:` e mesmo `UID`, `PATCH` idempotente, conclusão, snapshot sem PII e reversão/reaplicação `Migration060`/`Migration044`. O banco descartável foi removido e o container parado ao final.
+- **Pendências explícitas antes de declarar entrega real:** conferência de overrides `mentorship-*` em `email_templates`, homologação SMTP/UI controlada e validação dos logs em `/admin/emails`.
+- Publicar o backend antes do frontend; não há migration nesta entrega.
 
 ## [1.17.7] — 2026-12-17
 

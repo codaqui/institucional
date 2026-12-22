@@ -49,6 +49,56 @@ describe("MenteeSessionIsland", () => {
     expect(screen.queryByText(/2026-11-16T22:00:00.000Z/)).not.toBeInTheDocument();
   });
 
+  it("shows pending link guidance without join or edit controls in token mode", async () => {
+    fetchMock.current.mockResolvedValue(jsonResponse({ ...session, meetLink: null }));
+    renderWithMui(<MenteeSessionIsland mode="token" token="token-1" />);
+
+    expect(
+      await screen.findByText(/link da videochamada ainda está pendente/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Entrar na sessão" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /salvar link/i }),
+    ).not.toBeInTheDocument();
+    const calendarLink = screen.getByRole("link", {
+      name: "Adicionar ao Google Calendar",
+    });
+    expect(calendarLink.getAttribute("href")).not.toContain("location=");
+  });
+
+  it("shows pending link guidance without join or edit controls in member mode", async () => {
+    mocks.authFetch.mockResolvedValue(jsonResponse({ ...memberSession, meetLink: null }));
+    renderWithMui(<MenteeSessionIsland mode="member" sessionId="session-1" />);
+
+    expect(
+      await screen.findByText(/link da videochamada ainda está pendente/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Entrar na sessão" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText(/link da videochamada/i),
+    ).not.toBeInTheDocument();
+    const calendarLink = screen.getByRole("link", {
+      name: "Adicionar ao Google Calendar",
+    });
+    expect(calendarLink.getAttribute("href")).not.toContain("location=");
+  });
+
+  it("shows Entrar na sessão without pending notice when meetLink exists", async () => {
+    fetchMock.current.mockResolvedValue(jsonResponse(session));
+    renderWithMui(<MenteeSessionIsland mode="token" token="token-1" />);
+
+    expect(
+      await screen.findByRole("link", { name: "Entrar na sessão" }),
+    ).toHaveAttribute("href", "https://meet.example.test/session");
+    expect(
+      screen.queryByText(/link da videochamada ainda está pendente/i),
+    ).not.toBeInTheDocument();
+  });
+
   it("offers a Google Calendar link with UTC dates when the session is confirmed", async () => {
     fetchMock.current.mockResolvedValue(jsonResponse(session));
     renderWithMui(<MenteeSessionIsland mode="token" token="token-1" />);
