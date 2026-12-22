@@ -22,6 +22,7 @@ interface Props {
   totalCount: number;
   posts: CollectionEntry<"communityBlog">[];
   yearGroups: import("./CommunityBlogSidebar.astro").SidebarYearGroup[];
+  indexLinks?: { label: string; href: string }[];
 }
 
 const {
@@ -34,6 +35,7 @@ const {
   totalCount,
   posts,
   yearGroups,
+  indexLinks,
 } = Astro.props;
 
 const metrics = [
@@ -100,6 +102,24 @@ const RSS_PATH =
       </a>
     </div>
   </PageHero>
+
+  {
+    indexLinks && indexLinks.length > 0 && (
+      <nav
+        class="mx-auto flex max-w-6xl flex-wrap gap-4 px-4 pt-6"
+        aria-label="Índices do blog"
+      >
+        {indexLinks.map((link) => (
+          <a
+            href={link.href}
+            class="text-sm font-bold text-link hover:text-link-hover"
+          >
+            {link.label}
+          </a>
+        ))}
+      </nav>
+    )
+  }
 
   <div class="mx-auto flex max-w-6xl gap-10 px-4 py-10">
     <CommunityBlogSidebar yearGroups={yearGroups} />
