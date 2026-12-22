@@ -1,9 +1,10 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, Not, Raw, Repository } from 'typeorm';
+import { FindOptionsWhere, In, IsNull, Not, Raw, Repository } from 'typeorm';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '../audit/entities/audit-log.entity';
 import { JwtPayload } from '../auth/jwt.strategy';
+import { Community } from '../communities/entities/community.entity';
 import { MemberDesignation } from '../designations/entities/member-designation.entity';
 import { DesignationsService } from '../designations/designations.service';
 import { Institution } from '../entities/entities/institution.entity';
@@ -11,7 +12,19 @@ import { ManagedEvent, ManagedEventStatus } from '../events/entities/managed-eve
 import { entitySlug } from '../entities/entities.rules';
 import { Member, MemberRole } from '../members/entities/member.entity';
 import { City } from './entities/city.entity';
-import { AmbassadorApplicationDto, ConfirmAmbassadorDto, CreateCityDto, CreateUniversityInstitutionDto, UpdateCityDto, UpdateUniversityInstitutionDto } from './dto/university.dto';
+import { UniversityActivityLink } from './entities/university-activity-link.entity';
+import {
+  AmbassadorApplicationDto,
+  ConfirmAmbassadorDto,
+  CreateCityDto,
+  CreateUniversityActivityLinkDto,
+  CreateUniversityInstitutionDto,
+  ListUniversityActivityLinksQueryDto,
+  UpdateCityDto,
+  UpdateUniversityInstitutionDto,
+} from './dto/university.dto';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Injectable()
 export class UniversitiesService {
@@ -28,6 +41,10 @@ export class UniversitiesService {
     private readonly audit: AuditService,
     @InjectRepository(ManagedEvent)
     private readonly eventRepo: Repository<ManagedEvent>,
+    @InjectRepository(UniversityActivityLink)
+    private readonly activityLinkRepo: Repository<UniversityActivityLink>,
+    @InjectRepository(Community)
+    private readonly communityRepo: Repository<Community>,
   ) {}
 
   async createCity(dto: CreateCityDto, actor: JwtPayload): Promise<City> {
@@ -378,5 +395,199 @@ export class UniversitiesService {
     if (!allowed) {
       throw new ForbiddenException('Requer gestor do Codaqui Universitário.');
     }
+  }
+
+  async getActivityOptions(actor: JwtPayload) {
+    await this.assertUniversityManager(actor);
+    const [communities, internalEvents] = await Promise.all([
+      this.communityRepo.find({
+        where: { status: 'active' },
+        order: { name: 'ASC' },
+      }),
+      this.eventRepo.find({
+        where: {
+          status: In([
+            ManagedEventStatus.DRAFT,
+            ManagedEventStatus.PUBLISHED,
+            ManagedEventStatus.COMPLETED,
+          ]),
+        },
+        order: { startAt: 'DESC' },
+      }),
+    ]);
+
+    return {
+      communities: communities.map((community) => ({
+        id: community.id,
+        slug: community.slug,
+        name: community.name,
+        level: community.level,
+      })),
+      internalEvents: internalEvents.map((event) => ({
+        id: event.id,
+        slug: event.slug,
+        title: event.title,
+        startAt: event.startAt,
+        status: event.status,
+        location: event.location,
+        institutionId: event.institutionId,
+      })),
+    };
+  }
+
+  async listActivityLinks(query: ListUniversityActivityLinksQueryDto, actor: JwtPayload) {
+    await this.assertUniversityManager(actor);
+    const page = Math.max(1, Math.floor(query.page ?? 1));
+    const limit = Math.min(Math.max(1, Math.floor(query.limit ?? 25)), 100);
+    const where: FindOptionsWhere<UniversityActivityLink> = {};
+    if (query.institutionId) where.institutionId = query.institutionId;
+    if (query.communityId) where.communityId = query.communityId;
+    if (query.sourceKey) where.sourceKey = query.sourceKey;
+
+    const [links, total] = await this.activityLinkRepo.findAndCount({
+      where,
+      order: { createdAt: 'DESC' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+
+    const institutionIds = [...new Set(links.map((link) => link.institutionId))];
+    const communityIds = [
+      ...new Set(links.map((link) => link.communityId).filter((id): id is string => Boolean(id))),
+    ];
+    const internalEventIds = [
+      ...new Set(
+        links
+          .filter((link) => link.sourceKey === 'internal:codaqui' && UUID_REGEX.test(link.eventId))
+          .map((link) => link.eventId),
+      ),
+    ];
+
+    const [institutions, communities, internalEvents] = await Promise.all([
+      institutionIds.length > 0 ? this.institutionRepo.findBy({ id: In(institutionIds) }) : Promise.resolve([]),
+      communityIds.length > 0 ? this.communityRepo.findBy({ id: In(communityIds) }) : Promise.resolve([]),
+      internalEventIds.length > 0 ? this.eventRepo.findBy({ id: In(internalEventIds) }) : Promise.resolve([]),
+    ]);
+
+    const institutionById = new Map(institutions.map((item) => [item.id, item]));
+    const communityById = new Map(communities.map((item) => [item.id, item]));
+    const eventById = new Map(internalEvents.map((item) => [item.id, item]));
+
+    const data = links.map((link) => {
+      const institution = institutionById.get(link.institutionId);
+      const community = link.communityId ? communityById.get(link.communityId) : undefined;
+      const internalEvent = link.sourceKey === 'internal:codaqui' ? eventById.get(link.eventId) : undefined;
+      return {
+        ...link,
+        institution: institution
+          ? { id: institution.id, slug: institution.slug, name: institution.name }
+          : null,
+        community: community
+          ? { id: community.id, slug: community.slug, name: community.name, level: community.level }
+          : null,
+        internalEvent: internalEvent
+          ? {
+              id: internalEvent.id,
+              slug: internalEvent.slug,
+              title: internalEvent.title,
+              startAt: internalEvent.startAt,
+              status: internalEvent.status,
+              location: internalEvent.location,
+              institutionId: internalEvent.institutionId,
+            }
+          : null,
+      };
+    });
+
+    return {
+      data,
+      total,
+      page,
+      totalPages: Math.ceil(total / limit),
+      limit,
+    };
+  }
+
+  async createActivityLink(
+    dto: CreateUniversityActivityLinkDto,
+    actor: JwtPayload,
+  ): Promise<UniversityActivityLink> {
+    await this.assertUniversityManager(actor);
+    await this.requireInstitution(dto.institutionId);
+
+    const community = await this.communityRepo.findOneBy({ id: dto.communityId, status: 'active' });
+    if (!community) {
+      throw new NotFoundException('Comunidade ativa não encontrada.');
+    }
+
+    const eventId = dto.eventId.trim();
+    if (dto.sourceKey === 'internal:codaqui') {
+      if (!UUID_REGEX.test(eventId)) {
+        throw new BadRequestException('eventId deve ser um UUID válido para eventos internos.');
+      }
+      const event = await this.eventRepo.findOneBy({ id: eventId });
+      if (!event) {
+        throw new NotFoundException('Evento interno não encontrado.');
+      }
+      if (event.status === ManagedEventStatus.CANCELED) {
+        throw new BadRequestException('Não é possível vincular um evento interno cancelado.');
+      }
+    }
+
+    const duplicate = await this.activityLinkRepo.findOneBy({
+      institutionId: dto.institutionId,
+      sourceKey: dto.sourceKey,
+      eventId,
+      relationType: dto.relationType,
+    });
+    if (duplicate) {
+      throw new ConflictException('Este vínculo de atividade já está cadastrado.');
+    }
+
+    try {
+      const saved = await this.activityLinkRepo.save(this.activityLinkRepo.create({
+        institutionId: dto.institutionId,
+        communityId: dto.communityId,
+        sourceKey: dto.sourceKey,
+        eventId,
+        relationType: dto.relationType,
+        createdById: actor.sub,
+      }));
+
+      await this.audit.log({
+        action: AuditAction.UNIVERSITY_ACTIVITY_LINK_CREATED,
+        actorId: actor.sub,
+        actorHandle: actor.handle,
+        targetId: saved.id,
+        targetType: 'university-activity-link',
+        details: { after: { ...saved } },
+      });
+
+      return saved;
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') {
+        throw new ConflictException('Este vínculo de atividade já está cadastrado.');
+      }
+      throw error;
+    }
+  }
+
+  async removeActivityLink(id: string, actor: JwtPayload): Promise<void> {
+    await this.assertUniversityManager(actor);
+    const link = await this.activityLinkRepo.findOneBy({ id });
+    if (!link) {
+      throw new NotFoundException('Vínculo de atividade não encontrado.');
+    }
+
+    const before = { ...link };
+    await this.activityLinkRepo.remove(link);
+    await this.audit.log({
+      action: AuditAction.UNIVERSITY_ACTIVITY_LINK_REMOVED,
+      actorId: actor.sub,
+      actorHandle: actor.handle,
+      targetId: id,
+      targetType: 'university-activity-link',
+      details: { before },
+    });
   }
 }

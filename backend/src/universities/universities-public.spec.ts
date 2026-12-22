@@ -49,6 +49,8 @@ describe('UniversitiesService — public snapshot', () => {
       { hasDesignation: jest.fn().mockResolvedValue(true) } as any,
       { log: jest.fn() } as any,
       { find: jest.fn().mockResolvedValue([event]) } as any,
+      { find: jest.fn().mockResolvedValue([]) } as any,
+      { find: jest.fn().mockResolvedValue([]) } as any,
     );
 
     const payload = await service.getPublic();
@@ -97,6 +99,8 @@ describe('UniversitiesService — public snapshot', () => {
       { hasDesignation: jest.fn().mockResolvedValue(true) } as any,
       { log: jest.fn() } as any,
       { find: jest.fn().mockResolvedValue([]) } as any,
+      { find: jest.fn().mockResolvedValue([]) } as any,
+      { find: jest.fn().mockResolvedValue([]) } as any,
     );
 
     const payload = await service.getManage(manager);
@@ -128,6 +132,8 @@ describe('UniversitiesService — public snapshot', () => {
       { findBy: jest.fn().mockResolvedValue([]) } as any,
       { hasDesignation: jest.fn().mockResolvedValue(true) } as any,
       { log: jest.fn() } as any,
+      { find: jest.fn().mockResolvedValue([]) } as any,
+      { find: jest.fn().mockResolvedValue([]) } as any,
       { find: jest.fn().mockResolvedValue([]) } as any,
     );
 
