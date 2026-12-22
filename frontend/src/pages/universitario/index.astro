@@ -2,9 +2,10 @@
 import PublicLayout from "../../layouts/PublicLayout.astro";
 import PageHero from "../../components/astro/PageHero.astro";
 import UniversityApplicationIsland from "../../components/islands/universities/UniversityApplicationIsland";
+import UniversityActivitiesIsland from "../../components/islands/universities/UniversityActivitiesIsland";
 import { loadUniversitiesIndex } from "../../data/universities";
 
-const { generatedAt, cities, institutions, events } = loadUniversitiesIndex();
+const { generatedAt, cities, institutions, activities } = loadUniversitiesIndex();
 ---
 
 <PublicLayout
@@ -56,21 +57,9 @@ const { generatedAt, cities, institutions, events } = loadUniversitiesIndex();
       </div>
     </section>
 
-    <section class="mb-12" aria-labelledby="universities-events">
-      <h2 id="universities-events" class="mb-4 text-2xl font-extrabold text-text-primary">Eventos nas IES</h2>
-      {events.length === 0 && generatedAt ? (
-        <p class="text-text-secondary">Nenhum evento publicado nas instituições ainda.</p>
-      ) : (
-        <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
-          {events.map((event) => (
-            <article class="rounded-lg border border-border bg-surface p-4">
-              <h3 class="mb-2 text-lg font-bold text-text-primary">{event.title}</h3>
-              <p class="mb-3 text-sm text-text-secondary">{event.location} · {new Date(event.startAt).toLocaleString("pt-BR")}</p>
-              <a href={`/eventos/${event.slug}`} class="text-sm font-semibold text-link">Ver evento</a>
-            </article>
-          ))}
-        </div>
-      )}
+    <section class="mb-12" aria-labelledby="universities-activities">
+      <h2 id="universities-activities" class="mb-4 text-2xl font-extrabold text-text-primary">Atividades nas IES</h2>
+      <UniversityActivitiesIsland activities={activities} institutions={institutions} client:load />
     </section>
 
     {institutions.length > 0 && (

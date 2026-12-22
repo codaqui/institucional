@@ -24,8 +24,13 @@ import PaginationControls from "../../ui/PaginationControls";
 import { useAuth } from "../../../../lib/use-auth";
 import { useMyDesignations } from "../../../../lib/use-designations";
 import { extractErrorMessage, parseAuthJson } from "../../../../lib/auth-fetch-helpers";
-import { DEFAULT_PAGE_SIZE } from "../../../../lib/pagination";
-import type { PublicCity, PublicInstitution } from "../../../../data/universities";
+import { DEFAULT_PAGE_SIZE, rangeLabel, type PaginatedResponse } from "../../../../lib/pagination";
+import type { PublicCity, PublicInstitution, UniversityActivityRelationType } from "../../../../data/universities";
+import ActivityLinkDialog, {
+  RELATION_TYPE_LABELS,
+  type ActivityOptionCommunity,
+  type ActivityOptionsPayload,
+} from "./ActivityLinkDialog";
 
 interface ManageCity extends PublicCity {
   isActive: boolean;
@@ -50,6 +55,46 @@ interface AmbassadorApplication {
   applicationNotes: string | null;
   validUntil?: string | null;
   member: { id: string; name: string; githubHandle: string; avatarUrl: string } | null;
+}
+
+interface ActivityLinkItem {
+  id: string;
+  institutionId: string;
+  communityId: string | null;
+  sourceKey: string;
+  eventId: string;
+  relationType: UniversityActivityRelationType;
+  createdAt: string;
+  institution: { id: string; slug: string; name: string } | null;
+  community: { id: string; slug: string; name: string; level: string } | null;
+  internalEvent: {
+    id: string;
+    slug: string;
+    title: string;
+    startAt: string;
+    status: string;
+    location: string;
+    institutionId: string | null;
+  } | null;
+}
+
+const dateFormatter = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "America/Sao_Paulo",
+});
+
+function formatActivityDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return dateFormatter.format(date);
+}
+
+function getActivityLinkTitle(link: ActivityLinkItem): string {
+  return link.internalEvent?.title ?? `${link.sourceKey} · ${link.eventId}`;
 }
 
 interface CityForm {
@@ -103,6 +148,19 @@ function UniversitiesAdminInner() {
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const [activityLinks, setActivityLinks] = useState<ActivityLinkItem[]>([]);
+  const [activityTotal, setActivityTotal] = useState(0);
+  const [activityTotalPages, setActivityTotalPages] = useState(0);
+  const [activityPage, setActivityPage] = useState(1);
+  const [activityLoading, setActivityLoading] = useState(false);
+  const [activityLinksError, setActivityLinksError] = useState("");
+  const [activityCommunities, setActivityCommunities] = useState<ActivityOptionCommunity[]>([]);
+  const [filterInstitutionId, setFilterInstitutionId] = useState("");
+  const [filterCommunityId, setFilterCommunityId] = useState("");
+  const [activityLinkDialogOpen, setActivityLinkDialogOpen] = useState(false);
+  const [unlinkTarget, setUnlinkTarget] = useState<ActivityLinkItem | null>(null);
+  const [unlinking, setUnlinking] = useState(false);
+
   const loadOwnApplications = useCallback(async () => {
     try {
       const response = await authFetch("/universities/ambassador-applications/my");
@@ -135,6 +193,47 @@ function UniversitiesAdminInner() {
     }
   }, [authFetch]);
 
+  const loadActivityCommunities = useCallback(async () => {
+    try {
+      const response = await authFetch("/universities/activity-options");
+      if (!response.ok) return;
+      const result = (await response.json()) as ActivityOptionsPayload;
+      if (Array.isArray(result.communities)) {
+        setActivityCommunities(result.communities);
+      }
+    } catch {
+      // Filtro de comunidade continua funcional quando o dialog carrega opções
+    }
+  }, [authFetch]);
+
+  const loadActivityLinks = useCallback(async (
+    targetPage = activityPage,
+    institutionFilter = filterInstitutionId,
+    communityFilter = filterCommunityId,
+  ) => {
+    setActivityLoading(true);
+    setActivityLinksError("");
+    try {
+      const params = new URLSearchParams({
+        page: String(targetPage),
+        limit: String(DEFAULT_PAGE_SIZE),
+      });
+      if (institutionFilter) params.set("institutionId", institutionFilter);
+      if (communityFilter) params.set("communityId", communityFilter);
+      const response = await authFetch(`/universities/activity-links?${params.toString()}`);
+      const result = await parseAuthJson<PaginatedResponse<ActivityLinkItem>>(response, setActivityLinksError);
+      if (result) {
+        setActivityLinks(Array.isArray(result.data) ? result.data : []);
+        setActivityTotal(typeof result.total === "number" ? result.total : 0);
+        setActivityTotalPages(typeof result.totalPages === "number" ? result.totalPages : 0);
+      }
+    } catch {
+      setActivityLinksError("Não foi possível carregar os vínculos de atividades.");
+    } finally {
+      setActivityLoading(false);
+    }
+  }, [authFetch, activityPage, filterInstitutionId, filterCommunityId]);
+
   useEffect(() => {
     if (!ready || designationsLoading) return;
     if (!isLoggedIn) {
@@ -142,8 +241,16 @@ function UniversitiesAdminInner() {
       return;
     }
     void loadOwnApplications();
-    if (canManage) void loadManage();
-  }, [ready, designationsLoading, isLoggedIn, canManage, loadOwnApplications, loadManage]);
+    if (canManage) {
+      void loadManage();
+      void loadActivityCommunities();
+    }
+  }, [ready, designationsLoading, isLoggedIn, canManage, loadOwnApplications, loadManage, loadActivityCommunities]);
+
+  useEffect(() => {
+    if (!ready || designationsLoading || !isLoggedIn || !canManage) return;
+    void loadActivityLinks(activityPage, filterInstitutionId, filterCommunityId);
+  }, [ready, designationsLoading, isLoggedIn, canManage, activityPage, filterInstitutionId, filterCommunityId, loadActivityLinks]);
 
   const openCity = (city: ManageCity | null) => {
     setEditingCity(city);
@@ -249,6 +356,32 @@ function UniversitiesAdminInner() {
     }
   };
 
+  const removeActivityLink = async (link: ActivityLinkItem) => {
+    setUnlinking(true);
+    setActionError("");
+    setFeedback("");
+    try {
+      const response = await authFetch(`/universities/activity-links/${link.id}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) {
+        setActionError(await extractErrorMessage(response, "Não foi possível desvincular a atividade."));
+        return;
+      }
+      setFeedback("Vínculo removido.");
+      setUnlinkTarget(null);
+      if (activityLinks.length === 1 && activityPage > 1) {
+        setActivityPage(activityPage - 1);
+      } else {
+        await loadActivityLinks(activityPage, filterInstitutionId, filterCommunityId);
+      }
+    } catch {
+      setActionError("Não foi possível desvincular a atividade.");
+    } finally {
+      setUnlinking(false);
+    }
+  };
+
   if (!ready || designationsLoading || !isLoggedIn) {
     return <Box sx={{ display: "flex", justifyContent: "center", pt: 10 }}><CircularProgress aria-label="Carregando autenticação" /></Box>;
   }
@@ -335,6 +468,143 @@ function UniversitiesAdminInner() {
             </Grid>
           </Box>
 
+          <Box component="section" aria-labelledby="university-activity-links" sx={{ mb: 4 }}>
+            <Stack
+              direction={{ xs: "column", sm: "row" }}
+              spacing={1}
+              sx={{ justifyContent: "space-between", alignItems: { sm: "center" }, mb: 2 }}
+            >
+              <Typography id="university-activity-links" variant="h5" component="h3">
+                Atividades vinculadas
+              </Typography>
+              <Button variant="contained" onClick={() => setActivityLinkDialogOpen(true)}>
+                Vincular atividade
+              </Button>
+            </Stack>
+
+            <Grid container spacing={2} sx={{ mb: 2 }}>
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <TextField
+                  select
+                  label="Filtrar por IES"
+                  value={filterInstitutionId}
+                  onChange={(event) => {
+                    setFilterInstitutionId(event.target.value);
+                    setActivityPage(1);
+                  }}
+                  fullWidth
+                  slotProps={{
+                    inputLabel: { shrink: true },
+                    select: { displayEmpty: true },
+                  }}
+                >
+                  <MenuItem value="">Todas as IES</MenuItem>
+                  {institutions.map((institution) => (
+                    <MenuItem key={institution.id} value={institution.id}>
+                      {institution.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <TextField
+                  select
+                  label="Filtrar por comunidade"
+                  value={filterCommunityId}
+                  onChange={(event) => {
+                    setFilterCommunityId(event.target.value);
+                    setActivityPage(1);
+                  }}
+                  fullWidth
+                  slotProps={{
+                    inputLabel: { shrink: true },
+                    select: { displayEmpty: true },
+                  }}
+                >
+                  <MenuItem value="">Todas as comunidades</MenuItem>
+                  {activityCommunities.map((community) => (
+                    <MenuItem key={community.id} value={community.id}>
+                      {community.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              </Grid>
+            </Grid>
+
+            {activityLinksError && !loadError && (
+              <Alert severity="error" sx={{ mb: 2 }}>{activityLinksError}</Alert>
+            )}
+
+            {activityLoading ? (
+              <Box sx={{ display: "flex", justifyContent: "center", py: 3 }}>
+                <CircularProgress size={24} aria-label="Carregando atividades vinculadas" />
+              </Box>
+            ) : activityLinks.length === 0 ? (
+              <Typography color="text.secondary">Nenhuma atividade vinculada encontrada.</Typography>
+            ) : (
+              <>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                  {rangeLabel(activityPage, DEFAULT_PAGE_SIZE, activityTotal)}
+                </Typography>
+                <Grid container spacing={2} sx={{ mb: 2 }}>
+                  {activityLinks.map((link) => {
+                    const displayTitle = getActivityLinkTitle(link);
+                    const isInternal = link.sourceKey === "internal:codaqui";
+                    return (
+                      <Grid key={link.id} size={{ xs: 12, md: 6 }}>
+                        <Card variant="outlined" sx={{ height: "100%" }}>
+                          <CardContent>
+                            <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", mb: 1 }}>
+                              <Chip
+                                size="small"
+                                color="primary"
+                                label={RELATION_TYPE_LABELS[link.relationType] ?? link.relationType}
+                              />
+                              <Chip
+                                size="small"
+                                variant="outlined"
+                                label={isInternal ? "Evento interno" : link.sourceKey}
+                              />
+                            </Stack>
+                            <Typography variant="h6" component="h4" sx={{ mb: 0.5 }}>
+                              {displayTitle}
+                            </Typography>
+                            <Typography variant="body2" color="text.secondary">
+                              Comunidade: {link.community?.name ?? "Associação Codaqui"}
+                            </Typography>
+                            <Typography variant="body2" color="text.secondary">
+                              IES: {link.institution?.name ?? "IES"}
+                            </Typography>
+                            {link.internalEvent?.startAt && (
+                              <Typography variant="body2" color="text.secondary">
+                                Data: {formatActivityDate(link.internalEvent.startAt)}
+                              </Typography>
+                            )}
+                            <Button
+                              size="small"
+                              color="error"
+                              aria-label={`Desvincular atividade ${displayTitle}`}
+                              onClick={() => setUnlinkTarget(link)}
+                              sx={{ mt: 1.5 }}
+                            >
+                              Desvincular
+                            </Button>
+                          </CardContent>
+                        </Card>
+                      </Grid>
+                    );
+                  })}
+                </Grid>
+                <PaginationControls
+                  page={activityPage}
+                  totalPages={activityTotalPages}
+                  onChange={setActivityPage}
+                  itemLabel="atividades vinculadas"
+                />
+              </>
+            )}
+          </Box>
+
           <Box component="section" aria-labelledby="university-applications">
             <Typography id="university-applications" variant="h5" component="h3" sx={{ mb: 2 }}>Candidaturas pendentes</Typography>
             {applications.length === 0 ? <Typography color="text.secondary">Nenhuma candidatura pendente.</Typography> : (
@@ -399,6 +669,35 @@ function UniversitiesAdminInner() {
         loading={rejectTarget !== null && busyId === rejectTarget.id}
         onConfirm={() => {
           if (rejectTarget) void decideApplication(rejectTarget, "reject");
+        }}
+      />
+
+      <ActivityLinkDialog
+        open={activityLinkDialogOpen}
+        institutions={institutions}
+        authFetch={authFetch}
+        onClose={() => setActivityLinkDialogOpen(false)}
+        onSaved={async () => {
+          setFeedback("Vínculo criado.");
+          setActivityPage(1);
+          await loadActivityLinks(1, filterInstitutionId, filterCommunityId);
+        }}
+      />
+
+      <ModalConfirm
+        open={unlinkTarget !== null}
+        onClose={() => setUnlinkTarget(null)}
+        title={`Desvincular atividade ${unlinkTarget ? getActivityLinkTitle(unlinkTarget) : ""}?`}
+        description={
+          unlinkTarget
+            ? `Remover o vínculo de ${unlinkTarget.community?.name ?? "Associação Codaqui"} (${RELATION_TYPE_LABELS[unlinkTarget.relationType] ?? unlinkTarget.relationType}) com ${unlinkTarget.institution?.name ?? "esta IES"}.`
+            : undefined
+        }
+        variant="error"
+        confirmLabel="Desvincular atividade"
+        loading={unlinking}
+        onConfirm={() => {
+          if (unlinkTarget) void removeActivityLink(unlinkTarget);
         }}
       />
     </PageContainer>
