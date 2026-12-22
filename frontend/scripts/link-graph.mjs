@@ -251,42 +251,52 @@ export function buildLinkGraph({
   };
 }
 
+function resolveCliDistDir(distArg, rootDir) {
+  const realRoot = realpathSync(rootDir);
+  const allowedDistDir = resolve(realRoot, "dist");
+  const candidateDistDir = resolve(realpathSync(process.cwd()), distArg);
+  if (candidateDistDir !== allowedDistDir) {
+    throw new Error(
+      `distDir fora do diretório permitido (${allowedDistDir}).`,
+    );
+  }
+  if (!existsSync(allowedDistDir)) {
+    throw new Error(
+      `dist não encontrado em ${allowedDistDir}. Rode o build antes do gate.`,
+    );
+  }
+  if (realpathSync(allowedDistDir) !== allowedDistDir) {
+    throw new Error(
+      `distDir resolve fora do diretório permitido (${realRoot}).`,
+    );
+  }
+  return allowedDistDir;
+}
+
 const invokedDirectly =
   typeof process.argv[1] === "string" &&
   import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (invokedDirectly) {
   const distArg = process.argv[2];
-  const tenant = process.argv[3] ?? process.env.TENANT ?? "";
+  const rawTenant = process.argv[3] ?? process.env.TENANT ?? "";
   if (!distArg) {
     console.error("Uso: node scripts/link-graph.mjs <distDir> [tenant]");
     process.exit(1);
   }
-  const cwd = resolve(process.cwd());
-  const cwdPrefix = cwd.endsWith(sep) ? cwd : `${cwd}${sep}`;
-  const candidateDistDir = resolve(cwd, distArg);
-  if (!candidateDistDir.startsWith(cwdPrefix)) {
-    console.error(`✖ link-graph: distDir fora do diretório de trabalho (${cwd}).`);
+  if (rawTenant && !Object.hasOwn(TENANT_BY_NAME, rawTenant)) {
+    console.error(`✖ link-graph: tenant desconhecido "${rawTenant}".`);
     process.exit(1);
   }
-  if (!existsSync(candidateDistDir)) {
-    console.error(
-      `✖ link-graph: dist não encontrado em ${candidateDistDir}. Rode o build antes do gate.`,
-    );
+  const tenant = rawTenant ? TENANT_BY_NAME[rawTenant].tenant : "";
+  const rootDir = resolve(import.meta.dirname, "..");
+  let distDir;
+  try {
+    distDir = resolveCliDistDir(distArg, rootDir);
+  } catch (err) {
+    console.error(`✖ link-graph: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
   }
-  const realCwd = realpathSync(cwd);
-  const realCwdPrefix = realCwd.endsWith(sep) ? realCwd : `${realCwd}${sep}`;
-  const distDir = realpathSync(candidateDistDir);
-  if (!distDir.startsWith(realCwdPrefix)) {
-    console.error(`✖ link-graph: distDir resolve fora do diretório de trabalho (${realCwd}).`);
-    process.exit(1);
-  }
-  if (tenant && !TENANT_BY_NAME[tenant]) {
-    console.error(`✖ link-graph: tenant desconhecido "${tenant}".`);
-    process.exit(1);
-  }
-  const rootDir = join(import.meta.dirname, "..");
   const pagesDir = tenant
     ? join(rootDir, "src-tenants", tenant, "pages")
     : join(rootDir, "src", "pages");

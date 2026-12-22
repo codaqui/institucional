@@ -181,7 +181,7 @@ describe("link-graph CLI path containment", () => {
     });
 
     expect(res.status).not.toBe(0);
-    expect(res.stderr).toContain("fora do diretório de trabalho");
+    expect(res.stderr).toContain("fora do diretório permitido");
   });
 
   it("rejeita symlink que resolve fora do diretório de trabalho", () => {
@@ -197,6 +197,6 @@ describe("link-graph CLI path containment", () => {
     });
 
     expect(res.status).not.toBe(0);
-    expect(res.stderr).toContain("fora do diretório de trabalho");
+    expect(res.stderr).toContain("fora do diretório permitido");
   });
 });
