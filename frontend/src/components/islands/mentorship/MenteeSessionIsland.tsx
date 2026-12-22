@@ -126,6 +126,11 @@ function MenteeSession(props: MenteeSessionProps) {
         <Typography color="text.secondary">{formatMentorshipDate(session.scheduledAt, session.timeZone)} · {session.durationMin} min · {session.timeZone}</Typography>
         <Typography>Status: {MENTORSHIP_STATUS_LABEL[session.status]}</Typography>
         <Typography>Temas: {session.topicTags.join(", ")}</Typography>
+        {session.status === "confirmed" && !session.meetLink && (
+          <Alert severity="info" sx={{ mt: 2 }}>
+            Sessão confirmada. O link da videochamada ainda está pendente e será enviado por e-mail assim que o mentor informá-lo; você também poderá acompanhar por esta página.
+          </Alert>
+        )}
         {session.status === "confirmed" && (
           <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ mt: 2 }}>
             {session.meetLink && (
