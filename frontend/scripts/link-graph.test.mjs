@@ -1,8 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { buildLinkGraph } from "./link-graph.mjs";
+import { buildLinkGraph, normalizeInternalHref } from "./link-graph.mjs";
+
+const scriptPath = join(import.meta.dirname, "link-graph.mjs");
 
 const tempDirs = [];
 
@@ -153,5 +156,47 @@ describe("buildLinkGraph", () => {
     expect(result.broken).toEqual([
       { target: "/comunidades/tisocial/nao-existe", sources: ["/"] },
     ]);
+  });
+});
+
+describe("normalizeInternalHref", () => {
+  it("normaliza múltiplas barras finais, raiz, query/hash e protocol-relative", () => {
+    expect(normalizeInternalHref("/sobre///")).toBe("/sobre");
+    expect(normalizeInternalHref("/")).toBe("/");
+    expect(normalizeInternalHref("/?a=1#top")).toBe("/");
+    expect(normalizeInternalHref("///")).toBeNull();
+    expect(normalizeInternalHref("//example.com")).toBeNull();
+    expect(normalizeInternalHref("/sobre/?a=1#top")).toBe("/sobre");
+  });
+});
+
+describe("link-graph CLI path containment", () => {
+  it("rejeita distDir fora do diretório de trabalho", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "codaqui-link-graph-cwd-"));
+    tempDirs.push(cwd);
+
+    const res = spawnSync(process.execPath, [scriptPath, "../../etc"], {
+      cwd,
+      encoding: "utf8",
+    });
+
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain("fora do diretório de trabalho");
+  });
+
+  it("rejeita symlink que resolve fora do diretório de trabalho", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "codaqui-link-graph-cwd-"));
+    const outside = mkdtempSync(join(tmpdir(), "codaqui-link-graph-outside-"));
+    tempDirs.push(cwd, outside);
+    const linkPath = join(cwd, "dist-link");
+    symlinkSync(outside, linkPath);
+
+    const res = spawnSync(process.execPath, [scriptPath, "dist-link"], {
+      cwd,
+      encoding: "utf8",
+    });
+
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain("fora do diretório de trabalho");
   });
 });

@@ -1,8 +1,8 @@
 // Gate de links internos quebrados e páginas públicas órfãs.
 // Reutiliza `url-walk.mjs` para walk de arquivos, mapeamento arquivo→URL,
 // parse de `_redirects` e casamento de rotas dinâmicas Astro.
-import { existsSync, readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { TENANT_BY_NAME } from "../tenants.config.mjs";
@@ -21,7 +21,7 @@ const ANCHOR_TAG_RE = /<a\b[^>]+>/gi;
 const HREF_ATTR_RE = /\bhref=(?:"([^"]*)"|'([^']*)')/i;
 const ROBOTS_NOINDEX_RE_A = /<meta\b[^>]*\bname=["']robots["'][^>]*\bcontent=["'][^"']*\bnoindex\b/i;
 const ROBOTS_NOINDEX_RE_B = /<meta\b[^>]*\bcontent=["'][^"']*\bnoindex\b[^>]*\bname=["']robots["']/i;
-const DYNAMIC_SEGMENT_RE = /\[[^/]+\]/;
+const DYNAMIC_SEGMENT_RE = /\[[^/[\]]+\]/;
 const HANDLE_ROUTE_RE = /^\/@[^/]+$/;
 
 /**
@@ -50,7 +50,11 @@ export function normalizeInternalHref(href) {
   }
   const withoutQueryOrHash = href.split(/[?#]/)[0];
   if (!withoutQueryOrHash) return null;
-  return withoutQueryOrHash.replace(/\/+$/, "") || "/";
+  let end = withoutQueryOrHash.length;
+  while (end > 0 && withoutQueryOrHash[end - 1] === "/") {
+    end -= 1;
+  }
+  return end === 0 ? "/" : withoutQueryOrHash.slice(0, end);
 }
 
 function isPageOrFeedPath(normalized) {
@@ -104,20 +108,18 @@ function normalizeRedirectSet(urls) {
   return out;
 }
 
-/**
- * Constrói o grafo de links internos e reporta links quebrados e páginas órfãs.
- */
-export function buildLinkGraph({
-  distDir,
-  pagesDir,
-  orphanExceptions = ORPHAN_EXCEPTIONS,
-  brokenExceptions = BROKEN_EXCEPTIONS,
-}) {
-  const validPages = collectPageUrls(distDir);
-  const redirectsFile = join(distDir, "_redirects");
-  const redirects = existsSync(redirectsFile)
-    ? parseRedirects(readFileSync(redirectsFile, "utf8"))
-    : { rules: [], sources: new Set(), targets: new Set() };
+function loadRedirectRules(distDir) {
+  const safeDistDir = resolve(distDir);
+  const distPrefix = safeDistDir.endsWith(sep) ? safeDistDir : `${safeDistDir}${sep}`;
+  const redirectsFile = resolve(safeDistDir, "_redirects");
+  if (!redirectsFile.startsWith(distPrefix) || !existsSync(redirectsFile)) {
+    return {
+      exactRedirectSources: new Set(),
+      splatRedirectRules: [],
+      redirectTargets: new Set(),
+    };
+  }
+  const redirects = parseRedirects(readFileSync(redirectsFile, "utf8"));
   const exactRedirectSources = new Set();
   const splatRedirectRules = [];
   for (const rule of redirects.rules) {
@@ -131,7 +133,55 @@ export function buildLinkGraph({
       if (normalized) exactRedirectSources.add(normalized);
     }
   }
-  const redirectTargets = normalizeRedirectSet(redirects.targets);
+  return {
+    exactRedirectSources,
+    splatRedirectRules,
+    redirectTargets: normalizeRedirectSet(redirects.targets),
+  };
+}
+
+function matchesSplatRedirect(target, splatRedirectRules, isDirectValidTarget) {
+  for (const rule of splatRedirectRules) {
+    if (!target.startsWith(rule.prefix)) continue;
+    const splat = target.slice(rule.prefix.length);
+    const resolved = rule.to.replaceAll(":splat", splat);
+    if (/^https?:\/\//i.test(resolved)) return true;
+    const normalized = normalizeInternalHref(resolved);
+    if (normalized && isDirectValidTarget(normalized)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function recordPageLinks(html, sourceUrl, isValidTarget, { brokenMap, inboundMap }) {
+  let checked = 0;
+  for (const rawHref of extractPageHrefs(html)) {
+    const target = normalizeInternalHref(rawHref);
+    if (!target || !isPageOrFeedPath(target)) continue;
+    checked += 1;
+    if (!isValidTarget(target)) {
+      addSource(brokenMap, target, sourceUrl);
+    }
+    if (target !== sourceUrl) {
+      addSource(inboundMap, target, sourceUrl);
+    }
+  }
+  return checked;
+}
+
+/**
+ * Constrói o grafo de links internos e reporta links quebrados e páginas órfãs.
+ */
+export function buildLinkGraph({
+  distDir,
+  pagesDir,
+  orphanExceptions = ORPHAN_EXCEPTIONS,
+  brokenExceptions = BROKEN_EXCEPTIONS,
+}) {
+  const validPages = collectPageUrls(distDir);
+  const { exactRedirectSources, splatRedirectRules, redirectTargets } =
+    loadRedirectRules(distDir);
 
   const { staticRouteUrls, scopedDynamicRouteFiles, hasRootHandleRoute } =
     partitionRoutes(pagesDir);
@@ -140,36 +190,18 @@ export function buildLinkGraph({
     (hasRootHandleRoute && HANDLE_ROUTE_RE.test(target)) ||
     matchesDynamicRoute(target, scopedDynamicRouteFiles, pagesDir);
 
-  const isDynamicUrl = (url) => {
-    if (staticRouteUrls.has(url)) return false;
-    return matchesValidDynamicTarget(url);
-  };
+  const isDynamicUrl = (url) =>
+    !staticRouteUrls.has(url) && matchesValidDynamicTarget(url);
 
-  const matchesSplatRedirect = (target) => {
-    for (const rule of splatRedirectRules) {
-      if (!target.startsWith(rule.prefix)) continue;
-      const splat = target.slice(rule.prefix.length);
-      const resolved = rule.to.replaceAll(":splat", splat);
-      if (/^https?:\/\//i.test(resolved)) return true;
-      const normalized = normalizeInternalHref(resolved);
-      if (
-        normalized &&
-        (validPages.has(normalized) ||
-          exactRedirectSources.has(normalized) ||
-          matchesValidDynamicTarget(normalized))
-      ) {
-        return true;
-      }
-    }
-    return false;
-  };
-
-  const isValidTarget = (target) =>
+  const isDirectValidTarget = (target) =>
     validPages.has(target) ||
     exactRedirectSources.has(target) ||
+    matchesValidDynamicTarget(target);
+
+  const isValidTarget = (target) =>
+    isDirectValidTarget(target) ||
     redirectTargets.has(target) ||
-    matchesValidDynamicTarget(target) ||
-    matchesSplatRedirect(target) ||
+    matchesSplatRedirect(target, splatRedirectRules, isDirectValidTarget) ||
     brokenExceptions.some((entry) => entry.pattern.test(target));
 
   const htmlFiles = walkFiles(distDir, PAGE_PATTERN);
@@ -186,17 +218,10 @@ export function buildLinkGraph({
     if (hasNoindexMeta(html)) {
       noindexUrls.add(sourceUrl);
     }
-    for (const rawHref of extractPageHrefs(html)) {
-      const target = normalizeInternalHref(rawHref);
-      if (!target || !isPageOrFeedPath(target)) continue;
-      checkedLinks += 1;
-      if (!isValidTarget(target)) {
-        addSource(brokenMap, target, sourceUrl);
-      }
-      if (target !== sourceUrl) {
-        addSource(inboundMap, target, sourceUrl);
-      }
-    }
+    checkedLinks += recordPageLinks(html, sourceUrl, isValidTarget, {
+      brokenMap,
+      inboundMap,
+    });
   }
 
   const broken = [...brokenMap.entries()]
@@ -207,13 +232,15 @@ export function buildLinkGraph({
     .sort((a, b) => a.target.localeCompare(b.target));
 
   const orphans = htmlPageUrls
-    .filter((url) => {
-      if (url === "/" || url === "/404") return false;
-      if (noindexUrls.has(url)) return false;
-      if (isDynamicUrl(url)) return false;
-      if (orphanExceptions.some((entry) => entry.pattern.test(url))) return false;
-      return !inboundMap.has(url);
-    })
+    .filter(
+      (url) =>
+        url !== "/" &&
+        url !== "/404" &&
+        !noindexUrls.has(url) &&
+        !isDynamicUrl(url) &&
+        !orphanExceptions.some((entry) => entry.pattern.test(url)) &&
+        !inboundMap.has(url),
+    )
     .sort((a, b) => a.localeCompare(b));
 
   return {
@@ -235,11 +262,24 @@ if (invokedDirectly) {
     console.error("Uso: node scripts/link-graph.mjs <distDir> [tenant]");
     process.exit(1);
   }
-  const distDir = resolve(process.cwd(), distArg);
-  if (!existsSync(distDir)) {
+  const cwd = resolve(process.cwd());
+  const cwdPrefix = cwd.endsWith(sep) ? cwd : `${cwd}${sep}`;
+  const candidateDistDir = resolve(cwd, distArg);
+  if (!candidateDistDir.startsWith(cwdPrefix)) {
+    console.error(`✖ link-graph: distDir fora do diretório de trabalho (${cwd}).`);
+    process.exit(1);
+  }
+  if (!existsSync(candidateDistDir)) {
     console.error(
-      `✖ link-graph: dist não encontrado em ${distDir}. Rode o build antes do gate.`,
+      `✖ link-graph: dist não encontrado em ${candidateDistDir}. Rode o build antes do gate.`,
     );
+    process.exit(1);
+  }
+  const realCwd = realpathSync(cwd);
+  const realCwdPrefix = realCwd.endsWith(sep) ? realCwd : `${realCwd}${sep}`;
+  const distDir = realpathSync(candidateDistDir);
+  if (!distDir.startsWith(realCwdPrefix)) {
+    console.error(`✖ link-graph: distDir resolve fora do diretório de trabalho (${realCwd}).`);
     process.exit(1);
   }
   if (tenant && !TENANT_BY_NAME[tenant]) {
@@ -262,9 +302,9 @@ if (invokedDirectly) {
       `✖ link-graph (${label}): ${pages} páginas, ${checkedLinks} links internos verificados, ${broken.length} quebrados, ${orphans.length} órfãs`,
     );
     for (const item of broken) {
-      console.error(
-        `  [quebrado] ${item.target} ← ${item.sources.slice(0, 5).join(", ")}${item.sources.length > 5 ? ` (+${item.sources.length - 5})` : ""}`,
-      );
+      const sample = item.sources.slice(0, 5).join(", ");
+      const overflow = item.sources.length > 5 ? ` (+${item.sources.length - 5})` : "";
+      console.error(`  [quebrado] ${item.target} ← ${sample}${overflow}`);
     }
     for (const url of orphans) {
       console.error(`  [órfã] ${url}`);
