@@ -1,9 +1,10 @@
 <!-- AGENT-INDEX
 purpose: Changelog consolidado do produto Codaqui desde o marco 1.0.0, com releases, PRs, migrations e pendências operacionais verificáveis.
 audience: Mantenedores, presidência, AI agents e operadores de release.
-status: Atualizado até 1.17.9 em preparação na develop; 1.17.8 integrada em main.
+status: Atualizado até 1.18.0 em preparação na develop; 1.17.9 integrada em main.
 sections:
   - Política de versão
+  - 1.18.0
   - 1.17.9
   - 1.17.8
   - 1.17.7
@@ -60,9 +61,34 @@ As mudanças são ordenadas da mais recente para a mais antiga. Até 1.2.0, as t
 - Toda release exige entrada neste changelog; features usam bump minor e correções usam bump patch.
 - As tags e releases históricas não são reescritas para remover o sufixo `-backend`.
 
+## [1.18.0] — 2026-12-22
+
+**Estado:** implementada em `develop`; PR para `main` em preparação. **Migration:** nenhuma nesta entrega. Conclui o follow-up de links, descoberta de páginas públicas e robustez (#678).
+
+### Descoberta de páginas públicas
+
+- **Rodapé do portal (`FOOTER_NAVIGATION` — grupo “Conteúdo e contato”):** passa a ligar `Design System` (`/design-system`, decisão de produto Caminho A: manter público com entrada institucional), `Termos de compra` (`/termos-de-compra`) e `Pais e responsáveis` (`/sobre/pais-responsaveis`).
+- **Blog do portal (`/blog` e `/blog/page/[page]`):** exibe nav visível em todos os viewports (`aria-label="Índices do blog"`) para `Autores` (`/blog/authors`) e `Etiquetas` (`/blog/category`).
+- **Blog da T.I. Social:** `CommunityBlogListPage` ganha prop opcional `indexLinks`, ligada nas listagens do portal (`/comunidades/tisocial/blog`) e do tenant (`/blog`) apontando para `Arquivo`, `Autores` e `Etiquetas`.
+- **Correção na home do DevParaná no portal (`devparana/HomePage.astro`):** `tenantExploreCardHref` passa a rodar apenas em builds tenant, preservando `/comunidades/devparana/*` nos cards do portal (corrigindo 4 links quebrados e o card de transparência).
+
+### Gates e robustez
+
+- **Gate `link-graph` (`frontend/scripts/link-graph.mjs` + `link-graph-exceptions.mjs`):** ligado ao `make astro-verify`, `make astro-verify-tenants`, `pr-check.yml` e `deploy-astro.yml`, validando links internos, precedência de rotas estáticas, `[...handle].astro` restrito a `/@handle`, regras splat em `_redirects` com checagem do destino final e páginas órfãs (exceções documentadas para `/membros/perfil` e `/clube`).
+- **Verificador externo (`frontend/scripts/external-links.mjs`):** auditoria sob demanda com concorrência por host (máx. 2) e decode de `&amp;`. Nos 4 builds, os 3 destinos corrigidos na `1.14.0` não reapareceram; corrigido `https://www.codaqui.dev/conduta/` (404) → `/sobre/conduta` em `blog/2022-10-14-hello-world.md` (8 ocorrências); inconclusivos (LinkedIn 999/429, WAF 403, exemplos e 4 DNS/timeout persistentes) classificados sem remoção automática.
+- **Debounce determinístico:** teste `ProjectMentorFields > debounces member search by 300 ms` reescrito com fake timers ponta a ponta (`20/20` no loop de estresse) sem alterar o componente.
+- **`/universitario`:** monitorado em produção (`20/20 HTTP 200`, 68 ms–409 ms); nenhuma alteração de código necessária.
+
+### Verificação e rollout
+
+- `npm run test:scripts`: `121/121` aprovados.
+- Backend: `npm run build` e `2.153` testes aprovados em 164 suítes (`11 skipped`, `37 skipped tests`).
+- Frontend: `make astro-verify` aprovado (`astro check` 758 arquivos com `0` erros / `0` avisos, `1.932` testes aprovados em 201 arquivos + `1 skipped`, `tsc` da Pages Function, smoke, `diff-urls` `646/646` 100%, `link-graph (codaqui)` 683 páginas / 34.716 links / 0 quebrados / 0 órfãs) e `make astro-verify-tenants` aprovado nos 4 builds (`codaqui`, `tisocial`, `elasnocodigo`, `devparana`) com `link-graph` 0/0 em todos.
+- Nenhuma migration ou dependência de ordem especial de rollout (mudança puramente de frontend/conteúdo/CI).
+
 ## [1.17.9] — 2026-12-22
 
-**Estado:** implementada em `develop`; PR para `main` em preparação. **Migration:** 063 (`university_activity_links`). Patch antecipado a critério do mantenedor, mantendo as versões minor `1.18.0`–`1.22.0` reservadas nas issues abertas (#678–#682), cobrindo o vínculo de atividades das comunidades ao Codaqui Universitário (#691).
+**Estado:** integrada em `main` pela PR #719. **Migration:** 063 (`university_activity_links`). Patch antecipado a critério do mantenedor, mantendo as versões minor `1.18.0`–`1.22.0` reservadas nas issues abertas (#678–#682), cobrindo o vínculo de atividades das comunidades ao Codaqui Universitário (#691).
 
 ### Vínculo de atividades das comunidades ao Codaqui Universitário (#691)
 

@@ -92,4 +92,13 @@ describe("journey navigation", () => {
       institutionalLinks?.filter((link) => link.href === "/sobre/titulos"),
     ).toEqual([{ label: "Títulos e reconhecimentos", href: "/sobre/titulos" }]);
   });
+
+  it("links legal, guardianship, and design system pages from the footer", () => {
+    const links = FOOTER_NAVIGATION.find(
+      (group) => group.title === "Conteúdo e contato",
+    )?.links;
+    expect(links).toContainEqual({ label: "Design System", href: "/design-system" });
+    expect(links).toContainEqual({ label: "Termos de compra", href: "/termos-de-compra" });
+    expect(links).toContainEqual({ label: "Pais e responsáveis", href: "/sobre/pais-responsaveis" });
+  });
 });

@@ -220,6 +220,12 @@ jobs:
           npm ci --ignore-scripts
           npm run build
 
+      - name: Link graph gate (${{ matrix.project }})
+        working-directory: frontend
+        env:
+          TENANT: ${{ matrix.tenant }}
+        run: node scripts/link-graph.mjs dist
+
   astro-codaqui:
     name: Astro codaqui (build + check + test)
     runs-on: ubuntu-latest
@@ -249,6 +255,12 @@ jobs:
           TENANT: ""
           SITE_URL: "https://codaqui.dev"
         run: npm run build
+
+      - name: Link graph gate (codaqui)
+        working-directory: frontend
+        env:
+          TENANT: ""
+        run: node scripts/link-graph.mjs dist
 
       - name: Astro check (codaqui)
         working-directory: frontend

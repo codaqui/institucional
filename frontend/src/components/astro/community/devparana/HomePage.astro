@@ -49,7 +49,9 @@ const portal = tenantBuild ? resolveCodaquiUrl("https://codaqui.dev", "") : "";
 // aponta rotas do portal (card Eventos) para a origem absoluta da Codaqui.
 const exploreCards = devparanaFeatureCards(config).map((card) => ({
   ...card,
-  to: tenantExploreCardHref(card.to, config.basePath, portal),
+  to: tenantBuild
+    ? tenantExploreCardHref(card.to, config.basePath, portal)
+    : card.to,
 }));
 
 // Próximos eventos: build time (snapshot do monorepo), mesmo filtro do

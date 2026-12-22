@@ -88,6 +88,11 @@ jobs:
         working-directory: frontend
         run: node scripts/tenant-urls.mjs dist ${{ matrix.tenant }}
 
+      - name: Gate de links internos e órfãs do tenant
+        if: ${{ env.HAS_CLOUDFLARE_TOKEN == 'true' && matrix.tenant != '' && (github.event.inputs.tenant == '' || github.event.inputs.tenant == matrix.tenant) }}
+        working-directory: frontend
+        run: node scripts/link-graph.mjs dist ${{ matrix.tenant }}
+
       # O deploy roda com cwd=frontend de propósito: o wrangler só inclui a
       # Pages Function (frontend/functions/) no upload quando o diretório
       # `functions/` é relativo ao cwd — rodando da raiz o proxy de API

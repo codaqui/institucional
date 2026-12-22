@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { CommunitySiteConfig } from "../../../comunidades/shared/types";
 import type { EventSummary } from "./events";
@@ -350,5 +352,15 @@ describe("RFCs", () => {
     expect(list[1].to).toBe(
       "/comunidades/devparana/docs/rfcs/devparana-na-estrada-2026",
     );
+  });
+
+  it("HomePage do DevParaná preserva basePath nos cards no portal", () => {
+    const source = readFileSync(
+      fileURLToPath(
+        new URL("../components/astro/community/devparana/HomePage.astro", import.meta.url),
+      ),
+      "utf8",
+    );
+    expect(source).toMatch(/tenantBuild\s*\?\s*tenantExploreCardHref\(card\.to,\s*config\.basePath,\s*portal\)\s*:\s*card\.to/);
   });
 });
