@@ -73,7 +73,8 @@ As mudanças são ordenadas da mais recente para a mais antiga. Até 1.2.0, as t
 ### Verificação e rollout
 
 - Backend: `npm run build` e `2.121` testes aprovados em 163 suítes (`11 skipped`). Frontend: `make astro-verify` aprovado (`astro check` sem erros/avisos, `1.893` testes aprovados em 197 arquivos + 1 skipped, `tsc` da Pages Function, smoke e `diff-urls` 100%).
-- **Pendências explícitas antes de declarar entrega real:** o cenário E2E PostgreSQL (`backend/test/mentorship.e2e-spec.ts`) foi adicionado, mas não foi executado localmente por ausência de instância PostgreSQL ativa; permanecem pendentes a conferência de overrides `mentorship-*` em `email_templates`, a homologação SMTP/UI controlada e a validação dos logs em `/admin/emails`.
+- **E2E PostgreSQL (Podman local):** `mentorship.e2e-spec.ts` (3/3) e `mentorship-account.e2e-spec.ts` (1/1) aprovados no banco descartável `mentorship_calendar_test` (clonado de `codaqui_db` com migrations 055–061 aplicadas; `Migration062` não se aplicou ao snapshot dev antigo), cobrindo aceite sem link, ICS sem/com `LOCATION:` e mesmo `UID`, `PATCH` idempotente, conclusão, snapshot sem PII e reversão/reaplicação `Migration060`/`Migration044`. O banco descartável foi removido e o container parado ao final.
+- **Pendências explícitas antes de declarar entrega real:** conferência de overrides `mentorship-*` em `email_templates`, homologação SMTP/UI controlada e validação dos logs em `/admin/emails`.
 - Publicar o backend antes do frontend; não há migration nesta entrega.
 
 ## [1.17.7] — 2026-12-17

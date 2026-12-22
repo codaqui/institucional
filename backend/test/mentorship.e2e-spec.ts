@@ -7,6 +7,7 @@ import { bootstrapE2eActors, closeE2eApplication } from './e2e-app.helper';
 import type { JwtPayload } from '../src/auth/jwt.strategy';
 import { SmtpEmailProvider, type EmailMessage } from '../src/notifications/email.provider';
 import { Migration044Mentorship1794600000000 } from '../src/migrations/1794600000000-Migration044_Mentorship';
+import { Migration060MentorAvailabilityExceptions1796400000000 } from '../src/migrations/1796400000000-Migration060_MentorAvailabilityExceptions';
 
 const testDatabase = process.env.DB_NAME ?? '';
 if (!testDatabase.endsWith('_test')) {
@@ -263,11 +264,14 @@ describe('Fase 5 — jornada de mentoria com PostgreSQL real', () => {
     await dataSource.query('CREATE TABLE e2e_backup_mentor_availability AS SELECT * FROM mentor_availability WHERE "mentorId" = $1', [mentor[0].id]);
     await dataSource.query('CREATE TABLE e2e_backup_mentorship_sessions AS SELECT * FROM mentorship_sessions WHERE id = $1', [sessionId]);
     const queryRunner = dataSource.createQueryRunner();
+    const exceptionsMigration = new Migration060MentorAvailabilityExceptions1796400000000();
     const migration = new Migration044Mentorship1794600000000();
+    await exceptionsMigration.down(queryRunner);
     await migration.down(queryRunner);
     const designations = await dataSource.query('SELECT id FROM member_designations WHERE "memberId" = $1 AND "targetKey" = $2', [actors.candidate.sub, 'mentoria']);
     expect(designations).toHaveLength(1);
     await migration.up(queryRunner);
+    await exceptionsMigration.up(queryRunner);
     await queryRunner.release();
 
     await dataSource.query('INSERT INTO mentor_profiles SELECT * FROM e2e_backup_mentor_profiles');
