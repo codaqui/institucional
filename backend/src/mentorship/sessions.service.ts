@@ -10,6 +10,8 @@ import {
   EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_MENTOR,
   EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_PENDING_LINK,
   EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_PENDING_LINK_MENTOR,
+  EMAIL_TEMPLATE_MENTORSHIP_MEET_LINK_UPDATED,
+  EMAIL_TEMPLATE_MENTORSHIP_MEET_LINK_UPDATED_MENTOR,
 } from '../notifications/default-templates';
 import { Member, MemberRole } from '../members/entities/member.entity';
 import { buildMentorshipCalendar } from './calendar';
@@ -137,6 +139,52 @@ export class SessionsService {
       await this.notifyConfirmed(saved, profile);
     } catch (error) {
       Logger.warn(`Sessão ${saved.id} confirmada, mas a notificação falhou: ${String(error)}`, SessionsService.name);
+    }
+    return saved;
+  }
+
+  async updateMeetLink(id: string, meetLink: string, actor: JwtPayload) {
+    const normalizedLink = normalizeMentorshipMeetLink(meetLink);
+    const { saved, profile, changed } = await this.sessionRepo.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(MentorshipSession);
+      const session = await repo.findOne({
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!session) throw new NotFoundException('Sessão não encontrada.');
+      const mentorProfile = await this.assertMentor(session, actor);
+      if (session.status !== MentorshipSessionStatus.CONFIRMED) {
+        throw new ConflictException('Somente sessões confirmadas podem ter o link atualizado.');
+      }
+      let existingNormalized: string | null = null;
+      if (session.meetLink) {
+        try {
+          existingNormalized = normalizeMentorshipMeetLink(session.meetLink);
+        } catch {
+          existingNormalized = session.meetLink.trim();
+        }
+      }
+      if (existingNormalized === normalizedLink) {
+        return { saved: session, profile: mentorProfile, changed: false };
+      }
+      session.meetLink = normalizedLink;
+      const persisted = await repo.save(session);
+      return { saved: persisted, profile: mentorProfile, changed: true };
+    });
+    if (changed) {
+      try {
+        await this.notifySessionParticipants(
+          saved,
+          profile,
+          {
+            mentee: EMAIL_TEMPLATE_MENTORSHIP_MEET_LINK_UPDATED,
+            mentor: EMAIL_TEMPLATE_MENTORSHIP_MEET_LINK_UPDATED_MENTOR,
+          },
+          'atualizada com link',
+        );
+      } catch (error) {
+        Logger.warn(`Sessão ${saved.id} atualizada com link, mas a notificação falhou: ${String(error)}`, SessionsService.name);
+      }
     }
     return saved;
   }

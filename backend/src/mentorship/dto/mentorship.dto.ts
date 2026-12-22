@@ -127,6 +127,12 @@ export class ConfirmSessionDto {
   meetLink?: string;
 }
 
+export class UpdateSessionMeetLinkDto {
+  @IsString()
+  @MaxLength(2000)
+  meetLink: string;
+}
+
 export class CancelSessionDto {
   @IsString()
   @MinLength(3)

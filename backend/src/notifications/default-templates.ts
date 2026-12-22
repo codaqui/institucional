@@ -24,6 +24,10 @@ export const EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_PENDING_LINK =
   'mentorship-confirmed-pending-link';
 export const EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_PENDING_LINK_MENTOR =
   'mentorship-confirmed-pending-link-mentor';
+export const EMAIL_TEMPLATE_MENTORSHIP_MEET_LINK_UPDATED =
+  'mentorship-meet-link-updated';
+export const EMAIL_TEMPLATE_MENTORSHIP_MEET_LINK_UPDATED_MENTOR =
+  'mentorship-meet-link-updated-mentor';
 export const EMAIL_TEMPLATE_MENTORSHIP_CANCELLED_MENTOR =
   'mentorship-cancelled-mentor';
 export const EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED =
@@ -292,6 +296,53 @@ export const DEFAULT_TEMPLATES: Record<string, DefaultTemplateDefinition> = {
       'A sessão de mentoria com {{menteeName}} está confirmada para {{eventStartAt}} ({{eventTimeZone}}).',
       '',
       'O link da videochamada ainda está pendente. Quando estiver pronto, informe-o no seu painel de mentoria para notificar os participantes.',
+      '',
+      '[Acompanhe a sessão]({{sessionUrl}})',
+      '',
+      '[Adicionar ao Google Calendar]({{calendarUrl}})',
+    ),
+  },
+  [EMAIL_TEMPLATE_MENTORSHIP_MEET_LINK_UPDATED]: {
+    subject: 'Link da videochamada atualizado — Mentoria Codaqui',
+    variables: [
+      'attendeeName',
+      'eventStartAt',
+      'eventTimeZone',
+      'meetLink',
+      'sessionUrl',
+      'calendarUrl',
+    ],
+    sample: sampleContext,
+    bodyMarkdown: mentorshipBody(
+      'O link da videochamada da sua mentoria de {{eventStartAt}} ({{eventTimeZone}}) foi atualizado.',
+      '',
+      'Acesse: {{meetLink}}',
+      '',
+      'Anexamos o convite `.ics` atualizado com o mesmo identificador do evento. Se você já importou o convite anterior no seu calendário, confira se o evento foi atualizado.',
+      '',
+      '[Acompanhe sua sessão]({{sessionUrl}})',
+      '',
+      '[Adicionar ao Google Calendar]({{calendarUrl}})',
+    ),
+  },
+  [EMAIL_TEMPLATE_MENTORSHIP_MEET_LINK_UPDATED_MENTOR]: {
+    subject: 'Link da videochamada atualizado — {{eventStartAt}}',
+    variables: [
+      'attendeeName',
+      'menteeName',
+      'eventStartAt',
+      'eventTimeZone',
+      'meetLink',
+      'sessionUrl',
+      'calendarUrl',
+    ],
+    sample: sampleContext,
+    bodyMarkdown: mentorshipBody(
+      'O link da videochamada da sessão com {{menteeName}} em {{eventStartAt}} ({{eventTimeZone}}) foi atualizado.',
+      '',
+      'Acesse: {{meetLink}}',
+      '',
+      'Anexamos o convite `.ics` atualizado com o mesmo identificador do evento. Se você já importou o convite anterior no seu calendário, confira se o evento foi atualizado.',
       '',
       '[Acompanhe a sessão]({{sessionUrl}})',
       '',

@@ -18,6 +18,8 @@ describe('default-templates', () => {
       'mentorship-confirmed-mentor',
       'mentorship-confirmed-pending-link',
       'mentorship-confirmed-pending-link-mentor',
+      'mentorship-meet-link-updated',
+      'mentorship-meet-link-updated-mentor',
       'mentorship-reminder-d1',
       'mentorship-cancelled',
       'mentorship-cancelled-mentor',
@@ -72,6 +74,20 @@ describe('default-templates', () => {
         expect.arrayContaining(['sessionUrl', 'calendarUrl']),
       );
     }
+  });
+
+  it('documenta os templates de atualização do link da videochamada', () => {
+    for (const id of [
+      'mentorship-meet-link-updated',
+      'mentorship-meet-link-updated-mentor',
+    ]) {
+      const def = DEFAULT_TEMPLATES[id];
+      expect(def.variables).toEqual(
+        expect.arrayContaining(['meetLink', 'sessionUrl', 'calendarUrl']),
+      );
+      expect(def.bodyMarkdown).toContain('Acesse: {{meetLink}}');
+    }
+    expect(DEFAULT_TEMPLATES['mentorship-meet-link-updated-mentor'].variables).toContain('menteeName');
   });
 
   it('documenta o template de cancelamento dirigido ao mentor', () => {
