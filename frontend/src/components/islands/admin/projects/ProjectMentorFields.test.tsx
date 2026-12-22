@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithMui } from "../../../../test/render-mui";
 import { jsonResponse } from "../../../../test/http-mock";
@@ -41,16 +41,19 @@ describe("ProjectMentorFields", () => {
   });
 
   it("debounces member search by 300 ms", async () => {
+    vi.useFakeTimers();
     renderWithMui(
       <ProjectMentorFields mentor={null} coMentors={[]} onChange={vi.fn()} />,
     );
-    await waitFor(() => expect(mocks.authFetch).toHaveBeenCalledWith("/mentorship/member-options?search="));
-    vi.useFakeTimers();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(mocks.authFetch).toHaveBeenCalledWith("/mentorship/member-options?search=");
     mocks.authFetch.mockClear();
 
     const input = screen.getByLabelText("Mentor principal");
     fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: "ana" } });
+    fireEvent.change(input, {
+      target: { value: "ana" },
+    });
     expect(mocks.authFetch).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(299);
     expect(mocks.authFetch).not.toHaveBeenCalled();
