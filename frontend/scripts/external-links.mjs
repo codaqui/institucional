@@ -20,7 +20,7 @@ export function extractExternalLinks(html) {
   const seen = new Set();
   for (const match of html.matchAll(ANCHOR_TAG_RE)) {
     const attr = HREF_ATTR_RE.exec(match[0]);
-    const raw = (attr?.[1] ?? attr?.[2] ?? "").trim();
+    const raw = (attr?.[1] ?? attr?.[2] ?? "").trim().replaceAll("&amp;", "&");
     if (!/^https?:\/\//i.test(raw)) continue;
     const withoutHash = raw.split("#")[0];
     try {

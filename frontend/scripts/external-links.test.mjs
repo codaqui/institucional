@@ -10,12 +10,16 @@ describe("external-links", () => {
     const html = `
       <a href="https://a.com/x#y">1</a>
       <a href="https://a.com/x">2</a>
+      <a href="https://a.com/search?a=1&amp;b=2">3</a>
       <a href="mailto:a@b.com">mail</a>
       <a href="tel:+5511999999999">tel</a>
       <a href="/interno">int</a>
       <a href="#ancora">hash</a>
     `;
-    expect(extractExternalLinks(html)).toEqual(["https://a.com/x"]);
+    expect(extractExternalLinks(html)).toEqual([
+      "https://a.com/x",
+      "https://a.com/search?a=1&b=2",
+    ]);
   });
 
   it.each([
