@@ -298,7 +298,9 @@ export async function syncUniversities({
   const externalEventByKey = await loadExternalEventsMap(eventsFile, warnImpl);
   const publicEvents = payload.events.filter((event) => !HIDDEN_EVENT_STATUSES.has(event.status));
   const activities = buildActivities(payload, externalEventByKey, warnImpl);
-  const activityLinks = payload.activityLinks ?? [];
+  const activityLinks = (payload.activityLinks ?? []).filter(
+    (link) => !(link.event && HIDDEN_EVENT_STATUSES.has(link.event.status)),
+  );
 
   const comparableNext = {
     cities: payload.cities,

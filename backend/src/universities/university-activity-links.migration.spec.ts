@@ -33,6 +33,8 @@ describe('Migration063_UniversityActivityLinks', () => {
     expect(sql).toContain('ON CONFLICT ("institutionId", "sourceKey", "eventId", "relationType") DO NOTHING');
     expect(sql).toContain("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
     expect(sql).toContain('EXISTS (SELECT 1 FROM "members" m WHERE m."id" = e."createdByMemberId"::uuid)');
+    expect(sql).toMatch(/THEN\s+CASE\s+WHEN\s+EXISTS\s*\(SELECT 1 FROM "members" m WHERE m\."id" = e\."createdByMemberId"::uuid\)/);
+    expect(sql).not.toMatch(/~.*AND\s+EXISTS/s);
   });
 
   it('drops only university_activity_links on down without touching managed_events, entities, or communities', async () => {

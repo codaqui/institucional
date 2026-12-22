@@ -599,7 +599,7 @@ export class UniversitiesService {
       ...new Set(
         links
           .filter((link) => link.sourceKey === 'internal:codaqui' && UUID_REGEX.test(link.eventId))
-          .map((link) => link.eventId),
+          .map((link) => link.eventId.toLowerCase()),
       ),
     ];
 
@@ -611,12 +611,14 @@ export class UniversitiesService {
 
     const institutionById = new Map(institutions.map((item) => [item.id, item]));
     const communityById = new Map(communities.map((item) => [item.id, item]));
-    const eventById = new Map(internalEvents.map((item) => [item.id, item]));
+    const eventById = new Map(internalEvents.map((item) => [item.id.toLowerCase(), item]));
 
     const data = links.map((link) => {
       const institution = institutionById.get(link.institutionId);
       const community = link.communityId ? communityById.get(link.communityId) : undefined;
-      const internalEvent = link.sourceKey === 'internal:codaqui' ? eventById.get(link.eventId) : undefined;
+      const internalEvent = link.sourceKey === 'internal:codaqui'
+        ? eventById.get(link.eventId.toLowerCase())
+        : undefined;
       return {
         ...link,
         institution: institution
@@ -660,7 +662,8 @@ export class UniversitiesService {
       throw new NotFoundException('Comunidade ativa não encontrada.');
     }
 
-    const eventId = dto.eventId.trim();
+    const rawEventId = dto.eventId.trim();
+    const eventId = dto.sourceKey === 'internal:codaqui' ? rawEventId.toLowerCase() : rawEventId;
     if (dto.sourceKey === 'internal:codaqui') {
       if (!UUID_REGEX.test(eventId)) {
         throw new BadRequestException('eventId deve ser um UUID válido para eventos internos.');

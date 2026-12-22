@@ -75,7 +75,7 @@ describe("UniversityActivitiesIsland", () => {
     expect(internal.getByText(/UEM — Maringá\/PR/)).toBeInTheDocument();
     expect(internal.getByText(/Bloco C56 — UEM/)).toBeInTheDocument();
     expect(internal.getByText(/10\/11\/2026/)).toBeInTheDocument();
-    expect(internal.getByRole("link", { name: /Ver evento/i })).toHaveAttribute(
+    expect(internal.getByRole("link", { name: "Ver evento: Encontro de Python na UEM" })).toHaveAttribute(
       "href",
       "/eventos/encontro-python-uem",
     );
@@ -87,7 +87,7 @@ describe("UniversityActivitiesIsland", () => {
     expect(external.getByText("Meetup · devparana")).toBeInTheDocument();
     expect(external.getByText(/UEPG — Ponta Grossa\/PR/)).toBeInTheDocument();
     expect(external.getByText(/Auditório Central — UEPG/)).toBeInTheDocument();
-    expect(external.getByRole("link", { name: /Ver evento/i })).toHaveAttribute(
+    expect(external.getByRole("link", { name: "Ver evento: Meetup Estadual de Tecnologia" })).toHaveAttribute(
       "href",
       "/eventos/meetup/devparana/226163759",
     );

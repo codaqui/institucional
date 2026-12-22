@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { renderWithMui } from "../../../../test/render-mui";
 import { jsonResponse } from "../../../../test/http-mock";
 import type { MyDesignation } from "../../../../lib/use-designations";
+import ActivityLinkDialog from "./ActivityLinkDialog";
 import UniversitiesAdminApp from "./UniversitiesAdminApp";
 
 const mocks = vi.hoisted(() => ({
@@ -67,7 +68,7 @@ const communityOption = {
   id: "11111111-1111-4111-8111-111111111111",
   slug: "devparana",
   name: "Dev Paraná",
-  level: "partner",
+  level: "parceira",
 };
 const internalEventOption = {
   id: "22222222-2222-4222-8222-222222222222",
@@ -445,7 +446,7 @@ describe("UniversitiesAdminApp", () => {
     await user.click(await screen.findByRole("option", { name: "IES Exemplo — Maringá/PR" }));
 
     await user.click(within(dialog).getByRole("combobox", { name: "Comunidade realizadora" }));
-    await user.click(await screen.findByRole("option", { name: "Dev Paraná" }));
+    await user.click(await screen.findByRole("option", { name: "Dev Paraná (Parceira)" }));
 
     await user.type(within(dialog).getByLabelText("Buscar evento"), "MeetUP");
     await user.click(within(dialog).getByRole("combobox", { name: "Atividade" }));
@@ -500,7 +501,7 @@ describe("UniversitiesAdminApp", () => {
 
     const dialog = await screen.findByRole("dialog", { name: "Vincular atividade" });
     await user.click(within(dialog).getByRole("combobox", { name: "Comunidade realizadora" }));
-    await user.click(await screen.findByRole("option", { name: "Dev Paraná" }));
+    await user.click(await screen.findByRole("option", { name: "Dev Paraná (Parceira)" }));
 
     await user.click(within(dialog).getByRole("checkbox", { name: /Informar sourceKey e eventId manualmente/i }));
     await user.type(within(dialog).getByLabelText("Fonte (sourceKey)"), "sympla:elasnocodigo");
@@ -515,7 +516,7 @@ describe("UniversitiesAdminApp", () => {
     );
     expect(within(dialog).getByLabelText("Fonte (sourceKey)")).toHaveValue("sympla:elasnocodigo");
     expect(within(dialog).getByLabelText("ID do evento (eventId)")).toHaveValue("999888");
-    expect(within(dialog).getByRole("combobox", { name: "Comunidade realizadora" })).toHaveTextContent("Dev Paraná");
+    expect(within(dialog).getByRole("combobox", { name: "Comunidade realizadora" })).toHaveTextContent("Dev Paraná (Parceira)");
     expect(within(dialog).getByRole("combobox", { name: "Relação" })).toHaveTextContent("Patrocínio");
   });
 
@@ -566,5 +567,131 @@ describe("UniversitiesAdminApp", () => {
     expect(screen.queryByRole("button", { name: "Vincular atividade" })).not.toBeInTheDocument();
     expect(mocks.authFetch).not.toHaveBeenCalledWith(expect.stringContaining("/universities/activity-links"));
     expect(mocks.authFetch).not.toHaveBeenCalledWith("/universities/activity-options");
+  });
+
+  it("clears selected sourceKey/eventId when search filters out the selected option", async () => {
+    asManager();
+    const user = userEvent.setup();
+    renderWithMui(<UniversitiesAdminApp />);
+
+    await screen.findByRole("region", { name: "Atividades vinculadas" });
+    await user.click(screen.getByRole("button", { name: "Vincular atividade" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Vincular atividade" });
+    await user.click(within(dialog).getByRole("combobox", { name: "Comunidade realizadora" }));
+    await user.click(await screen.findByRole("option", { name: "Dev Paraná (Parceira)" }));
+
+    await user.click(within(dialog).getByRole("combobox", { name: "Atividade" }));
+    await user.click(await screen.findByRole("option", { name: /DevParaná MeetUP #1/i }));
+
+    await user.type(within(dialog).getByLabelText("Buscar evento"), "termo-sem-resultado");
+    await user.click(within(dialog).getByRole("button", { name: "Salvar vínculo" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Selecione uma atividade ou informe sourceKey e eventId manualmente.",
+    );
+    const postCalls = mocks.authFetch.mock.calls.filter(
+      ([url, init]) => url === "/universities/activity-links" && init?.method === "POST",
+    );
+    expect(postCalls).toHaveLength(0);
+  });
+
+  it("clears sourceKey/eventId when toggling manual mode in either direction", async () => {
+    asManager();
+    const user = userEvent.setup();
+    renderWithMui(<UniversitiesAdminApp />);
+
+    await screen.findByRole("region", { name: "Atividades vinculadas" });
+    await user.click(screen.getByRole("button", { name: "Vincular atividade" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Vincular atividade" });
+    await user.click(within(dialog).getByRole("combobox", { name: "Comunidade realizadora" }));
+    await user.click(await screen.findByRole("option", { name: "Dev Paraná (Parceira)" }));
+
+    await user.click(within(dialog).getByRole("combobox", { name: "Atividade" }));
+    await user.click(await screen.findByRole("option", { name: /DevParaná MeetUP #1/i }));
+
+    const manualCheckbox = within(dialog).getByRole("checkbox", {
+      name: /Informar sourceKey e eventId manualmente/i,
+    });
+    await user.click(manualCheckbox);
+    expect(within(dialog).getByLabelText("Fonte (sourceKey)")).toHaveValue("");
+    expect(within(dialog).getByLabelText("ID do evento (eventId)")).toHaveValue("");
+
+    await user.type(within(dialog).getByLabelText("Fonte (sourceKey)"), "meetup:devparana");
+    await user.type(within(dialog).getByLabelText("ID do evento (eventId)"), "226163759");
+
+    await user.click(manualCheckbox);
+    await user.click(within(dialog).getByRole("button", { name: "Salvar vínculo" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Selecione uma atividade ou informe sourceKey e eventId manualmente.",
+    );
+    const postCalls = mocks.authFetch.mock.calls.filter(
+      ([url, init]) => url === "/universities/activity-links" && init?.method === "POST",
+    );
+    expect(postCalls).toHaveLength(0);
+  });
+
+  it("does not wipe typed fields or re-fetch activity-options when institutions prop updates while open", async () => {
+    const authFetch = vi.fn(async (path: string) => {
+      if (path === "/universities/activity-options") {
+        return jsonResponse({
+          communities: [
+            communityOption,
+            { id: "44444444-4444-4444-8444-444444444444", slug: "codaqui", name: "Codaqui", level: "integrada" },
+          ],
+          internalEvents: [internalEventOption],
+        });
+      }
+      return jsonResponse({}, { status: 200 });
+    });
+    const onClose = vi.fn();
+    const onSaved = vi.fn();
+    const user = userEvent.setup();
+
+    const { rerender } = renderWithMui(
+      <ActivityLinkDialog
+        open
+        institutions={[institution]}
+        authFetch={authFetch}
+        onClose={onClose}
+        onSaved={onSaved}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: "Vincular atividade" });
+    await waitFor(() => {
+      expect(authFetch).toHaveBeenCalledWith("/universities/activity-options");
+    });
+
+    await user.click(within(dialog).getByRole("combobox", { name: "Comunidade realizadora" }));
+    await user.click(await screen.findByRole("option", { name: "Codaqui (Integrada)" }));
+    await user.click(within(dialog).getByRole("checkbox", { name: /Informar sourceKey e eventId manualmente/i }));
+    await user.type(within(dialog).getByLabelText("Fonte (sourceKey)"), "sympla:teste");
+    await user.type(within(dialog).getByLabelText("ID do evento (eventId)"), "123456");
+
+    rerender(
+      <ActivityLinkDialog
+        open
+        institutions={[
+          { ...institution },
+          {
+            id: "ies-2",
+            name: "Nova IES",
+            isActive: true,
+            city: { name: "Londrina", uf: "PR" },
+          },
+        ]}
+        authFetch={authFetch}
+        onClose={onClose}
+        onSaved={onSaved}
+      />,
+    );
+
+    expect(authFetch.mock.calls.filter(([url]) => url === "/universities/activity-options")).toHaveLength(1);
+    expect(within(dialog).getByRole("combobox", { name: "Comunidade realizadora" })).toHaveTextContent("Codaqui (Integrada)");
+    expect(within(dialog).getByLabelText("Fonte (sourceKey)")).toHaveValue("sympla:teste");
+    expect(within(dialog).getByLabelText("ID do evento (eventId)")).toHaveValue("123456");
   });
 });

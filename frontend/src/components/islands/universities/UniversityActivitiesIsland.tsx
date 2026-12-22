@@ -335,6 +335,7 @@ function UniversityActivitiesInner({
                         href={safeLink.href}
                         target={safeLink.externalUrl ? "_blank" : undefined}
                         rel={safeLink.externalUrl ? "noopener noreferrer" : undefined}
+                        aria-label={`Ver evento: ${activity.title}`}
                         size="small"
                         variant="outlined"
                       >

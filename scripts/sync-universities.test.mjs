@@ -356,6 +356,22 @@ test("warns and omits missing external events, and silently omits draft/canceled
         location: "Maringá",
       },
     },
+    {
+      id: "link-canceled-int",
+      institutionId: "ies-1",
+      community: { slug: "codaqui", name: "Codaqui" },
+      sourceKey: "internal:codaqui",
+      eventId: "event-canceled-int",
+      relationType: "host",
+      event: {
+        id: "event-canceled-int",
+        slug: "cancelado-interno",
+        title: "Cancelado Interno",
+        startAt: "2026-11-16T18:00:00.000Z",
+        status: "canceled",
+        location: "Maringá",
+      },
+    },
   ];
 
   const warnings = [];
@@ -369,6 +385,11 @@ test("warns and omits missing external events, and silently omits draft/canceled
 
   assert.equal(result.events.length, 0);
   assert.equal(result.activities.length, 0);
+  assert.equal(result.activityLinks.some((link) => link.id === "link-draft-int"), false);
+  assert.equal(result.activityLinks.some((link) => link.id === "link-canceled-int"), false);
+  const persisted = JSON.parse(await readFile(outputFile, "utf8"));
+  assert.equal(persisted.activityLinks.some((link) => link.id === "link-draft-int"), false);
+  assert.equal(persisted.activityLinks.some((link) => link.id === "link-canceled-int"), false);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /meetup:devparana/);
   assert.match(warnings[0], /nao-existe/);

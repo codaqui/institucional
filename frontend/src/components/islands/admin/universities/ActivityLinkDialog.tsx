@@ -88,6 +88,21 @@ function formatShortDate(iso: string): string {
   return dateFormatter.format(date);
 }
 
+function formatCommunityLabel(community: ActivityOptionCommunity): string {
+  const levelLabel = community.level === "integrada" ? "Integrada" : "Parceira";
+  return `${community.name} (${levelLabel})`;
+}
+
+function matchesEventSearch(option: EventOption, normalizedQuery: string): boolean {
+  if (!normalizedQuery) return true;
+  return (
+    option.title.toLowerCase().includes(normalizedQuery) ||
+    option.sourceKey.toLowerCase().includes(normalizedQuery) ||
+    option.eventId.toLowerCase().includes(normalizedQuery) ||
+    option.location.toLowerCase().includes(normalizedQuery)
+  );
+}
+
 interface ActivityLinkDialogProps {
   readonly open: boolean;
   readonly institutions: ReadonlyArray<ActivityLinkDialogInstitution>;
@@ -130,7 +145,7 @@ export default function ActivityLinkDialog({
   useEffect(() => {
     if (!open) return;
 
-    setInstitutionId(activeInstitutions[0]?.id ?? "");
+    setInstitutionId("");
     setCommunityId("");
     setRelationType("partner");
     setSearchQuery("");
@@ -198,7 +213,13 @@ export default function ActivityLinkDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, authFetch, activeInstitutions]);
+  }, [open, authFetch]);
+
+  useEffect(() => {
+    if (open && !institutionId && activeInstitutions.length > 0) {
+      setInstitutionId(activeInstitutions[0].id);
+    }
+  }, [open, institutionId, activeInstitutions]);
 
   const allEventOptions = useMemo<EventOption[]>(() => {
     const internals: EventOption[] = internalEvents.map((event) => {
@@ -238,17 +259,34 @@ export default function ActivityLinkDialog({
   const filteredEventOptions = useMemo(() => {
     const normalized = searchQuery.trim().toLowerCase();
     if (!normalized) return allEventOptions;
-    return allEventOptions.filter((option) =>
-      option.title.toLowerCase().includes(normalized) ||
-      option.sourceKey.toLowerCase().includes(normalized) ||
-      option.eventId.toLowerCase().includes(normalized) ||
-      option.location.toLowerCase().includes(normalized),
-    );
+    return allEventOptions.filter((option) => matchesEventSearch(option, normalized));
   }, [allEventOptions, searchQuery]);
 
   const selectValue = filteredEventOptions.some((option) => option.key === selectedEventKey)
     ? selectedEventKey
     : "";
+
+  const handleSearchQueryChange = (nextQuery: string) => {
+    setSearchQuery(nextQuery);
+    if (!manualMode && selectedEventKey) {
+      const normalized = nextQuery.trim().toLowerCase();
+      const stillVisible = allEventOptions.some(
+        (option) => option.key === selectedEventKey && matchesEventSearch(option, normalized),
+      );
+      if (!stillVisible) {
+        setSelectedEventKey("");
+        setSourceKey("");
+        setEventId("");
+      }
+    }
+  };
+
+  const handleManualModeChange = (checked: boolean) => {
+    setManualMode(checked);
+    setSelectedEventKey("");
+    setSourceKey("");
+    setEventId("");
+  };
 
   const handleSelectEvent = (key: string) => {
     setSelectedEventKey(key);
@@ -256,6 +294,9 @@ export default function ActivityLinkDialog({
     if (chosen) {
       setSourceKey(chosen.sourceKey);
       setEventId(chosen.eventId);
+    } else {
+      setSourceKey("");
+      setEventId("");
     }
   };
 
@@ -377,7 +418,7 @@ export default function ActivityLinkDialog({
             </MenuItem>
             {communities.map((community) => (
               <MenuItem key={community.id} value={community.id}>
-                {community.name}
+                {formatCommunityLabel(community)}
               </MenuItem>
             ))}
           </TextField>
@@ -400,7 +441,7 @@ export default function ActivityLinkDialog({
             control={
               <Checkbox
                 checked={manualMode}
-                onChange={(event) => setManualMode(event.target.checked)}
+                onChange={(event) => handleManualModeChange(event.target.checked)}
               />
             }
             label="Informar sourceKey e eventId manualmente"
@@ -428,7 +469,7 @@ export default function ActivityLinkDialog({
               <TextField
                 label="Buscar evento"
                 value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
+                onChange={(event) => handleSearchQueryChange(event.target.value)}
                 placeholder="Digite título, local, fonte ou ID"
                 fullWidth
               />

@@ -439,9 +439,98 @@ describe('UniversitiesService — activity options and links', () => {
         internalEvent: null,
       });
     });
+
+    it('resolves internalEvent for a link stored with an uppercase internal UUID', async () => {
+      const mixedEventId = '33333333-3333-4333-8333-3333333333AB';
+      const lowerEventId = mixedEventId.toLowerCase();
+      activityLinkRepo.findAndCount.mockResolvedValue([
+        [
+          {
+            id: linkId,
+            institutionId: iesId,
+            communityId,
+            sourceKey: 'internal:codaqui',
+            eventId: mixedEventId,
+            relationType: 'host',
+            createdById: adminActor.sub,
+          },
+        ],
+        1,
+      ]);
+      eventRepo.findBy.mockResolvedValue([
+        {
+          id: lowerEventId,
+          slug: 'oficina-git',
+          title: 'Oficina Git',
+          startAt: new Date('2026-11-10T18:00:00Z'),
+          status: ManagedEventStatus.PUBLISHED,
+          location: 'Campus',
+          institutionId: iesId,
+        },
+      ]);
+
+      const result = await service.listActivityLinks({}, managerActor);
+
+      const findByArg = eventRepo.findBy.mock.calls[0][0];
+      expect(findByArg.id.value).toEqual([lowerEventId]);
+      expect(result.data[0].internalEvent).toMatchObject({
+        id: lowerEventId,
+        slug: 'oficina-git',
+        title: 'Oficina Git',
+      });
+    });
   });
 
   describe('createActivityLink', () => {
+    it('normalizes internal:codaqui eventId to lowercase before validation, duplicate lookup, save, and audit', async () => {
+      const lowerEventId = '33333333-3333-4333-8333-3333333333ab';
+      const upperEventId = '  33333333-3333-4333-8333-3333333333AB  ';
+      eventRepo.findOneBy.mockResolvedValue({ id: lowerEventId, status: ManagedEventStatus.PUBLISHED });
+
+      const created = await service.createActivityLink({
+        institutionId: iesId,
+        communityId,
+        sourceKey: 'internal:codaqui',
+        eventId: upperEventId,
+        relationType: 'host',
+      }, managerActor);
+
+      expect(eventRepo.findOneBy).toHaveBeenCalledWith({ id: lowerEventId });
+      expect(activityLinkRepo.findOneBy).toHaveBeenCalledWith({
+        institutionId: iesId,
+        sourceKey: 'internal:codaqui',
+        eventId: lowerEventId,
+        relationType: 'host',
+      });
+      expect(created.eventId).toBe(lowerEventId);
+      expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({
+        action: AuditAction.UNIVERSITY_ACTIVITY_LINK_CREATED,
+        details: { after: expect.objectContaining({ eventId: lowerEventId }) },
+      }));
+    });
+
+    it('returns 409 for a mixed-case duplicate internal:codaqui eventId', async () => {
+      const lowerEventId = '33333333-3333-4333-8333-3333333333ab';
+      eventRepo.findOneBy.mockResolvedValue({ id: lowerEventId, status: ManagedEventStatus.PUBLISHED });
+      activityLinkRepo.findOneBy.mockResolvedValue({ id: linkId, eventId: lowerEventId });
+
+      await expect(service.createActivityLink({
+        institutionId: iesId,
+        communityId,
+        sourceKey: 'internal:codaqui',
+        eventId: '33333333-3333-4333-8333-3333333333Ab',
+        relationType: 'host',
+      }, managerActor)).rejects.toThrow(ConflictException);
+
+      expect(activityLinkRepo.findOneBy).toHaveBeenCalledWith({
+        institutionId: iesId,
+        sourceKey: 'internal:codaqui',
+        eventId: lowerEventId,
+        relationType: 'host',
+      });
+      expect(activityLinkRepo.save).not.toHaveBeenCalled();
+    });
+
     it('creates a valid external link and logs audit', async () => {
       const created = await service.createActivityLink({
         institutionId: iesId,

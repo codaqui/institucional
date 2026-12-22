@@ -611,6 +611,34 @@ describe('Codaqui Universitário — PostgreSQL real', () => {
       .expect(201);
     const internalHostLinkId = internalHostResponse.body.id as string;
 
+    // Duplicidade com UUID interno em maiúsculas -> 409
+    await request(app.getHttpServer())
+      .post('/universities/activity-links')
+      .set(as('manager'))
+      .send({
+        institutionId,
+        communityId: syntheticCommunityId,
+        sourceKey: 'internal:codaqui',
+        eventId: aliasEventId.toUpperCase(),
+        relationType: 'host',
+      })
+      .expect(409);
+
+    // GET /universities/activity-links?institutionId=... -> 200 para gestor, 403 para participante
+    await request(app.getHttpServer())
+      .get(`/universities/activity-links?institutionId=${institutionId}`)
+      .set(as('participant'))
+      .expect(403);
+
+    const listResponse = await request(app.getHttpServer())
+      .get(`/universities/activity-links?institutionId=${institutionId}`)
+      .set(as('manager'))
+      .expect(200);
+    expect(listResponse.body.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: externalPartnerLinkId, institutionId }),
+      expect.objectContaining({ id: internalHostLinkId, institutionId, eventId: aliasEventId.toLowerCase() }),
+    ]));
+
     // Vínculo em draft permitido no admin, mas omitido no público
     const draftLinkResponse = await request(app.getHttpServer())
       .post('/universities/activity-links')

@@ -53,8 +53,11 @@ export class Migration063UniversityActivityLinks1796700000000
         'partner',
         CASE
           WHEN e."createdByMemberId" ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-            AND EXISTS (SELECT 1 FROM "members" m WHERE m."id" = e."createdByMemberId"::uuid)
-          THEN e."createdByMemberId"::uuid
+          THEN CASE
+            WHEN EXISTS (SELECT 1 FROM "members" m WHERE m."id" = e."createdByMemberId"::uuid)
+            THEN e."createdByMemberId"::uuid
+            ELSE NULL
+          END
           ELSE NULL
         END
       FROM "managed_events" e
