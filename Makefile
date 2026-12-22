@@ -287,6 +287,8 @@ astro-verify: ## Verificação completa do app Astro: build + tipos + testes + s
 	@! grep -Eq '<loc>https://codaqui.dev/(busca<|admin(/|<)|membro(/|<)|auth(/|<))' $(ASTRO_DIR)/dist/sitemap-0.xml && printf "$(GREEN)✔  busca e rotas de app fora do sitemap$(RESET)\n"
 	@printf "$(CYAN)→  Gate de paridade de URLs públicas vs referência versionada (url-reference.json)...$(RESET)\n"
 	node $(ASTRO_DIR)/scripts/diff-urls.mjs
+	@printf "$(CYAN)→  Gate de links internos e páginas órfãs (link-graph)...$(RESET)\n"
+	node $(ASTRO_DIR)/scripts/link-graph.mjs $(ASTRO_DIR)/dist
 	@printf "$(GREEN)✔  App Astro verificado. Suba com: make astro-preview$(RESET)\n"
 
 # Tenants do app Astro (Fase 0.5) — fonte única em frontend/tenants.config.mjs.
@@ -301,10 +303,10 @@ astro-verify-tenants: ## Verificação dos builds multi-tenant: 4 builds (codaqu
 	@for t in codaqui $(ASTRO_TENANTS); do \
 	    if [ "$$t" = "codaqui" ]; then \
 	        printf "$(CYAN)→  Build codaqui (sem TENANT)...$(RESET)\n"; \
-	        (cd $(ASTRO_DIR) && env -u TENANT npm run build) || exit 1; \
+	        (cd $(ASTRO_DIR) && env -u TENANT npm run build && env -u TENANT node scripts/link-graph.mjs dist) || exit 1; \
 	    else \
 	        printf "$(CYAN)→  Build tenant $$t + gate tenant-urls...$(RESET)\n"; \
-	        (cd $(ASTRO_DIR) && TENANT=$$t npm run build && node scripts/tenant-urls.mjs dist $$t && if [ "$$t" = "tisocial" ]; then npx vitest run scripts/community-contrast.test.mjs; fi) || exit 1; \
+	        (cd $(ASTRO_DIR) && TENANT=$$t npm run build && node scripts/tenant-urls.mjs dist $$t && node scripts/link-graph.mjs dist $$t && if [ "$$t" = "tisocial" ]; then npx vitest run scripts/community-contrast.test.mjs; fi) || exit 1; \
 	    fi; \
 	done
 	@printf "$(GREEN)✔  Builds multi-tenant verificados (codaqui + $(ASTRO_TENANTS))$(RESET)\n"
