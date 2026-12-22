@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDate, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsTimeZone, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDate, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsTimeZone, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 
 export class MentorApplicationDto {
   @IsArray()
@@ -121,10 +121,10 @@ export class ReserveSlotDto {
 }
 
 export class ConfirmSessionDto {
+  @ValidateIf((dto: ConfirmSessionDto) => dto.meetLink !== undefined)
   @IsString()
-  @Matches(/^https:\/\//)
   @MaxLength(2000)
-  meetLink: string;
+  meetLink?: string;
 }
 
 export class CancelSessionDto {

@@ -203,7 +203,7 @@ export class MentorshipController {
     @Body() dto: ConfirmSessionDto,
     @Req() req: { user: JwtPayload },
   ) {
-    return this.sessions.confirm(id, dto.meetLink, req.user);
+    return this.sessions.confirm(id, dto?.meetLink, req.user);
   }
 
   @Post('sessions/:id/complete')

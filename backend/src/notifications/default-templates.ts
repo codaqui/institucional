@@ -20,6 +20,10 @@ export const EMAIL_TEMPLATE_MENTORSHIP_REQUESTED_MENTOR =
   'mentorship-requested-mentor';
 export const EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_MENTOR =
   'mentorship-confirmed-mentor';
+export const EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_PENDING_LINK =
+  'mentorship-confirmed-pending-link';
+export const EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_PENDING_LINK_MENTOR =
+  'mentorship-confirmed-pending-link-mentor';
 export const EMAIL_TEMPLATE_MENTORSHIP_CANCELLED_MENTOR =
   'mentorship-cancelled-mentor';
 export const EMAIL_TEMPLATE_SUBSCRIPTION_PAYMENT_FAILED =
@@ -247,6 +251,47 @@ export const DEFAULT_TEMPLATES: Record<string, DefaultTemplateDefinition> = {
       'A sessão de mentoria com {{menteeName}} está confirmada para {{eventStartAt}} ({{eventTimeZone}}).',
       '',
       'Acesse: {{meetLink}}',
+      '',
+      '[Acompanhe a sessão]({{sessionUrl}})',
+      '',
+      '[Adicionar ao Google Calendar]({{calendarUrl}})',
+    ),
+  },
+  [EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_PENDING_LINK]: {
+    subject: 'Sessão de mentoria confirmada',
+    variables: [
+      'attendeeName',
+      'eventStartAt',
+      'eventTimeZone',
+      'sessionUrl',
+      'calendarUrl',
+    ],
+    sample: sampleContext,
+    bodyMarkdown: mentorshipBody(
+      'Sua sessão de mentoria está confirmada para {{eventStartAt}} ({{eventTimeZone}}).',
+      '',
+      'O link da videochamada ainda está pendente. Assim que o mentor informá-lo, você receberá um novo e-mail e poderá acessá-lo na página de acompanhamento.',
+      '',
+      '[Acompanhe sua sessão]({{sessionUrl}})',
+      '',
+      '[Adicionar ao Google Calendar]({{calendarUrl}})',
+    ),
+  },
+  [EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_PENDING_LINK_MENTOR]: {
+    subject: 'Sessão de mentoria confirmada — {{eventStartAt}}',
+    variables: [
+      'attendeeName',
+      'menteeName',
+      'eventStartAt',
+      'eventTimeZone',
+      'sessionUrl',
+      'calendarUrl',
+    ],
+    sample: sampleContext,
+    bodyMarkdown: mentorshipBody(
+      'A sessão de mentoria com {{menteeName}} está confirmada para {{eventStartAt}} ({{eventTimeZone}}).',
+      '',
+      'O link da videochamada ainda está pendente. Quando estiver pronto, informe-o no seu painel de mentoria para notificar os participantes.',
       '',
       '[Acompanhe a sessão]({{sessionUrl}})',
       '',

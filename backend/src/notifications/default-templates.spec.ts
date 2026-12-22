@@ -16,6 +16,8 @@ describe('default-templates', () => {
       'mentorship-requested-mentor',
       'mentorship-confirmed',
       'mentorship-confirmed-mentor',
+      'mentorship-confirmed-pending-link',
+      'mentorship-confirmed-pending-link-mentor',
       'mentorship-reminder-d1',
       'mentorship-cancelled',
       'mentorship-cancelled-mentor',
@@ -54,6 +56,21 @@ describe('default-templates', () => {
       expect(sample.attendeeName).toBeTruthy();
       expect(sample.menteeName).toBeTruthy();
       expect(sample.sessionUrl).toBeTruthy();
+    }
+  });
+
+  it('documenta os templates de confirmação sem link sem texto Acesse vazio', () => {
+    for (const id of [
+      'mentorship-confirmed-pending-link',
+      'mentorship-confirmed-pending-link-mentor',
+    ]) {
+      const def = DEFAULT_TEMPLATES[id];
+      expect(def.variables).not.toContain('meetLink');
+      expect(def.bodyMarkdown).not.toContain('Acesse:');
+      expect(def.bodyMarkdown).not.toContain('{{meetLink}}');
+      expect(def.variables).toEqual(
+        expect.arrayContaining(['sessionUrl', 'calendarUrl']),
+      );
     }
   });
 

@@ -105,6 +105,14 @@ describe('buildMentorshipCalendar', () => {
     expect(new URL(calendarUrl).searchParams.get('location')).toBeNull();
   });
 
+  it('omits the meet link location when the meet link is whitespace only', () => {
+    const { ics, calendarUrl } = buildMentorshipCalendar(
+      makeSession({ meetLink: '   ' }),
+    );
+    expect(ics).not.toContain('LOCATION:');
+    expect(new URL(calendarUrl).searchParams.get('location')).toBeNull();
+  });
+
   it('produces a VCALENDAR wrapper with a PUBLISH method', () => {
     const { ics } = buildMentorshipCalendar(makeSession());
     expect(ics.startsWith('BEGIN:VCALENDAR\r\n')).toBe(true);

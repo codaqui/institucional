@@ -8,12 +8,15 @@ import { EmailService } from '../notifications/email.service';
 import {
   EMAIL_TEMPLATE_MENTORSHIP_CANCELLED_MENTOR,
   EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_MENTOR,
+  EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_PENDING_LINK,
+  EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_PENDING_LINK_MENTOR,
 } from '../notifications/default-templates';
 import { Member, MemberRole } from '../members/entities/member.entity';
 import { buildMentorshipCalendar } from './calendar';
 import { ListMySessionsQueryDto } from './dto/mentorship.dto';
 import { MentorProfile } from './entities/mentor-profile.entity';
 import { MentorshipSession, MentorshipSessionStatus } from './entities/mentorship-session.entity';
+import { normalizeMentorshipMeetLink } from './meeting-link';
 
 @Injectable()
 export class SessionsService {
@@ -112,69 +115,93 @@ export class SessionsService {
     return enriched;
   }
 
-  async confirm(id: string, meetLink: string, actor: JwtPayload) {
-    if (!meetLink.startsWith('https://')) throw new BadRequestException('O link da sessão deve usar HTTPS.');
-    const session = await this.requireSession(id);
-    const profile = await this.assertMentor(session, actor);
-    if (session.status !== MentorshipSessionStatus.REQUESTED) {
-      throw new ConflictException('Somente sessões solicitadas podem ser confirmadas.');
-    }
-    session.status = MentorshipSessionStatus.CONFIRMED;
-    session.meetLink = meetLink;
-    const saved = await this.sessionRepo.save(session);
+  async confirm(id: string, meetLink: string | undefined, actor: JwtPayload) {
+    const normalizedLink = meetLink === undefined ? null : normalizeMentorshipMeetLink(meetLink);
+    const { saved, profile } = await this.sessionRepo.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(MentorshipSession);
+      const session = await repo.findOne({
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!session) throw new NotFoundException('Sessão não encontrada.');
+      const mentorProfile = await this.assertMentor(session, actor);
+      if (session.status !== MentorshipSessionStatus.REQUESTED) {
+        throw new ConflictException('Somente sessões solicitadas podem ser confirmadas.');
+      }
+      session.status = MentorshipSessionStatus.CONFIRMED;
+      session.meetLink = normalizedLink;
+      const persisted = await repo.save(session);
+      return { saved: persisted, profile: mentorProfile };
+    });
     try {
-      await this.notifyConfirmed(saved, profile, meetLink);
+      await this.notifyConfirmed(saved, profile);
     } catch (error) {
-      Logger.warn(`Sessão ${session.id} confirmada, mas a notificação falhou: ${String(error)}`, SessionsService.name);
+      Logger.warn(`Sessão ${saved.id} confirmada, mas a notificação falhou: ${String(error)}`, SessionsService.name);
     }
     return saved;
   }
 
   /** Avisa mentorado e mentor com o mesmo ICS; falha de um não bloqueia o outro. */
-  private async notifyConfirmed(session: MentorshipSession, profile: MentorProfile, meetLink: string): Promise<void> {
+  private async notifyConfirmed(session: MentorshipSession, profile: MentorProfile): Promise<void> {
+    const templates = session.meetLink
+      ? {
+          mentee: 'mentorship-confirmed',
+          mentor: EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_MENTOR,
+        }
+      : {
+          mentee: EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_PENDING_LINK,
+          mentor: EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_PENDING_LINK_MENTOR,
+        };
+    await this.notifySessionParticipants(session, profile, templates, 'confirmada');
+  }
+
+  private async notifySessionParticipants(
+    session: MentorshipSession,
+    profile: MentorProfile,
+    templates: { mentee: string; mentor: string },
+    actionLabel: string,
+  ): Promise<void> {
     const calendar = buildMentorshipCalendar(session);
     const refs = { eventId: null, registrationId: session.id };
     const attachments = [calendar.attachment];
+    const baseContext = {
+      eventTitle: 'Mentoria Codaqui',
+      eventStartAt: session.scheduledAt,
+      eventTimeZone: session.timeZone,
+      ...(session.meetLink ? { meetLink: session.meetLink } : {}),
+      sessionUrl: calendar.sessionUrl,
+      calendarUrl: calendar.calendarUrl,
+    };
     try {
       await this.emailService.sendTemplate(
-        'mentorship-confirmed',
+        templates.mentee,
         session.menteeEmail,
         {
           attendeeName: session.menteeName,
-          eventTitle: 'Mentoria Codaqui',
-          eventStartAt: session.scheduledAt,
-          eventTimeZone: session.timeZone,
-          meetLink,
-          sessionUrl: calendar.sessionUrl,
-          calendarUrl: calendar.calendarUrl,
+          ...baseContext,
         },
         refs,
         attachments,
       );
     } catch (error) {
-      Logger.warn(`Sessão ${session.id} confirmada, mas a notificação ao mentorado falhou: ${String(error)}`, SessionsService.name);
+      Logger.warn(`Sessão ${session.id} ${actionLabel}, mas a notificação ao mentorado falhou: ${String(error)}`, SessionsService.name);
     }
-    const mentor = await this.memberRepo.findOneBy({ id: profile.memberId });
-    if (!mentor?.email) return;
     try {
+      const mentor = await this.memberRepo.findOneBy({ id: profile.memberId });
+      if (!mentor?.email) return;
       await this.emailService.sendTemplate(
-        EMAIL_TEMPLATE_MENTORSHIP_CONFIRMED_MENTOR,
+        templates.mentor,
         mentor.email,
         {
           attendeeName: mentor.name,
           menteeName: session.menteeName,
-          eventTitle: 'Mentoria Codaqui',
-          eventStartAt: session.scheduledAt,
-          eventTimeZone: session.timeZone,
-          meetLink,
-          sessionUrl: calendar.sessionUrl,
-          calendarUrl: calendar.calendarUrl,
+          ...baseContext,
         },
         refs,
         attachments,
       );
     } catch (error) {
-      Logger.warn(`Sessão ${session.id} confirmada, mas a notificação ao mentor falhou: ${String(error)}`, SessionsService.name);
+      Logger.warn(`Sessão ${session.id} ${actionLabel}, mas a notificação ao mentor falhou: ${String(error)}`, SessionsService.name);
     }
   }
 

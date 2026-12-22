@@ -70,6 +70,70 @@ describe('SessionsService', () => {
     service = new SessionsService(sessionRepo as any, profileRepo as any, hours as any, emailService as any, memberRepo as any);
   });
 
+  it('confirms without a meet link and sends pending-link templates with ICS without LOCATION', async () => {
+    const confirmed = await service.confirm('session-1', undefined, mentorActor);
+    expect(confirmed.status).toBe(MentorshipSessionStatus.CONFIRMED);
+    expect(confirmed.meetLink).toBeNull();
+    expect(emailService.sendTemplate).toHaveBeenCalledTimes(2);
+    expect(sessionRepo.findOne).toHaveBeenCalledWith({
+      where: { id: 'session-1' },
+      lock: { mode: 'pessimistic_write' },
+    });
+    const icsAttachment = expect.objectContaining({
+      filename: 'convite-mentoria.ics',
+      content: expect.stringContaining('UID:session-1@codaqui.dev'),
+      contentType: 'text/calendar; charset=utf-8; method=PUBLISH',
+    });
+    const sessionUrl = expect.stringContaining('/mentoria/sessao/token-1');
+    const calendarUrl = expect.stringContaining('https://calendar.google.com/calendar/render');
+    expect(emailService.sendTemplate).toHaveBeenCalledWith(
+      'mentorship-confirmed-pending-link',
+      session.menteeEmail,
+      expect.objectContaining({
+        attendeeName: session.menteeName,
+        sessionUrl,
+        calendarUrl,
+      }),
+      expect.objectContaining({ registrationId: 'session-1' }),
+      [icsAttachment],
+    );
+    expect(emailService.sendTemplate).toHaveBeenCalledWith(
+      'mentorship-confirmed-pending-link-mentor',
+      'mentor@example.test',
+      expect.objectContaining({
+        attendeeName: 'Ana Mentor',
+        menteeName: session.menteeName,
+        sessionUrl,
+        calendarUrl,
+      }),
+      expect.objectContaining({ registrationId: 'session-1' }),
+      [icsAttachment],
+    );
+    const sentContext = emailService.sendTemplate.mock.calls[0][2] as Record<string, unknown>;
+    expect(sentContext).not.toHaveProperty('meetLink');
+    const sentAttachment = emailService.sendTemplate.mock.calls[0][4][0] as { content: string };
+    expect(sentAttachment.content).not.toContain('LOCATION:');
+  });
+
+  it('rejects invalid meet links on confirm without saving or notifying', async () => {
+    for (const invalid of ['', '   ', 'http://insecure.test', 'https://user:pass@meet.example.test/sala']) {
+      await expect(service.confirm('session-1', invalid, mentorActor)).rejects.toThrow(BadRequestException);
+    }
+    expect(sessionRepo.save).not.toHaveBeenCalled();
+    expect(emailService.sendTemplate).not.toHaveBeenCalled();
+  });
+
+  it('rejects confirming an already confirmed session without duplicating notifications', async () => {
+    sessionRepo.findOne.mockResolvedValue({
+      ...session,
+      status: MentorshipSessionStatus.CONFIRMED,
+      meetLink: null,
+    });
+    await expect(service.confirm('session-1', undefined, mentorActor)).rejects.toThrow(ConflictException);
+    expect(sessionRepo.save).not.toHaveBeenCalled();
+    expect(emailService.sendTemplate).not.toHaveBeenCalled();
+  });
+
   it('confirms only with an HTTPS meet link and notifies mentee and mentor', async () => {
     await expect(service.confirm('session-1', 'http://insecure.test', mentorActor)).rejects.toThrow(BadRequestException);
 
@@ -106,6 +170,19 @@ describe('SessionsService', () => {
       expect.objectContaining({ registrationId: 'session-1' }),
       [icsAttachment],
     );
+  });
+
+  it('still notifies the mentee when the mentor lookup fails on confirm', async () => {
+    const warnSpy = jest.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+    try {
+      memberRepo.findOneBy.mockRejectedValue(new Error('db down'));
+      await expect(service.confirm('session-1', undefined, mentorActor))
+        .resolves.toMatchObject({ status: MentorshipSessionStatus.CONFIRMED, meetLink: null });
+      expect(emailService.sendTemplate).toHaveBeenCalledTimes(1);
+      expect(warnSpy).toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it('still notifies the mentor when the mentee notification fails', async () => {
