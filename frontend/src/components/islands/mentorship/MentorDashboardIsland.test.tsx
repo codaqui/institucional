@@ -90,6 +90,28 @@ async function saveDay(user: ReturnType<typeof userEvent.setup>, day: string) {
   );
 }
 
+function mockMentorDashboardFetch(
+  sessionsList: unknown[],
+  onPatchMeetLink?: (init?: RequestInit) => Response,
+) {
+  mocks.authFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path === "/mentorship/profile") {
+      return jsonResponse({ id: "mentor-1", areas: ["DevOps"], focus: "Carreira" });
+    }
+    if (path === "/mentorship/sessions") return jsonResponse(sessionsList);
+    if (path === "/mentorship/availability/mine") return jsonResponse(availabilityRules);
+    if (path === "/mentorship/availability/exceptions/mine") return jsonResponse([]);
+    if (
+      onPatchMeetLink &&
+      path === "/mentorship/sessions/session-1/meet-link" &&
+      init?.method === "PATCH"
+    ) {
+      return onPatchMeetLink(init);
+    }
+    return jsonResponse({});
+  });
+}
+
 describe("MentorDashboardIsland", () => {
   beforeEach(() => {
     mocks.isAdmin = false;
@@ -266,26 +288,12 @@ describe("MentorDashboardIsland", () => {
       token: "token-pending",
       scheduledAt: "2026-11-17T22:00:00.000Z",
     };
-    mocks.authFetch.mockImplementation(async (path: string, init?: RequestInit) => {
-      if (path === "/mentorship/profile")
-        return jsonResponse({
-          id: "mentor-1",
-          areas: ["DevOps"],
-          focus: "Carreira",
-        });
-      if (path === "/mentorship/sessions") return jsonResponse([pendingSession]);
-      if (path === "/mentorship/availability/mine")
-        return jsonResponse(availabilityRules);
-      if (path === "/mentorship/availability/exceptions/mine")
-        return jsonResponse([]);
-      if (path === "/mentorship/sessions/session-1/meet-link" && init?.method === "PATCH") {
-        return jsonResponse({
-          ...pendingSession,
-          meetLink: JSON.parse(String(init.body)).meetLink,
-        });
-      }
-      return jsonResponse({});
-    });
+    mockMentorDashboardFetch([pendingSession], (init) =>
+      jsonResponse({
+        ...pendingSession,
+        meetLink: JSON.parse(String(init?.body)).meetLink,
+      }),
+    );
 
     const user = userEvent.setup();
     renderWithMui(<MentorDashboardIsland />);
@@ -331,23 +339,9 @@ describe("MentorDashboardIsland", () => {
       meetLink: null,
       token: "token-pending",
     };
-    mocks.authFetch.mockImplementation(async (path: string, init?: RequestInit) => {
-      if (path === "/mentorship/profile")
-        return jsonResponse({
-          id: "mentor-1",
-          areas: ["DevOps"],
-          focus: "Carreira",
-        });
-      if (path === "/mentorship/sessions") return jsonResponse([pendingSession]);
-      if (path === "/mentorship/availability/mine")
-        return jsonResponse(availabilityRules);
-      if (path === "/mentorship/availability/exceptions/mine")
-        return jsonResponse([]);
-      if (path === "/mentorship/sessions/session-1/meet-link" && init?.method === "PATCH") {
-        return jsonResponse({ message: "Falha ao salvar link." }, { status: 500 });
-      }
-      return jsonResponse({});
-    });
+    mockMentorDashboardFetch([pendingSession], () =>
+      jsonResponse({ message: "Falha ao salvar link." }, { status: 500 }),
+    );
 
     const user = userEvent.setup();
     renderWithMui(<MentorDashboardIsland />);
@@ -373,21 +367,7 @@ describe("MentorDashboardIsland", () => {
     };
     const completed = { ...confirmed, id: "session-3", status: "completed" };
     const canceled = { ...confirmed, id: "session-4", status: "canceled" };
-    mocks.authFetch.mockImplementation(async (path: string) => {
-      if (path === "/mentorship/profile")
-        return jsonResponse({
-          id: "mentor-1",
-          areas: ["DevOps"],
-          focus: "Carreira",
-        });
-      if (path === "/mentorship/sessions")
-        return jsonResponse([session, confirmed, completed, canceled]);
-      if (path === "/mentorship/availability/mine")
-        return jsonResponse(availabilityRules);
-      if (path === "/mentorship/availability/exceptions/mine")
-        return jsonResponse([]);
-      return jsonResponse({});
-    });
+    mockMentorDashboardFetch([session, confirmed, completed, canceled]);
 
     renderWithMui(<MentorDashboardIsland />);
 
