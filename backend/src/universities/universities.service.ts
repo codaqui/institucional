@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, In, IsNull, Not, Raw, Repository } from 'typeorm';
+import { FindOptionsWhere, In, Raw, Repository } from 'typeorm';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '../audit/entities/audit-log.entity';
 import { JwtPayload } from '../auth/jwt.strategy';
@@ -12,7 +12,10 @@ import { ManagedEvent, ManagedEventStatus } from '../events/entities/managed-eve
 import { entitySlug } from '../entities/entities.rules';
 import { Member, MemberRole } from '../members/entities/member.entity';
 import { City } from './entities/city.entity';
-import { UniversityActivityLink } from './entities/university-activity-link.entity';
+import {
+  UniversityActivityLink,
+  UniversityActivityRelationType,
+} from './entities/university-activity-link.entity';
 import {
   AmbassadorApplicationDto,
   ConfirmAmbassadorDto,
@@ -25,6 +28,14 @@ import {
 } from './dto/university.dto';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PUBLIC_EVENT_STATUSES = new Set<ManagedEventStatus>([
+  ManagedEventStatus.PUBLISHED,
+  ManagedEventStatus.COMPLETED,
+]);
+
+function resolveCommunitySlug(projectKey: string): string {
+  return projectKey === 'campostech' ? 'campostechpg' : projectKey;
+}
 
 @Injectable()
 export class UniversitiesService {
@@ -148,7 +159,7 @@ export class UniversitiesService {
   }
 
   private async getSnapshot(manage: boolean) {
-    const [cities, institutions, designations, events] = await Promise.all([
+    const [cities, institutions, designations, activityLinks, activeCommunities, events] = await Promise.all([
       this.cityRepo.find(manage
         ? { order: { name: 'ASC' } }
         : { where: { isActive: true }, order: { name: 'ASC' } }),
@@ -167,15 +178,151 @@ export class UniversitiesService {
         },
         order: { createdAt: 'ASC' },
       }),
+      this.activityLinkRepo.find({
+        order: { createdAt: 'ASC', id: 'ASC' },
+      }),
+      this.communityRepo.find({
+        where: { status: 'active' },
+      }),
       this.eventRepo.find({
         where: {
-          institutionId: Not(IsNull()),
-          status: ManagedEventStatus.PUBLISHED,
+          status: In([ManagedEventStatus.PUBLISHED, ManagedEventStatus.COMPLETED]),
         },
         order: { startAt: 'ASC' },
       }),
     ]);
     const cityById = new Map(cities.map((city) => [city.id, city]));
+    const activeInstitutionIds = new Set(
+      institutions
+        .filter((institution) => institution.isActive)
+        .map((institution) => institution.id),
+    );
+    const activeCommunityById = new Map<string, Community>();
+    const activeCommunityBySlug = new Map<string, Community>();
+    for (const community of activeCommunities) {
+      if (community.status !== 'active') continue;
+      activeCommunityById.set(community.id, community);
+      activeCommunityBySlug.set(community.slug, community);
+    }
+    const publicEventById = new Map<string, ManagedEvent>();
+    for (const event of events) {
+      if (!PUBLIC_EVENT_STATUSES.has(event.status)) continue;
+      publicEventById.set(event.id.toLowerCase(), event);
+    }
+
+    const publicActivityLinks: Array<{
+      id: string;
+      institutionId: string;
+      community: { slug: string; name: string } | null;
+      sourceKey: string;
+      eventId: string;
+      relationType: UniversityActivityRelationType;
+      event?: {
+        id: string;
+        slug: string;
+        title: string;
+        startAt: Date;
+        status: ManagedEventStatus;
+        location: string;
+      };
+    }> = [];
+    const firstLinkByEventKey = new Map<string, (typeof publicActivityLinks)[number]>();
+
+    for (const link of activityLinks) {
+      if (!activeInstitutionIds.has(link.institutionId)) continue;
+
+      let community: { slug: string; name: string } | null = null;
+      if (link.communityId != null) {
+        const activeCommunity = activeCommunityById.get(link.communityId);
+        if (!activeCommunity) continue;
+        community = { slug: activeCommunity.slug, name: activeCommunity.name };
+      }
+
+      if (link.sourceKey === 'internal:codaqui') {
+        const normalizedEventId = link.eventId.toLowerCase();
+        const internalEvent = publicEventById.get(normalizedEventId);
+        if (!internalEvent) continue;
+        const projectedLink = {
+          id: link.id,
+          institutionId: link.institutionId,
+          community,
+          sourceKey: link.sourceKey,
+          eventId: link.eventId,
+          relationType: link.relationType,
+          event: {
+            id: internalEvent.id,
+            slug: internalEvent.slug,
+            title: internalEvent.title,
+            startAt: internalEvent.startAt,
+            status: internalEvent.status,
+            location: internalEvent.location,
+          },
+        };
+        publicActivityLinks.push(projectedLink);
+        const eventKey = `${link.institutionId}::internal:codaqui::${normalizedEventId}`;
+        if (!firstLinkByEventKey.has(eventKey)) {
+          firstLinkByEventKey.set(eventKey, projectedLink);
+        }
+        continue;
+      }
+
+      publicActivityLinks.push({
+        id: link.id,
+        institutionId: link.institutionId,
+        community,
+        sourceKey: link.sourceKey,
+        eventId: link.eventId,
+        relationType: link.relationType,
+      });
+    }
+
+    const publicEvents = events
+      .filter(
+        (event) =>
+          PUBLIC_EVENT_STATUSES.has(event.status) &&
+          event.institutionId != null &&
+          activeInstitutionIds.has(event.institutionId),
+      )
+      .map((event) => {
+        const institutionId = event.institutionId as string;
+        const eventKey = `${institutionId}::internal:codaqui::${event.id.toLowerCase()}`;
+        const primaryLink = firstLinkByEventKey.get(eventKey);
+        if (primaryLink) {
+          return {
+            id: event.id,
+            slug: event.slug,
+            title: event.title,
+            startAt: event.startAt,
+            status: event.status,
+            location: event.location,
+            institutionId,
+            community: primaryLink.community
+              ? { slug: primaryLink.community.slug, name: primaryLink.community.name }
+              : null,
+            relationType: primaryLink.relationType,
+          };
+        }
+        const resolvedSlug = event.communityProjectKey
+          ? resolveCommunitySlug(event.communityProjectKey)
+          : '';
+        const fallbackCommunity = resolvedSlug
+          ? activeCommunityBySlug.get(resolvedSlug)
+          : undefined;
+        return {
+          id: event.id,
+          slug: event.slug,
+          title: event.title,
+          startAt: event.startAt,
+          status: event.status,
+          location: event.location,
+          institutionId,
+          community: fallbackCommunity
+            ? { slug: fallbackCommunity.slug, name: fallbackCommunity.name }
+            : null,
+          relationType: 'partner' as UniversityActivityRelationType,
+        };
+      });
+
     const memberIds = [...new Set(designations.map((designation) => designation.memberId))];
     const members = memberIds.length > 0
       ? await this.memberRepo.findBy({ id: In(memberIds) })
@@ -211,15 +358,8 @@ export class UniversitiesService {
             : null,
         };
       }),
-      events: events.map((event) => ({
-        id: event.id,
-        slug: event.slug,
-        title: event.title,
-        startAt: event.startAt,
-        status: event.status,
-        location: event.location,
-        institutionId: event.institutionId,
-      })),
+      events: publicEvents,
+      activityLinks: publicActivityLinks,
     };
   }
 
