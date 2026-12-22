@@ -38,6 +38,8 @@ describe('auditCategory', () => {
     AuditAction.ASSEMBLY_UPDATED,
     AuditAction.ASSEMBLY_STATUS_CHANGED,
     AuditAction.ASSEMBLY_NOTARY_REGISTERED,
+    AuditAction.UNIVERSITY_ACTIVITY_LINK_CREATED,
+    AuditAction.UNIVERSITY_ACTIVITY_LINK_REMOVED,
     'announcement.created' as AuditAction,
     'announcement.updated' as AuditAction,
     'announcement.deactivated' as AuditAction,
@@ -83,7 +85,7 @@ describe('auditCategory', () => {
 
   it('covers every current audit action', () => {
     const actions = Object.values(AuditAction);
-    expect(actions).toHaveLength(101);
+    expect(actions).toHaveLength(103);
     for (const action of actions) {
       expect(['governance', 'operational']).toContain(auditCategory(action));
     }

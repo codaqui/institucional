@@ -1,8 +1,17 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import type { JwtPayload } from '../auth/jwt.strategy';
-import { AmbassadorApplicationDto, ConfirmAmbassadorDto, CreateCityDto, CreateUniversityInstitutionDto, UpdateCityDto, UpdateUniversityInstitutionDto } from './dto/university.dto';
+import {
+  AmbassadorApplicationDto,
+  ConfirmAmbassadorDto,
+  CreateCityDto,
+  CreateUniversityActivityLinkDto,
+  CreateUniversityInstitutionDto,
+  ListUniversityActivityLinksQueryDto,
+  UpdateCityDto,
+  UpdateUniversityInstitutionDto,
+} from './dto/university.dto';
 import { UniversitiesService } from './universities.service';
 
 @ApiTags('Universities')
@@ -83,5 +92,34 @@ export class UniversitiesController {
   @ApiBearerAuth('jwt')
   confirmApplication(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ConfirmAmbassadorDto, @Req() req: { user: JwtPayload }) {
     return this.universities.confirmApplication(id, dto, req.user);
+  }
+
+  @Get('activity-options')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('jwt')
+  getActivityOptions(@Req() req: { user: JwtPayload }) {
+    return this.universities.getActivityOptions(req.user);
+  }
+
+  @Get('activity-links')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('jwt')
+  listActivityLinks(@Query() query: ListUniversityActivityLinksQueryDto, @Req() req: { user: JwtPayload }) {
+    return this.universities.listActivityLinks(query, req.user);
+  }
+
+  @Post('activity-links')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('jwt')
+  createActivityLink(@Body() dto: CreateUniversityActivityLinkDto, @Req() req: { user: JwtPayload }) {
+    return this.universities.createActivityLink(dto, req.user);
+  }
+
+  @Delete('activity-links/:id')
+  @HttpCode(204)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('jwt')
+  removeActivityLink(@Param('id', ParseUUIDPipe) id: string, @Req() req: { user: JwtPayload }) {
+    return this.universities.removeActivityLink(id, req.user);
   }
 }

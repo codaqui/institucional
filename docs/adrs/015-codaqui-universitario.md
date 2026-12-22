@@ -1,11 +1,12 @@
 <!-- AGENT-INDEX
 purpose: ADR da Fase 4b — Codaqui Universitário com cidades, IES, embaixadores e eventos vinculados.
 audience: AI agents, mantenedores, gestores do programa e operadores de release.
-status: Implementado e publicado em v0.19.0-backend; administração de IES ampliada em 0.24.0.
+status: Implementado e publicado em v0.19.0-backend; administração de IES ampliada em 0.24.0; vínculos de atividades das comunidades (#691) implementados na Migration 063.
 sections:
   - Contexto
   - Decisão
   - Modelo e migration 042
+  - Vínculos de atividades das comunidades (Migration 063)
   - Permissões e ciclo das candidaturas
   - APIs, eventos e snapshot
   - Frontend e privacidade
@@ -51,6 +52,31 @@ O backend é versionado como **0.17.0** e a migration **042** adiciona somente o
 
 Um índice parcial garante um `ambassador` `active` por IES. Outro garante uma candidatura `pending` por membro/IES. Antes de criar esses índices, a migration consulta duplicidades e falha com os IDs envolvidos, sem apagar histórico. O down remove apenas os objetos da 042; deve ser ensaiado em banco descartável porque elimina os vínculos e as cidades criados por esta fase.
 
+## Vínculos de atividades das comunidades (Migration 063)
+
+Para registrar atividades realizadas pelas comunidades em IES sem duplicar eventos internos ou externos (#691), a migration **063** (`1796700000000-Migration063_UniversityActivityLinks.ts`) adiciona a tabela `university_activity_links`:
+
+- `id`: `uuid` PK (`uuid_generate_v4()`).
+- `institutionId`: `uuid` NOT NULL, FK para `entities(id)` (`ON DELETE RESTRICT`).
+- `communityId`: `uuid` NULL, FK para `communities(id)` (`ON DELETE RESTRICT`).
+- `sourceKey`: `varchar(120)` NOT NULL (ex.: `internal:codaqui`, `meetup:devparana`).
+- `eventId`: `varchar(160)` NOT NULL (UUID de `managed_events` ou ID externo).
+- `relationType`: `varchar(24)` NOT NULL DEFAULT `'partner'`, com `CHECK ("relationType" IN ('partner', 'host', 'sponsor'))`.
+- `createdById`: `uuid` NULL, FK para `members(id)` (`ON DELETE SET NULL`).
+- `createdAt`, `updatedAt`: `timestamptz`.
+- Constraint única `UQ_university_activity_link` em `("institutionId", "sourceKey", "eventId", "relationType")` e índices em `institutionId`, `communityId` e `("sourceKey", "eventId")`.
+
+A mesma tabela permite múltiplas relações (`partner`, `host`, `sponsor`) para o mesmo evento em uma IES, impedindo duplicidades exatas.
+
+O **backfill seguro** na própria Migration 063 copia `managed_events` com `institutionId IS NOT NULL`:
+
+- `sourceKey = 'internal:codaqui'`, `eventId = e.id::text`, `relationType = 'partner'`.
+- Resolução da comunidade via `LEFT JOIN communities` usando o alias `'campostech' → 'campostechpg'` (ou `NULL` quando não houver comunidade correspondente).
+- `createdById` preenchido somente quando `createdByMemberId` casa com o regex de UUID e existe em `members`; valores legados não-UUID ou órfãos viram `NULL`.
+- `ON CONFLICT ("institutionId", "sourceKey", "eventId", "relationType") DO NOTHING` evita duplicação de linhas no backfill.
+
+O `down()` remove somente os índices e a tabela `university_activity_links`, sem alterar `managed_events`, `entities` ou `communities`.
+
 ## Permissões e ciclo das candidaturas
 
 | Ator | Permissões |
@@ -81,14 +107,32 @@ As transições de candidatura invalidam o cache de designations. Sem essa inval
 | `GET` | `/universities/ambassador-applications/my` | Próprio membro |
 | `POST` | `/universities/ambassador-applications/:id/reject` | Gestor/admin |
 | `POST` | `/universities/ambassador-applications/:id/confirm` | Somente admin |
+| `GET` | `/universities/activity-options` | Gestor/admin |
+| `GET` | `/universities/activity-links` | Gestor/admin |
+| `POST` | `/universities/activity-links` | Gestor/admin |
+| `DELETE` | `/universities/activity-links/:id` | Gestor/admin |
+
+Os 4 endpoints de vínculos de atividades são protegidos por `JwtAuthGuard` e `assertUniversityManager` (gestor `@ program('universitario')` ou `admin`):
+
+- `GET /universities/activity-options`: lista comunidades `active` e eventos internos (`draft`, `published`, `completed`; exclui `canceled`).
+- `GET /universities/activity-links`: listagem paginada (`page`, `limit`, filtros `institutionId`, `communityId`, `sourceKey`) enriquecida com `institution`, `community` e `internalEvent`.
+- `POST /universities/activity-links`: exige IES ativa e comunidade ativa; para `internal:codaqui`, exige UUID válido, evento existente e não `canceled`. Duplicidade retorna `409`; outra `relationType` para o mesmo evento retorna `201`. Grava auditoria `university.activity_link_created`.
+- `DELETE /universities/activity-links/:id`: remove o vínculo, retorna `204` e grava auditoria `university.activity_link_removed`.
 
 `GET /universities/manage` lista também cidades e IES inativas e acrescenta `isActive`, `contactEmail` e `cityId` às IES para edição; a projeção pública permanece restrita a registros ativos e sem contato. O CRUD genérico `/entities` não cria IES nem converte tipos de/para `instituicao_ensino`, orientando o operador a usar `/admin/universitario`. Novas IES e novos vínculos exigem cidade ativa; atualizar uma IES sem trocar sua cidade histórica inativa é permitido para manutenção e reativação.
 
 `CreateEventDto` e `UpdateEventDto` aceitam `institutionId` opcional. A projeção pública de eventos inclui o resumo da IES sem `registeredById` ou contato.
 
-`GET /universities/public` e `static/universities/index.json` contêm `{generatedAt,cities,institutions,events}`. IES expõe `id`, `slug`, `name`, `website`, `city` e embaixador com `githubHandle`, `name`, `avatarUrl`, `validUntil`. Eventos expõem somente `id`, `slug`, `title`, `startAt`, `status`, `location`, `institutionId`. Não há e-mail, motivação, candidaturas ou IDs de atores.
+`GET /universities/public` e `static/universities/index.json` contêm `{generatedAt,cities,institutions,events,activityLinks}` (e `activities` no snapshot gerado). IES expõe `id`, `slug`, `name`, `website`, `city` e embaixador com `githubHandle`, `name`, `avatarUrl`, `validUntil`. Eventos expõem somente `id`, `slug`, `title`, `startAt`, `status`, `location`, `institutionId`, `community` e `relationType`. Em `activityLinks`, o backend projeta somente vínculos de IES ativas, omite vínculos cuja comunidade deixou de estar ativa e omite eventos internos `draft`/`canceled` (incluindo o resumo público `event` apenas para `internal:codaqui`). Em `events`, cada evento interno é deduplicado (uma entrada por evento, usando a primeira relação vinculada ou fallback por `communityProjectKey` com alias `'campostech' → 'campostechpg'` e `relationType: 'partner'`). Não há e-mail, motivação, candidaturas, `createdById` ou `registeredById`.
 
-`npm run sync:universities` usa `UNIVERSITIES_API_URL` (default `http://localhost:3001`), valida o payload completo e grava por arquivo temporário + rename. Falha de HTTP, contrato ou escrita preserva o snapshot anterior. O workflow `sync-universities.yml` roda diariamente às 06:26 UTC e por dispatch; o agregador `npm run sync` não inclui o programa. O proxy aceita `/universities/`, mas `/universities/index.json` é exceção estática exata.
+`npm run sync:universities` (`scripts/sync-universities.mjs`) usa `UNIVERSITIES_API_URL` (default `http://localhost:3001`), valida o payload completo (incluindo unicidade composta de `activityLinks` e ausência de campos privados como `createdById`, `registeredById`, `contactEmail`, `applicationNotes` e `applications`), lê `static/events/index.json` para enriquecer atividades externas e grava por arquivo temporário + rename. O enriquecimento gera `activities[]` agrupadas por `(institutionId, sourceKey, eventId normalizado)` com:
+
+- `relations[]` contendo `{ community, relationType }` de todas as relações daquela atividade;
+- `href` (`/eventos/:slug` para eventos internos e `/eventos/:source/:sourceId/:eventId` para externos) e `isExternal`;
+- omissão (com aviso) de eventos externos ou internos ausentes e omissão de status `draft`/`canceled`;
+- fallback deduplicado a partir de `events[]` para eventos internos com `institutionId` que não possuam linha explícita em `activityLinks`.
+
+Falha de HTTP, contrato ou escrita preserva o snapshot anterior, e conteúdo semântico inalterado preserva o arquivo byte a byte. O workflow `sync-universities.yml` roda diariamente às 06:26 UTC e por dispatch; o agregador `npm run sync` não inclui o programa. O proxy aceita `/universities/`, mas `/universities/index.json` é exceção estática exata.
 
 ## Frontend e privacidade
 
@@ -113,6 +157,14 @@ Sequência de publicação:
 3. executar `npm run sync:universities` ou o workflow com sucesso;
 4. publicar o frontend e validar `/universitario`, candidatura, confirmação e criação do primeiro evento pelo embaixador;
 5. conferir snapshot, inscrição, check-in, certificado e horas em uma jornada operacional controlada.
+
+Sequência de publicação dos vínculos de atividades (#691):
+
+1. `backend/migration`: publicar o backend e aplicar a Migration 063 (`university_activity_links` + backfill);
+2. `sync:universities`: executar `npm run sync:universities` (ou o workflow) para gerar `static/universities/index.json` com `activityLinks` e `activities[]`;
+3. `frontend`: publicar o frontend Astro/React consumindo o snapshot enriquecido e os controles administrativos de curadoria.
+
+`backend/test/universities.e2e-spec.ts` foi estendido para cobrir, em PostgreSQL real descartável, `down()`/`up()` e backfill da Migration 063 (alias `campostech → campostechpg`, projeto sem comunidade `tesouro-geral → NULL`, `createdByMemberId` não-UUID → `NULL`), `GET /universities/activity-options`, CRUD e erros de `activity-links` (`201`, `409`, `400`, `403`, `204`), deduplicação e filtragem de `draft`/`canceled`/campos privados em `GET /universities/public`, e auditoria `university.activity_link_created` / `university.activity_link_removed`.
 
 A publicação pendente de backend 0.16.x permanece um handoff independente e não deve ser substituída ou marcada como concluída por esta fase.
 

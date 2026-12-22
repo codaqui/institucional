@@ -1,9 +1,10 @@
 <!-- AGENT-INDEX
 purpose: Changelog consolidado do produto Codaqui desde o marco 1.0.0, com releases, PRs, migrations e pendências operacionais verificáveis.
 audience: Mantenedores, presidência, AI agents e operadores de release.
-status: Atualizado até 1.17.8 em preparação na develop; 1.17.7 integrada em main.
+status: Atualizado até 1.17.9 em preparação na develop; 1.17.8 integrada em main.
 sections:
   - Política de versão
+  - 1.17.9
   - 1.17.8
   - 1.17.7
   - 1.17.6
@@ -59,9 +60,26 @@ As mudanças são ordenadas da mais recente para a mais antiga. Até 1.2.0, as t
 - Toda release exige entrada neste changelog; features usam bump minor e correções usam bump patch.
 - As tags e releases históricas não são reescritas para remover o sufixo `-backend`.
 
+## [1.17.9] — 2026-12-22
+
+**Estado:** implementada em `develop`; PR para `main` em preparação. **Migration:** 063 (`university_activity_links`). Patch antecipado a critério do mantenedor, mantendo as versões minor `1.18.0`–`1.22.0` reservadas nas issues abertas (#678–#682), cobrindo o vínculo de atividades das comunidades ao Codaqui Universitário (#691).
+
+### Vínculo de atividades das comunidades ao Codaqui Universitário (#691)
+
+- **Banco e auditoria:** entidade `UniversityActivityLink` e `Migration063_UniversityActivityLinks` criando a tabela `university_activity_links` com backfill idempotente a partir de `events.institutionId`, além das ações de auditoria `UNIVERSITY_ACTIVITY_LINK_CREATED` e `UNIVERSITY_ACTIVITY_LINK_REMOVED` classificadas em `governance`.
+- **API e projeção pública:** endpoints administrativos `GET /universities/activity-options`, `GET/POST /universities/activity-links` (com normalização de UUID para `internal:codaqui` e prevenção de duplicidade `409`) e `DELETE /universities/activity-links/:id`; projeção pública enriquecida em `GET /universities/public` com `activityLinks` e fallback deduplicado para eventos legados, omitindo `draft`/`canceled` e campos privados.
+- **Snapshot e sincronização:** `scripts/sync-universities.mjs` e `frontend/src/data/universities.ts` enriquecidos com `activities[]` e `relations[]`, preservando contrato público sem PII (`registeredById` bloqueado) e filtrando eventos inline `draft`/`canceled`.
+- **Admin, portal e documentação:** curadoria de vínculos no `/admin/universitario` (`ActivityLinkDialog` e `UniversitiesAdminApp`), listagem filtrável de atividades das comunidades no portal `/universitario` (`UniversityActivitiesIsland` e `universitario/index.astro`, com rótulo de nível da comunidade e `aria-label` acessível) e atualização do ADR 015 (`docs/adrs/015-codaqui-universitario.md`).
+
+### Verificação e rollout
+
+- Gates completos na entrega: backend `npm run build` e `2.150` testes aprovados em 164 suítes (`11 skipped`); `npm run test:scripts` (`121/121`); `make astro-verify` (`astro check` sem erros/avisos, `1.902` testes em 198 arquivos + 1 skipped, `tsc` da Pages Function, smoke e `diff-urls` `646/646`). Após a onda de ajustes da revisão final (`75491f52f150`), revalidados `src/universities/` (`5/5` suítes, `49/49` testes) + `npm run build`, `scripts/sync-universities.test.mjs` (`8/8`), suítes frontend de universidades (`3/3` arquivos, `25/25`) e `astro check` (`0` erros / `0` avisos).
+- **E2E PostgreSQL (Podman local):** `universities.e2e-spec.ts` (`3/3`) aprovado no banco descartável `universities_activities_test` (clonado de `codaqui_db` com migrations `055–061` e `063` aplicadas; `Migration062` não se aplica ao snapshot dev antigo), cobrindo CRUD de vínculos, deduplicação `409` inclusive com UUID em caixa alta, `GET /universities/activity-links`, projeção pública e auditoria. O banco descartável foi removido (`0 rows`) e o container parado ao final.
+- **Ordem de rollout:** publicar backend e rodar a `Migration063` primeiro, executar `npm run sync:universities` para atualizar o snapshot e publicar o frontend em seguida.
+
 ## [1.17.8] — 2026-12-21
 
-**Estado:** implementada em `develop`; PR para `main` em preparação. **Migration:** nenhuma nesta entrega. Patch antecipado a critério do mantenedor, mantendo as versões minor `1.18.0`–`1.22.0` reservadas nas issues abertas (#678–#682), cobrindo o aceite de mentoria com convite enviado antes do link da videochamada (#708).
+**Estado:** integrada em `main` pela PR #718. **Migration:** nenhuma nesta entrega. Patch antecipado a critério do mantenedor, mantendo as versões minor `1.18.0`–`1.22.0` reservadas nas issues abertas (#678–#682), cobrindo o aceite de mentoria com convite enviado antes do link da videochamada (#708).
 
 ### Aceite de mentoria com convite antecipado (#708)
 

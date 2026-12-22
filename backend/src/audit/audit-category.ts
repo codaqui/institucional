@@ -76,6 +76,8 @@ const GOVERNANCE_ACTIONS = new Set<AuditAction>([
   AuditAction.STRIPE_FEE_RECONCILED,
   AuditAction.COMPANY_SUBSCRIPTION_CONVERTED,
   AuditAction.COMPANY_PROFILE_UPDATED,
+  AuditAction.UNIVERSITY_ACTIVITY_LINK_CREATED,
+  AuditAction.UNIVERSITY_ACTIVITY_LINK_REMOVED,
 ]);
 
 export function auditCategory(action: AuditAction): AuditCategory {
