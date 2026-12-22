@@ -49,7 +49,7 @@ O Hacktoberfest é um evento anual que encoraja as pessoas a contribuir com proj
 5. Clique em New Discussion para criar uma discussão.
 6. Selecione a Categoria "Trilhas de Ensino".
 7. Preencha o título da sua sugestão, começando com [TRILHA EXISTENTE], seguido pelo nome da trilha para a qual deseja sugerir material. No campo "Write", preencha uma descrição detalhada do que deseja adicionar à trilha, incluindo textos e links sugeridos, seguindo os padrões atuais da trilha. Ao finalizar, clique no botão "Start discussion" para enviar.
-8. Lembre-se de ler o [Código de Conduta](https://www.codaqui.dev/conduta/) antes de enviar sua sugestão.
+8. Lembre-se de ler o [Código de Conduta](/sobre/conduta) antes de enviar sua sugestão.
 
 
 **Com imagens**
@@ -68,7 +68,7 @@ O Hacktoberfest é um evento anual que encoraja as pessoas a contribuir com proj
 ![](img/2022_10_14_hello_world/Categoria-Trilhas.gif)
 7. Preencha o título da sua sugestão, começando com [TRILHA EXISTENTE], seguido pelo nome da trilha para a qual deseja sugerir material. No campo "Write", preencha uma descrição detalhada do que deseja adicionar à trilha, incluindo textos e links sugeridos, seguindo os padrões atuais da trilha. Ao finalizar, clique no botão "Start discussion" para enviar.
 ![](img/2022_10_14_hello_world/Trilha-Existente.gif)
-8. Lembre-se de ler o [Código de Conduta](https://www.codaqui.dev/conduta/) antes de enviar sua sugestão.
+8. Lembre-se de ler o [Código de Conduta](/sobre/conduta) antes de enviar sua sugestão.
 :::
 
 #### Como colaborar criando um novo exercício em um certificado existente?
@@ -86,7 +86,7 @@ O Hacktoberfest é um evento anual que encoraja as pessoas a contribuir com proj
 5. Clique em New Discussion para criar uma discussão.
 6. Selecione a Categoria "Certificados".
 7. Preencha o título da sua sugestão, começando com [EXERCÍCIO], seguido pelo nome do certificado no qual deseja adicionar um exercício. No campo "Write", preencha com o enunciado do exercício que deseja adicionar ao certificado e sua resolução. Ao finalizar, clique no botão "Start discussion" para enviar.
-8. Lembre-se de ler o [Código de Conduta](https://www.codaqui.dev/conduta/) antes de enviar sua sugestão.
+8. Lembre-se de ler o [Código de Conduta](/sobre/conduta) antes de enviar sua sugestão.
 
 
 **Com imagens**
@@ -105,7 +105,7 @@ O Hacktoberfest é um evento anual que encoraja as pessoas a contribuir com proj
 ![](img/2022_10_14_hello_world/Categoria-Certificados.gif)
 7. Preencha o título da sua sugestão, começando com [EXERCÍCIO], seguido pelo nome do certificado no qual deseja adicionar um exercício. No campo "Write", preencha com o enunciado do exercício que deseja adicionar ao certificado e sua resolução. Ao finalizar, clique no botão "Start discussion" para enviar.
 ![](img/2022_10_14_hello_world/Exercício-Certificado.gif)
-8. Lembre-se de ler o [Código de Conduta](https://www.codaqui.dev/conduta/) antes de enviar sua sugestão.
+8. Lembre-se de ler o [Código de Conduta](/sobre/conduta) antes de enviar sua sugestão.
 :::
 
 #### Como criar uma nova trilha?
@@ -123,7 +123,7 @@ O Hacktoberfest é um evento anual que encoraja as pessoas a contribuir com proj
 5. Clique em New Discussion para criar uma discussão.
 6. Selecione a Categoria "Trilhas de Ensino".
 7. Preencha o título da sua sugestão, começando com [NOVA TRILHA], seguido pelo nome da trilha que deseja sugerir. No campo "Write", escreva mais sobre a trilha que deseja que seja adicionada à Codaqui, incluindo, se quiser, sugestões de materiais e textos. Ao finalizar, clique no botão "Start discussion" para enviar.
-8. Lembre-se de ler o [Código de Conduta](https://www.codaqui.dev/conduta/) antes de enviar sua sugestão.
+8. Lembre-se de ler o [Código de Conduta](/sobre/conduta) antes de enviar sua sugestão.
 
 
 **Com imagens**
@@ -142,7 +142,7 @@ O Hacktoberfest é um evento anual que encoraja as pessoas a contribuir com proj
 ![](img/2022_10_14_hello_world/Categoria-Trilhas.gif)
 7. Preencha o título da sua sugestão, começando com [NOVA TRILHA], seguido pelo nome da trilha que deseja sugerir. No campo "Write", escreva mais sobre a trilha que deseja que seja adicionada à Codaqui, incluindo, se quiser, sugestões de materiais e textos. Ao finalizar, clique no botão "Start discussion" para enviar.
 ![](img/2022_10_14_hello_world/Trilha-Existente.gif)
-8. Lembre-se de ler o [Código de Conduta](https://www.codaqui.dev/conduta/) antes de enviar sua sugestão.
+8. Lembre-se de ler o [Código de Conduta](/sobre/conduta) antes de enviar sua sugestão.
 :::
 
 #### Como criar um novo certificado?
@@ -160,7 +160,7 @@ O Hacktoberfest é um evento anual que encoraja as pessoas a contribuir com proj
 5. Clique em New Discussion para criar uma discussão.
 6. Selecione a Categoria "Certificados".
 7. Preencha o título da sua sugestão, começando com [NOVO CERTIFICADO], seguido pelo título do certificado que deseja sugerir. No campo "Write", escreva mais sobre o certificado que deseja que seja adicionado à Codaqui, incluindo, se quiser, sugestões de textos e exercícios (com solução) para o certificado. Ao finalizar, clique no botão "Start discussion" para enviar.
-8. Lembre-se de ler o [Código de Conduta](https://www.codaqui.dev/conduta/) antes de enviar sua sugestão.
+8. Lembre-se de ler o [Código de Conduta](/sobre/conduta) antes de enviar sua sugestão.
 
 
 **Com imagens**
@@ -179,7 +179,7 @@ O Hacktoberfest é um evento anual que encoraja as pessoas a contribuir com proj
 ![](img/2022_10_14_hello_world/Categoria-Certificados.gif)
 7. Preencha o título da sua sugestão, começando com [NOVO CERTIFICADO], seguido pelo título do certificado que deseja sugerir. No campo "Write", escreva mais sobre o certificado que deseja que seja adicionado à Codaqui, incluindo, se quiser, sugestões de textos e exercícios (com solução) para o certificado. Ao finalizar, clique no botão "Start discussion" para enviar.
 ![](img/2022_10_14_hello_world/Novo-Certificado.gif)
-8. Lembre-se de ler o [Código de Conduta](https://www.codaqui.dev/conduta/) antes de enviar sua sugestão.
+8. Lembre-se de ler o [Código de Conduta](/sobre/conduta) antes de enviar sua sugestão.
 :::
 
 #### Como auxiliar verificando se os conteúdos das trilhas permanecem online?
