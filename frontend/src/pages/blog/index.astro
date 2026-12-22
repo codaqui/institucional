@@ -15,6 +15,10 @@ const recent = sorted.slice(0, 10).map((p) => ({ url: postUrl(p), title: p.data.
   <div class="mx-auto flex max-w-6xl gap-10 px-4 py-10">
     <div class="min-w-0 flex-1">
       <h1 class="mb-6 text-3xl font-extrabold text-text-primary">Blog</h1>
+      <nav class="mb-6 flex gap-4" aria-label="Índices do blog">
+        <a href="/blog/authors" class="text-sm font-bold text-link hover:text-link-hover">Autores</a>
+        <a href="/blog/category" class="text-sm font-bold text-link hover:text-link-hover">Etiquetas</a>
+      </nav>
       <div class="flex flex-col gap-4">
         {pagePosts.map((post) => <BlogPostCard {...postCardProps(post)} />)}
       </div>
