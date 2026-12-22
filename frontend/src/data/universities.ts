@@ -70,7 +70,8 @@ export interface UniversitiesIndex {
   activities: PublicUniversityActivity[];
 }
 
-const FORBIDDEN_PRIVATE_FIELDS = ["applications", "applicationNotes", "contactEmail", "createdById"] as const;
+const FORBIDDEN_PRIVATE_FIELDS = ["applications", "applicationNotes", "contactEmail", "createdById", "registeredById"] as const;
+const HIDDEN_EVENT_STATUSES = new Set(["draft", "canceled"]);
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -106,25 +107,27 @@ function assertPublicSnapshot(snapshot: Record<string, unknown>): void {
 }
 
 function mapLegacyEventsToActivities(events: PublicUniversityEvent[]): PublicUniversityActivity[] {
-  return events.map((event) => {
-    const community = event.community ?? null;
-    const relationType: UniversityActivityRelationType = event.relationType ?? "partner";
-    return {
-      id: event.id,
-      institutionId: event.institutionId,
-      community,
-      sourceKey: "internal:codaqui",
-      eventId: event.id,
-      relationType,
-      relations: [{ community, relationType }],
-      title: event.title,
-      startAt: event.startAt,
-      status: event.status,
-      location: event.location,
-      href: `/eventos/${encodeURIComponent(event.slug)}`,
-      isExternal: false,
-    };
-  });
+  return events
+    .filter((event) => !HIDDEN_EVENT_STATUSES.has(event.status))
+    .map((event) => {
+      const community = event.community ?? null;
+      const relationType: UniversityActivityRelationType = event.relationType ?? "partner";
+      return {
+        id: event.id,
+        institutionId: event.institutionId,
+        community,
+        sourceKey: "internal:codaqui",
+        eventId: event.id,
+        relationType,
+        relations: [{ community, relationType }],
+        title: event.title,
+        startAt: event.startAt,
+        status: event.status,
+        location: event.location,
+        href: `/eventos/${encodeURIComponent(event.slug)}`,
+        isExternal: false,
+      };
+    });
 }
 
 function emptyIndex(): UniversitiesIndex {

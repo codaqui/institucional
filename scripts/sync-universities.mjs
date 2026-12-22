@@ -7,8 +7,9 @@ import { isDeepStrictEqual } from "node:util";
 const ROOT = path.resolve(import.meta.dirname, "..");
 const DEFAULT_OUTPUT_FILE = path.join(ROOT, "static", "universities", "index.json");
 const DEFAULT_EVENTS_FILE = path.join(ROOT, "static", "events", "index.json");
-const FORBIDDEN_PRIVATE_FIELDS = ["applications", "applicationNotes", "contactEmail", "createdById"];
+const FORBIDDEN_PRIVATE_FIELDS = ["applications", "applicationNotes", "contactEmail", "createdById", "registeredById"];
 const VALID_RELATION_TYPES = new Set(["partner", "host", "sponsor"]);
+const HIDDEN_EVENT_STATUSES = new Set(["draft", "canceled"]);
 
 function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -109,7 +110,7 @@ function validateActivityLink(link, seenCompositeKeys) {
     throw new TypeError("activityLink.relationType inválido.");
   }
   validateCommunity(link.community, "activityLink.community");
-  if (link.event !== undefined) {
+  if (link.event !== undefined && link.event !== null) {
     if (!isObject(link.event)) throw new TypeError("activityLink.event inválido.");
     validatePublicEventFields(link.event, "activityLink.event");
   }
@@ -208,7 +209,7 @@ function buildActivities(payload, externalEventByKey, warnImpl) {
         warnImpl(`[sync-universities] Evento interno ausente (${link.sourceKey}, ${link.eventId}); atividade omitida.`);
         continue;
       }
-      if (internalEvent.status === "canceled") continue;
+      if (HIDDEN_EVENT_STATUSES.has(internalEvent.status)) continue;
       metadata = {
         title: internalEvent.title,
         startAt: internalEvent.startAt,
@@ -223,7 +224,7 @@ function buildActivities(payload, externalEventByKey, warnImpl) {
         warnImpl(`[sync-universities] Evento externo ausente em eventsFile (${link.sourceKey}, ${link.eventId}); atividade omitida.`);
         continue;
       }
-      if (externalEvent.status === "canceled") continue;
+      if (HIDDEN_EVENT_STATUSES.has(externalEvent.status)) continue;
       metadata = {
         title: externalEvent.title,
         startAt: externalEvent.startAt,
@@ -253,7 +254,7 @@ function buildActivities(payload, externalEventByKey, warnImpl) {
 
   for (const event of payload.events) {
     const activityKey = `${event.institutionId}::internal:codaqui::${event.id.toLowerCase()}`;
-    if (activitiesByKey.has(activityKey) || event.status === "canceled") continue;
+    if (activitiesByKey.has(activityKey) || HIDDEN_EVENT_STATUSES.has(event.status)) continue;
     const community = cloneCommunity(event.community ?? null);
     const relationType = event.relationType ?? "partner";
     activitiesByKey.set(activityKey, {
@@ -295,13 +296,14 @@ export async function syncUniversities({
   }
   const payload = validateUniversitiesPayload(await response.json());
   const externalEventByKey = await loadExternalEventsMap(eventsFile, warnImpl);
+  const publicEvents = payload.events.filter((event) => !HIDDEN_EVENT_STATUSES.has(event.status));
   const activities = buildActivities(payload, externalEventByKey, warnImpl);
   const activityLinks = payload.activityLinks ?? [];
 
   const comparableNext = {
     cities: payload.cities,
     institutions: payload.institutions,
-    events: payload.events,
+    events: publicEvents,
     activityLinks,
     activities,
   };
@@ -329,6 +331,7 @@ export async function syncUniversities({
 
   const snapshot = {
     ...payload,
+    events: publicEvents,
     activityLinks,
     activities,
     generatedAt: now().toISOString(),

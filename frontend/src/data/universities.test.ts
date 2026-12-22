@@ -65,13 +65,37 @@ describe("loadUniversitiesIndex", () => {
     await rm(directory, { recursive: true, force: true });
   });
 
-  it("builds activities automatically from events when legacy snapshot omits activities", async () => {
+  it("builds activities automatically from events when legacy snapshot omits activities, skipping draft and canceled", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "codaqui-universities-"));
     const file = path.join(directory, "index.json");
-    await writeFile(file, JSON.stringify(basePayload), "utf8");
+    const legacyWithHidden = {
+      ...basePayload,
+      events: [
+        ...basePayload.events,
+        {
+          id: "event-draft",
+          slug: "rascunho-ies",
+          title: "Rascunho IES",
+          startAt: "2026-11-11T18:00:00.000Z",
+          status: "draft",
+          location: "Maringá",
+          institutionId: "ies-1",
+        },
+        {
+          id: "event-canceled",
+          slug: "cancelado-ies",
+          title: "Cancelado IES",
+          startAt: "2026-11-12T18:00:00.000Z",
+          status: "canceled",
+          location: "Maringá",
+          institutionId: "ies-1",
+        },
+      ],
+    };
+    await writeFile(file, JSON.stringify(legacyWithHidden), "utf8");
 
     expect(loadUniversitiesIndex(file)).toEqual({
-      ...basePayload,
+      ...legacyWithHidden,
       activities: [
         {
           id: "event-1",
@@ -93,7 +117,7 @@ describe("loadUniversitiesIndex", () => {
     await rm(directory, { recursive: true, force: true });
   });
 
-  it("rejects private fields including applicationNotes, contactEmail, and createdById", async () => {
+  it("rejects private fields including applicationNotes, contactEmail, createdById, and registeredById", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "codaqui-universities-"));
     const emptyResult = { generatedAt: null, cities: [], institutions: [], events: [], activities: [] };
 
@@ -133,6 +157,12 @@ describe("loadUniversitiesIndex", () => {
     const fileCreatedBy = path.join(directory, "created-by.json");
     await writeFile(fileCreatedBy, JSON.stringify(withCreatedById), "utf8");
     expect(loadUniversitiesIndex(fileCreatedBy)).toEqual(emptyResult);
+
+    const withRegisteredById = structuredClone(basePayload);
+    Object.assign(withRegisteredById.institutions[0], { registeredById: "admin-uuid" });
+    const fileRegisteredBy = path.join(directory, "registered-by.json");
+    await writeFile(fileRegisteredBy, JSON.stringify(withRegisteredById), "utf8");
+    expect(loadUniversitiesIndex(fileRegisteredBy)).toEqual(emptyResult);
 
     await rm(directory, { recursive: true, force: true });
   });

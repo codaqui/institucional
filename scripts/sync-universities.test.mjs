@@ -101,6 +101,11 @@ test("rejects private fields and duplicate activityLinks without replacing the s
   await assert.rejects(syncUniversities({ outputFile, fetchImpl: async () => jsonResponse(withContactEmail) }), TypeError);
   assert.equal(await readFile(outputFile, "utf8"), previous);
 
+  const withRegisteredById = validPayload();
+  withRegisteredById.institutions[0].registeredById = "member-admin-1";
+  await assert.rejects(syncUniversities({ outputFile, fetchImpl: async () => jsonResponse(withRegisteredById) }), TypeError);
+  assert.equal(await readFile(outputFile, "utf8"), previous);
+
   const withCreatedById = validPayload();
   withCreatedById.activityLinks = [{
     id: "link-1",
@@ -223,6 +228,7 @@ test("crosses internal and external links, consolidates multiple relations, and 
       sourceKey: "meetup:devparana",
       eventId: "evt:226163759",
       relationType: "sponsor",
+      event: null,
     },
   ];
 
@@ -260,7 +266,7 @@ test("crosses internal and external links, consolidates multiple relations, and 
   assert.deepEqual(fallbackActivity.relations, [{ community: null, relationType: "partner" }]);
 });
 
-test("warns and omits missing external events, and silently omits canceled external events", async (t) => {
+test("warns and omits missing external events, and silently omits draft/canceled events from activities and snapshot.events", async (t) => {
   const directory = await temporaryDir(t);
   const outputFile = path.join(directory, "index.json");
   const eventsFile = await writeEventsFixture(directory, [
@@ -274,10 +280,39 @@ test("warns and omits missing external events, and silently omits canceled exter
       status: "canceled",
       location: "Online",
     },
+    {
+      id: "draft-ext-1",
+      source: "sympla",
+      sourceId: "elasnocodigo",
+      sourceKey: "sympla:elasnocodigo",
+      title: "Evento Rascunho Externo",
+      startAt: "2026-11-12T19:00:00-03:00",
+      status: "draft",
+      location: "Online",
+    },
   ]);
 
   const payload = validPayload();
-  payload.events = [];
+  payload.events = [
+    {
+      id: "event-draft-fallback",
+      slug: "rascunho-ies",
+      title: "Rascunho IES",
+      startAt: "2026-11-13T18:00:00.000Z",
+      status: "draft",
+      location: "Maringá",
+      institutionId: "ies-1",
+    },
+    {
+      id: "event-canceled-fallback",
+      slug: "cancelado-ies",
+      title: "Cancelado IES",
+      startAt: "2026-11-14T18:00:00.000Z",
+      status: "canceled",
+      location: "Maringá",
+      institutionId: "ies-1",
+    },
+  ];
   payload.activityLinks = [
     {
       id: "link-missing",
@@ -294,6 +329,32 @@ test("warns and omits missing external events, and silently omits canceled exter
       sourceKey: "sympla:elasnocodigo",
       eventId: "canceled-1",
       relationType: "host",
+      event: null,
+    },
+    {
+      id: "link-draft-ext",
+      institutionId: "ies-1",
+      community: { slug: "elasnocodigo", name: "Elas no Código" },
+      sourceKey: "sympla:elasnocodigo",
+      eventId: "draft-ext-1",
+      relationType: "partner",
+      event: null,
+    },
+    {
+      id: "link-draft-int",
+      institutionId: "ies-1",
+      community: { slug: "codaqui", name: "Codaqui" },
+      sourceKey: "internal:codaqui",
+      eventId: "event-draft-int",
+      relationType: "partner",
+      event: {
+        id: "event-draft-int",
+        slug: "rascunho-interno",
+        title: "Rascunho Interno",
+        startAt: "2026-11-15T18:00:00.000Z",
+        status: "draft",
+        location: "Maringá",
+      },
     },
   ];
 
@@ -306,6 +367,7 @@ test("warns and omits missing external events, and silently omits canceled exter
     warnImpl: (msg) => warnings.push(msg),
   });
 
+  assert.equal(result.events.length, 0);
   assert.equal(result.activities.length, 0);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /meetup:devparana/);
