@@ -123,6 +123,8 @@ export enum AuditAction {
   UNIVERSITY_AMBASSADOR_APPLIED = 'university.ambassador_applied',
   UNIVERSITY_AMBASSADOR_REJECTED = 'university.ambassador_rejected',
   UNIVERSITY_AMBASSADOR_CONFIRMED = 'university.ambassador_confirmed',
+  UNIVERSITY_ACTIVITY_LINK_CREATED = 'university.activity_link_created',
+  UNIVERSITY_ACTIVITY_LINK_REMOVED = 'university.activity_link_removed',
 
   // Assemblies
   ASSEMBLY_CREATED = 'assembly.created',
