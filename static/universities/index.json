@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T06:51:15.981Z",
+  "generatedAt": "2026-12-23T06:37:10.936Z",
   "cities": [
     {
       "id": "ee8cc187-4a34-4692-88a1-003b41cd3cd0",
@@ -24,5 +24,7 @@
       "ambassador": null
     }
   ],
-  "events": []
+  "events": [],
+  "activityLinks": [],
+  "activities": []
 }
