@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-24T06:15:16.566Z",
+  "generatedAt": "2026-12-25T06:14:52.525Z",
   "totalEvents": 417,
   "profiles": [
     {
@@ -11,7 +11,7 @@
       "baselineCount": 692,
       "count": 776,
       "channelCount": 42,
-      "fetchedAt": "2026-12-24T06:15:16.566Z",
+      "fetchedAt": "2026-12-25T06:14:52.525Z",
       "isFallback": false
     },
     {
@@ -55,7 +55,7 @@
       "countLabel": "seguidores",
       "baselineCount": 0,
       "count": 204,
-      "fetchedAt": "2026-12-24T06:15:16.566Z",
+      "fetchedAt": "2026-12-25T06:14:52.525Z",
       "isFallback": false
     },
     {
@@ -165,7 +165,7 @@
       "countLabel": "membros",
       "baselineCount": 45,
       "count": 63,
-      "fetchedAt": "2026-12-24T06:15:16.566Z",
+      "fetchedAt": "2026-12-25T06:14:52.525Z",
       "isFallback": false
     },
     {
@@ -176,7 +176,7 @@
       "countLabel": "seguidores",
       "baselineCount": 211,
       "count": 274,
-      "fetchedAt": "2026-12-24T06:15:16.566Z",
+      "fetchedAt": "2026-12-25T06:14:52.525Z",
       "isFallback": false
     },
     {
