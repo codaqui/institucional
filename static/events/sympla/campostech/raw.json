@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-26T09:01:35.904Z",
+  "generatedAt": "2026-12-26T10:01:11.860Z",
   "events": [
     {
       "id": "sympla-3462044",
       "title": "DIVERSITECH Conference",
-      "summary": "Evento organizado pelo CamposTech na Sympla.",
+      "summary": "DIVERSITECH 2026 – Tecnologia, Inovação e Impacto Social Bora falar sobre tecnologia em Ponta Grossa? O DIVERSITECH é um evento que reúne estudantes para compartilhar conhecimento, apresentar projetos de extensão e disc…",
       "startAt": "2026-06-20T08:30:00-03:00",
       "timezone": "America/Sao_Paulo",
       "platform": "Sympla",
@@ -27,7 +27,7 @@
     {
       "id": "sympla-3361245",
       "title": "Meetup: Refatoração de Código",
-      "summary": "Evento organizado pelo CamposTech na Sympla.",
+      "summary": "Bora bater um papo sobre tecnologia em Ponta Grossa? Sexta, dia 27 tem meetup da Campos Tech! Venha se conectar com a comunidade de tecnologia dos Campos Gerais. Confira abaixo nosso próximo encontro. Tema: Refatoração…",
       "startAt": "2026-03-27T19:00:00-03:00",
       "timezone": "America/Sao_Paulo",
       "platform": "Sympla",
@@ -50,7 +50,7 @@
     {
       "id": "sympla-3031834",
       "title": "Meetup: Cyber Security",
-      "summary": "Evento organizado pelo CamposTech na Sympla.",
+      "summary": "Bora bater um papo sobre tecnologia em Ponta Grossa? Sábado, dia 16 tem meetup da Campos Tech! Venha se conectar com a comunidade de tecnologia dos Campos Gerais. Confira abaixo nosso próximo encontro Tema: Cyber Securi…",
       "startAt": "2026-08-16T15:00:00-03:00",
       "timezone": "America/Sao_Paulo",
       "platform": "Sympla",
@@ -73,7 +73,7 @@
     {
       "id": "sympla-2582075",
       "title": "Minicurso: UX Design - Prototipando um app mobile na prática",
-      "summary": "Evento organizado pelo CamposTech na Sympla.",
+      "summary": "Bora aprender tecnologia na prática? Sábado, dia 10 de agosto, tem minicurso da Campos Valley! Serão 4 horas de aprendizado prático e de mentoria, com direito a certificado de participação. As vagas são limitadas, garan…",
       "startAt": "2026-08-10T13:00:00-03:00",
       "timezone": "America/Sao_Paulo",
       "platform": "Sympla",
@@ -96,7 +96,7 @@
     {
       "id": "sympla-2452255",
       "title": "Minicurso: DevOps - Uma infraestrutura ágil para automatizar o seu deploy",
-      "summary": "Evento organizado pelo CamposTech na Sympla.",
+      "summary": "Bora aprender tecnologia na prática? Sábado, dia 11 de maio, tem minicurso da Campos Valley! Serão 4 horas de aprendizado prático e de mentoria, com direito a certificado de participação. As vagas são limitadas, garanta…",
       "startAt": "2026-05-11T13:00:00-03:00",
       "timezone": "America/Sao_Paulo",
       "platform": "Sympla",
@@ -119,7 +119,7 @@
     {
       "id": "sympla-2388489",
       "title": "Tech Happy Hour - IA e Tendências de Tecnologia",
-      "summary": "Evento organizado pelo CamposTech na Sympla.",
+      "summary": "Um papo sobre tecnologia com cerveja e petiscos! Terça-feira, dia 26 de março, a partir das 19h, aguardamos você no Tech Happy Hour da Campos Valley, lá no bar Casa Verde. Conheça os talks e speakers da noite: IA Descom…",
       "startAt": "2026-03-26T19:00:00-03:00",
       "timezone": "America/Sao_Paulo",
       "platform": "Sympla",
@@ -142,7 +142,7 @@
     {
       "id": "sympla-2321587",
       "title": "Minicurso: Teste de API na Prática!",
-      "summary": "Evento organizado pelo CamposTech na Sympla.",
+      "summary": "Bora aprender tecnologia na prática? Sábado, dia 3 de fevereiro, tem minicurso da Campos Valley! Serão 4 horas de aprendizado prático e de mentoria, com direito a certificado de participação. As vagas são limitadas, gar…",
       "startAt": "2026-02-03T13:00:00-03:00",
       "timezone": "America/Sao_Paulo",
       "platform": "Sympla",
@@ -165,7 +165,7 @@
     {
       "id": "sympla-2054515",
       "title": "Meetup: Carreiras em Tecnologia",
-      "summary": "Evento organizado pelo CamposTech na Sympla.",
+      "summary": "Bora bater um papo sobre tecnologia? Sábado, dia 15 tem meetup da Campos Valley! Confira abaixo nosso próximo encontro Tema: Carreiras em Tecnologia Talk: Carreiras em Tecnologia Por Maria Alice Jovinski, Gerente de Peo…",
       "startAt": "2026-07-15T16:00:00-03:00",
       "timezone": "America/Sao_Paulo",
       "platform": "Sympla",
@@ -188,7 +188,7 @@
     {
       "id": "sympla-2016945",
       "title": "Meetup: Design de Produto Digital",
-      "summary": "Evento organizado pelo CamposTech na Sympla.",
+      "summary": "Bora bater um papo sobre tecnologia? Sábado, dia 10 tem meetup da Campos Valley! Confira abaixo nosso próximo encontro Tema: Design de Produto Digital Talk: Design de Produto Digital - como velhos hábitos matam novos ca…",
       "startAt": "2026-06-10T16:00:00-03:00",
       "timezone": "America/Sao_Paulo",
       "platform": "Sympla",
@@ -211,7 +211,7 @@
     {
       "id": "sympla-1983086",
       "title": "Meetup: Desenvolvimento Backend",
-      "summary": "Evento organizado pelo CamposTech na Sympla.",
+      "summary": "Bora bater um papo sobre tecnologia? Sábado tem meetup da Campos Valley! Confira abaixo nosso próximo encontro Tema: Desenvolvimento Backend Talk 1: Cloud Native, Reatividade e 12 fatores Por Clécius Martinkoski, CTO na…",
       "startAt": "2026-05-13T16:00:00-03:00",
       "timezone": "America/Sao_Paulo",
       "platform": "Sympla",
