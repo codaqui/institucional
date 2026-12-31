@@ -13,11 +13,35 @@ import { selectUpcomingHomeActivities } from "../lib/home-journeys";
 const { communities } = loadCommunitiesIndex();
 const { events } = loadEventsIndex();
 const activities = selectUpcomingHomeActivities(events, new Date());
+
+const homeJsonLd = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "NGO",
+      "@id": "https://codaqui.dev/#organization",
+      name: "Associação Codaqui",
+      url: "https://codaqui.dev/",
+      logo: "https://codaqui.dev/img/logo_principal.svg",
+      description:
+        "A Associação Codaqui reúne comunidades de tecnologia com estrutura institucional, atividades abertas e prestação de contas pública.",
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://codaqui.dev/#website",
+      url: "https://codaqui.dev/",
+      name: "CODAQUI.dev",
+      inLanguage: "pt-BR",
+      publisher: { "@id": "https://codaqui.dev/#organization" },
+    },
+  ],
+};
 ---
 
 <PublicLayout
   title="Associação Codaqui — Comunidades de tecnologia"
   description="A Associação Codaqui reúne comunidades de tecnologia com estrutura institucional, atividades abertas e prestação de contas pública."
+  jsonLd={homeJsonLd}
 >
   <HomeHero />
   <div class="border-b border-border bg-surface py-3 text-center">

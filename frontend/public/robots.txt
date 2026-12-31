@@ -1,4 +1,15 @@
 User-agent: *
+Allow: /
 Disallow: /previews/
+Content-Signal: search=yes, ai-input=yes, ai-train=no
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: Claude-SearchBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
 
 Sitemap: https://codaqui.dev/sitemap-index.xml

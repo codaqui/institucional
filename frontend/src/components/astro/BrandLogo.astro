@@ -9,11 +9,21 @@ interface Props {
 const { class: className = "h-8 w-auto" } = Astro.props;
 ---
 
-<img src="/img/logo_principal.svg" alt="Codaqui" class:list={[className, "brand-logo-light"]} />
+<img
+  src="/img/logo_principal.svg"
+  alt="Codaqui"
+  width="122"
+  height="33"
+  decoding="async"
+  class:list={[className, "brand-logo-light"]}
+/>
 <img
   src="/img/logo_monocromatica.svg"
   alt=""
   aria-hidden="true"
+  width="122"
+  height="33"
+  decoding="async"
   class:list={[className, "brand-logo-dark"]}
 />
 
