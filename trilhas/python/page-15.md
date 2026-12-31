@@ -378,6 +378,39 @@ def test_multiplicacao(x, y):
     assert x * y == x * y
 ```
 
+### Exemplo com Dados Brasileiros: Validador de CPF
+
+A parametrização ajuda muito em validadores: cada linha da tabela é um caso, e é fácil esquecer os casos inválidos. No CPF, os dois últimos dígitos são calculados a partir dos nove primeiros, e sequências repetidas como `111.111.111-11` passam na conta, mas não são aceitas.
+
+```python
+import pytest
+
+
+def cpf_valido(cpf):
+    """Confere os dois dígitos verificadores de um CPF (com ou sem máscara)."""
+    digitos = [int(c) for c in cpf if c.isdigit()]
+    if len(digitos) != 11 or len(set(digitos)) == 1:
+        return False
+    for tamanho in (9, 10):
+        soma = sum(d * p for d, p in zip(digitos, range(tamanho + 1, 1, -1)))
+        if (soma * 10) % 11 % 10 != digitos[tamanho]:
+            return False
+    return True
+
+
+@pytest.mark.parametrize("cpf,esperado", [
+    ("123.456.789-09", True),    # válido, com máscara
+    ("52998224725", True),       # válido, sem máscara
+    ("123.456.789-00", False),   # dígito verificador errado
+    ("111.111.111-11", False),   # passa na conta, mas não é aceito
+    ("123", False),              # incompleto
+])
+def test_cpf_valido(cpf, esperado):
+    assert cpf_valido(cpf) == esperado
+```
+
+Os CPFs dos testes são fictícios. Não use dados de pessoas reais em testes; quando precisar de mais exemplos, um [gerador de CPF](https://codigoaoponto.com/ferramentas/gerador-de-cpf) resolve.
+
 ## Mocks e Patching
 
 Mocks são objetos que simulam o comportamento de objetos reais de forma controlada, permitindo testar código que depende de componentes externos como APIs, bancos de dados ou funções complexas.

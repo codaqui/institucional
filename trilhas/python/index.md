@@ -78,7 +78,7 @@ Python possui uma extensa documentação oficial e recursos de aprendizado de al
 
 ## Referências Adicionais
 
-- [Introdução a Programação Python - IFSP](http://antigo.scl.ifsp.edu.br/portal/arquivos/2016.05.04_Apostila_Python_-_PET_ADS_S%C3%A3o_Carlos.pdf)
+- [Introdução a Programação Python - IFSP](https://web.archive.org/web/20250602211143/http://antigo.scl.ifsp.edu.br/portal/arquivos/2016.05.04_Apostila_Python_-_PET_ADS_S%C3%A3o_Carlos.pdf) (cópia do Internet Archive)
 - [Python Brasil - Apresentação](https://python.org.br/introducao/)
 - [WikiPython Brasil](https://wiki.python.org.br/PythonApresentacao)
 
